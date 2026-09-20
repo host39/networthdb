@@ -1,7 +1,6 @@
 import type { BaseEnv } from "@api/config/hono-env";
+import { jsonMedia } from "@api/config/http";
 import { ApiRouter, errorResponses } from "@api/config/router";
-import { jsonMedia } from "@api/routes/auth/helpers";
-import { serializeHealth } from "@api/routes/health/serializer";
 import { API, healthResponseSchema } from "@ndb/platform";
 
 const healthRoutes = new ApiRouter<BaseEnv>().endpoint(
@@ -14,11 +13,16 @@ const healthRoutes = new ApiRouter<BaseEnv>().endpoint(
         description: "Liveness check",
       },
       500: errorResponses[500],
+      503: {
+        content: jsonMedia(healthResponseSchema),
+        description: "A dependency is unavailable",
+      },
     },
   },
   async (c) => {
-    const health = await c.get("services").health.check();
-    return c.json(serializeHealth(health.ok), 200);
+    const health = await c.get("services").healthService.check();
+    // A failing status is what container and proxy health checks act on.
+    return c.json(healthResponseSchema.parse({ ok: health.ok }), health.ok ? 200 : 503);
   }
 );
 

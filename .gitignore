@@ -5,6 +5,9 @@ Thumbs.db
 # Node
 node_modules/
 
+# Python (tooling scripts)
+__pycache__/
+
 # Build artifacts
 dist/
 out/
@@ -15,6 +18,10 @@ out/
 !.env.example
 !**/.env.example
 !**/.env.tests
+deploy/env/.env
+deploy/env/api.env
+deploy/env/copilot.env
+deploy/env/postgres.env
 .local
 
 # Editor
@@ -30,3 +37,7 @@ out/
 .#*
 *.tmp
 *.temp
+
+# Python
+__pycache__/
+*.pyc

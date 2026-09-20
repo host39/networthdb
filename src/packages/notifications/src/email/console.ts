@@ -1,13 +1,14 @@
-import type { EmailSender, SendEmailRequest } from "@ndb/core";
-import type { Logger } from "@ndb/logger";
+import type { EmailSender, Logger, SendEmailRequest } from "@ndb/core";
 
-export interface ConsoleEmailSenderOptions {
+interface ConsoleEmailSenderOptions {
   logger: Logger;
 }
 
 export function createConsoleEmailSender(options: ConsoleEmailSenderOptions): EmailSender {
   const { logger } = options;
 
+  // Development only: the preview puts recovery links in the log. Bootstrap refuses this channel
+  // in production.
   return {
     async sendEmail(request: SendEmailRequest): Promise<void> {
       logger.info("notifications.email.console", {

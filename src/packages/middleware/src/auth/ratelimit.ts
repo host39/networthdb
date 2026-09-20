@@ -1,13 +1,26 @@
 import type { AuthService } from "@ndb/core";
 import { TooManyRequestsError } from "@ndb/core";
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { getConnInfo } from "hono/bun";
 
-function clientIp(c: { env: unknown }): string {
+// Each trusted proxy appends the address it saw, so the client is `proxyHops` entries from the
+// right. Entries further left are supplied by the client and cannot be trusted.
+function forwardedIp(c: Context, proxyHops: number): string | undefined {
+  if (proxyHops === 0) {
+    return undefined;
+  }
+
+  const chain = (c.req.header("X-Forwarded-For") ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  return chain[chain.length - proxyHops];
+}
+
+function peerIp(c: Context): string {
   try {
-    const info = getConnInfo(c as Parameters<typeof getConnInfo>[0]);
-    const address = info.remote.address;
-    if (typeof address === "string" && address.length > 0) {
+    const address = getConnInfo(c).remote.address;
+    if (address) {
       return address;
     }
   } catch {
@@ -17,11 +30,14 @@ function clientIp(c: { env: unknown }): string {
   return "unknown";
 }
 
-export function rateLimit(auth: Pick<AuthService, "allowRequest">): MiddlewareHandler {
+export function rateLimit(
+  auth: Pick<AuthService, "allowRequest">,
+  proxyHops: number
+): MiddlewareHandler {
   return async (c, next) => {
-    const allowed = await auth.allowRequest(clientIp(c));
+    const allowed = await auth.allowRequest(forwardedIp(c, proxyHops) ?? peerIp(c));
     if (!allowed) {
-      throw new TooManyRequestsError("middleware.auth.ratelimit.error.too-many-requests");
+      throw new TooManyRequestsError("Too many requests.");
     }
 
     await next();

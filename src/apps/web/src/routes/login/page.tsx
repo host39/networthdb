@@ -1,67 +1,45 @@
-import { LoginCard, LoginCardSkeleton } from "@web/components/auth/LoginCard";
-import { MfaEnrollFlow } from "@web/components/auth/MfaEnrollFlow";
-import { type MfaVerifyComplete, MfaVerifyFlow } from "@web/components/auth/MfaVerifyFlow";
-import { VaultSetupFlow } from "@web/components/auth/VaultSetupFlow";
-import { VaultUnlockFlow } from "@web/components/auth/VaultUnlockFlow";
-import { PrimaryButton } from "@web/components/button";
-import { FormErrorSummary } from "@web/components/fields/FormErrorSummary";
-import { FormRow } from "@web/components/fields/FormRow";
-import { PasswordInput } from "@web/components/fields/PasswordInput";
-import { useAuth } from "@web/context/Auth/AuthContext";
-import { useNotifications } from "@web/context/Notifications/NotificationContext";
+import { LoginCard, LoginCardSkeleton } from "@web/components/Auth/LoginCard";
+import { MfaEnrollFlow } from "@web/components/Auth/MfaEnrollFlow";
+import { type MfaVerifyComplete, MfaVerifyFlow } from "@web/components/Auth/MfaVerifyFlow";
+import { VaultSetupFlow } from "@web/components/Auth/VaultSetupFlow";
+import { VaultUnlockFlow } from "@web/components/Auth/VaultUnlockFlow";
+import { CalloutSummary } from "@web/components/Badge/CalloutSummary";
+import { PrimaryButton } from "@web/components/Button";
+import { FormErrorSummary } from "@web/components/Fields/FormErrorSummary";
+import { FormRow } from "@web/components/Fields/FormRow";
+import { PasswordInput } from "@web/components/Fields/PasswordInput";
+import { PageTitle } from "@web/components/Layout/PageTitle";
+import { useAuth } from "@web/contexts/Auth/Context";
+import { type LoginNotice, takeLoginNotice } from "@web/contexts/Auth/storage";
+import { useNotifications } from "@web/contexts/Notifications/Context";
 import { path } from "@web/router/routes";
-import type { MeResponse, TokenPair } from "@web/utils/api/endpoints/auth/types";
+import type { TokenPair } from "@web/utils/api/routes/auth/types";
 import { ApiError } from "@web/utils/api/types";
-import { listUnlockMethods, type UnlockMethod } from "@web/utils/crypto/vault";
+import { listUnlockMethods } from "@web/utils/crypto/vault";
 import { errorMessage } from "@web/utils/errors";
-import { type SubmitEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { type Location, useLocation, useNavigate } from "react-router-dom";
+import { type ReactNode, type SubmitEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { Link, type Location, useLocation, useNavigate } from "react-router-dom";
 
 type LoginLocationState = {
   from?: { pathname?: string };
-  mfaEnrolled?: boolean;
-  recoveryCodesGenerated?: boolean;
 };
 
 type LoginStep =
   | { kind: "credentials" }
   | { kind: "enroll"; multifactorToken: string; methods: string[] }
-  | { kind: "verify"; multifactorToken: string; methods: string[] }
-  | { kind: "unlock"; methods: UnlockMethod[] };
+  | { kind: "verify"; multifactorToken: string; methods: string[] };
 
 const MFA_ENROLLMENT_SUCCESS_MESSAGE =
   "Multi-factor authentication is enabled. Sign in again to continue.";
 
-const RECOVERY_CODES_SUCCESS_MESSAGE = "Recovery codes were generated. Sign in again to continue.";
+const NOTICES: Record<LoginNotice, string> = {
+  mfa_changed: "Your multi-factor sign-in settings changed. Sign in again to continue.",
+  recovery_codes: "Recovery codes were generated. Sign in again to continue.",
+  session_ended: "Your session ended. Sign in again to continue.",
+};
 
 function getPostLoginPath(location: Location): string {
   return (location.state as LoginLocationState | null)?.from?.pathname ?? path.home;
-}
-
-function useLoginFlashNotifications(
-  location: Location,
-  navigate: ReturnType<typeof useNavigate>,
-  pushNotification: ReturnType<typeof useNotifications>["pushNotification"]
-) {
-  const locationState = location.state as LoginLocationState | null;
-
-  useEffect(() => {
-    if (locationState?.mfaEnrolled) {
-      pushNotification(MFA_ENROLLMENT_SUCCESS_MESSAGE, "success");
-      navigate(location.pathname, { replace: true, state: null });
-      return;
-    }
-    if (locationState?.recoveryCodesGenerated) {
-      pushNotification(RECOVERY_CODES_SUCCESS_MESSAGE, "success");
-      navigate(location.pathname, { replace: true, state: null });
-    }
-  }, [
-    location.pathname,
-    locationState?.mfaEnrolled,
-    locationState?.recoveryCodesGenerated,
-    navigate,
-    pushNotification,
-  ]);
 }
 
 type CredentialsLoginFormProps = {
@@ -108,6 +86,15 @@ function CredentialsLoginForm({
           />
         </FormRow>
 
+        <p className="text-right text-sm">
+          <Link
+            to={path.recovery.request}
+            className="font-medium text-[#1a5fb4] hover:text-[#1557a0]"
+          >
+            Forgot password?
+          </Link>
+        </p>
+
         <div className="pt-1 [&_button]:flex [&_button]:w-full [&_button]:justify-center">
           <PrimaryButton type="submit" disabled={submitting} aria-busy={submitting}>
             {submitting ? "Logging in…" : "Login"}
@@ -118,117 +105,8 @@ function CredentialsLoginForm({
   );
 }
 
-type LoginStepContentProps = {
-  step: LoginStep;
-  showVaultUnlock: boolean;
-  showVaultSetup: boolean;
-  finishingSignIn: boolean;
-  me: MeResponse | null;
-  unlockMethods: UnlockMethod[];
-  getMfaBearerToken: () => Promise<string>;
-  username: string;
-  password: string;
-  submitting: boolean;
-  onUsernameChange: (value: string) => void;
-  onPasswordChange: (value: string) => void;
-  onCredentialsSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
-  onEnrollmentComplete: (tokens: TokenPair | null) => void;
-  onVerifyComplete: (result: MfaVerifyComplete) => void;
-  onEnrollCancel: () => void;
-  onVerifyCancel: () => void;
-  onVaultUnlockComplete: () => void;
-  onVaultSetupComplete: () => void;
-  onVaultErrorMessagesChange: (messages: string[]) => void;
-};
-
-function LoginStepContent({
-  step,
-  showVaultUnlock,
-  showVaultSetup,
-  finishingSignIn,
-  me,
-  unlockMethods,
-  getMfaBearerToken,
-  username,
-  password,
-  submitting,
-  onUsernameChange,
-  onPasswordChange,
-  onCredentialsSubmit,
-  onEnrollmentComplete,
-  onVerifyComplete,
-  onEnrollCancel,
-  onVerifyCancel,
-  onVaultUnlockComplete,
-  onVaultSetupComplete,
-  onVaultErrorMessagesChange,
-}: LoginStepContentProps) {
-  if (finishingSignIn) {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center">
-        <p className="text-slate-600">Finishing sign-in…</p>
-      </div>
-    );
-  }
-
-  if (showVaultSetup) {
-    return (
-      <VaultSetupFlow
-        onComplete={onVaultSetupComplete}
-        onErrorMessagesChange={onVaultErrorMessagesChange}
-      />
-    );
-  }
-  if (step.kind === "enroll") {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <MfaEnrollFlow
-          methods={step.methods}
-          getBearerToken={getMfaBearerToken}
-          onComplete={onEnrollmentComplete}
-          onCancel={onEnrollCancel}
-        />
-      </div>
-    );
-  }
-
-  if (step.kind === "verify") {
-    return (
-      <MfaVerifyFlow
-        methods={step.methods}
-        getBearerToken={getMfaBearerToken}
-        onComplete={onVerifyComplete}
-        onCancel={onVerifyCancel}
-      />
-    );
-  }
-
-  if (showVaultUnlock && me) {
-    return (
-      <VaultUnlockFlow
-        methods={unlockMethods}
-        me={me}
-        onComplete={onVaultUnlockComplete}
-        onErrorMessagesChange={onVaultErrorMessagesChange}
-      />
-    );
-  }
-
-  return (
-    <CredentialsLoginForm
-      username={username}
-      password={password}
-      submitting={submitting}
-      onUsernameChange={onUsernameChange}
-      onPasswordChange={onPasswordChange}
-      onSubmit={onCredentialsSubmit}
-    />
-  );
-}
-
 export default function LoginPage() {
-  const { status, vaultStatus, vaultSetupInProgress, me, login, completeLoginWithPassword } =
-    useAuth();
+  const { status, vaultStatus, vaultSetupInProgress, me, login, logout, completeLogin } = useAuth();
   const { pushNotification } = useNotifications();
   const navigate = useNavigate();
   const location = useLocation();
@@ -238,15 +116,15 @@ export default function LoginPage() {
   const [errorMessages, setErrorMessages] = useState<string[]>([]);
   const [step, setStep] = useState<LoginStep>({ kind: "credentials" });
 
-  useLoginFlashNotifications(location, navigate, pushNotification);
-
+  // Why the user landed here. Kept on the card until they sign in, not as a toast: a toast is
+  // easily gone by the time the reloaded page is looked at.
+  const [notice, setNotice] = useState<LoginNotice | null>(null);
   useEffect(() => {
-    if (status !== "authenticated" || vaultStatus !== "locked" || vaultSetupInProgress || !me) {
-      return;
+    const taken = takeLoginNotice();
+    if (taken) {
+      setNotice(taken);
     }
-    const methods = listUnlockMethods(me.vault_slots);
-    setStep({ kind: "unlock", methods });
-  }, [me, status, vaultSetupInProgress, vaultStatus]);
+  }, []);
 
   useEffect(() => {
     if (status !== "authenticated" || vaultStatus !== "unlocked") {
@@ -269,23 +147,13 @@ export default function LoginPage() {
     return mfaBearerToken;
   }, [mfaBearerToken]);
 
-  const unlockMethods = useMemo(() => {
-    if (step.kind === "unlock") {
-      return step.methods;
-    }
-    if (!me) {
-      return [] as UnlockMethod[];
-    }
-    return listUnlockMethods(me.vault_slots);
-  }, [me, step]);
-
   const finishingSignIn = status === "authenticated" && vaultSetupInProgress;
   const showVaultUnlock =
     status === "authenticated" && vaultStatus === "locked" && !vaultSetupInProgress && me !== null;
   const showVaultSetup =
     status === "authenticated" && vaultStatus === "none" && !vaultSetupInProgress && me !== null;
   const cardSize =
-    step.kind === "enroll" || showVaultUnlock || showVaultSetup ? "content" : "fixed";
+    step.kind === "credentials" && !showVaultUnlock && !showVaultSetup ? "fixed" : "content";
 
   if (status === "loading") {
     return <LoginCardSkeleton />;
@@ -302,12 +170,9 @@ export default function LoginPage() {
   async function finishAuth(result: MfaVerifyComplete) {
     setSubmitting(true);
     try {
-      const unlockResult = await completeLoginWithPassword(result.tokens, password, {
-        webauthn: result.webauthn,
-      });
-      if (unlockResult.kind === "manual_required") {
-        setStep({ kind: "unlock", methods: unlockResult.methods });
-      }
+      await completeLogin(result.tokens, { webauthn: result.webauthn });
+      // Signed in: the multifactor step is over, whatever the vault still needs.
+      setStep({ kind: "credentials" });
       setErrorMessages([]);
     } catch (error) {
       setErrorMessages([errorMessage(error, "Could not complete sign-in. Please try again.")]);
@@ -324,10 +189,6 @@ export default function LoginPage() {
     }
     resetToCredentials({ clearPassword: true });
     pushNotification(MFA_ENROLLMENT_SUCCESS_MESSAGE, "success");
-  }
-
-  async function handleVerifyComplete(result: MfaVerifyComplete) {
-    await finishAuth(result);
   }
 
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
@@ -372,37 +233,79 @@ export default function LoginPage() {
     }
   }
 
+  function renderStep(): ReactNode {
+    if (finishingSignIn) {
+      return (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center">
+          <p className="text-slate-600">Finishing sign-in…</p>
+        </div>
+      );
+    }
+    if (showVaultSetup) {
+      return <VaultSetupFlow onComplete={() => setErrorMessages([])} />;
+    }
+    if (showVaultUnlock && me) {
+      return (
+        <VaultUnlockFlow
+          methods={listUnlockMethods(me.vaultSlots)}
+          me={me}
+          onComplete={() => setErrorMessages([])}
+        />
+      );
+    }
+    if (step.kind === "enroll") {
+      return (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <MfaEnrollFlow
+            methods={step.methods}
+            getBearerToken={getMfaBearerToken}
+            onComplete={(tokens) => void handleEnrollmentComplete(tokens)}
+            onCancel={() => resetToCredentials()}
+          />
+        </div>
+      );
+    }
+    if (step.kind === "verify") {
+      return (
+        <MfaVerifyFlow
+          methods={step.methods}
+          getBearerToken={getMfaBearerToken}
+          onComplete={(result) => void finishAuth(result)}
+          onCancel={() => resetToCredentials({ clearPassword: true })}
+        />
+      );
+    }
+    return (
+      <CredentialsLoginForm
+        username={username}
+        password={password}
+        submitting={submitting}
+        onUsernameChange={setUsername}
+        onPasswordChange={setPassword}
+        onSubmit={handleSubmit}
+      />
+    );
+  }
+
   return (
     <div className="space-y-4">
+      <PageTitle page="Sign In" />
+      {notice && status !== "authenticated" ? (
+        <CalloutSummary variant="info">{NOTICES[notice]}</CalloutSummary>
+      ) : null}
       {errorMessages.length > 0 ? <FormErrorSummary title="" messages={errorMessages} /> : null}
 
       <LoginCard size={cardSize}>
-        <LoginStepContent
-          step={step}
-          showVaultUnlock={showVaultUnlock}
-          showVaultSetup={showVaultSetup}
-          finishingSignIn={finishingSignIn}
-          me={me}
-          unlockMethods={unlockMethods}
-          getMfaBearerToken={getMfaBearerToken}
-          username={username}
-          password={password}
-          submitting={submitting}
-          onUsernameChange={setUsername}
-          onPasswordChange={setPassword}
-          onCredentialsSubmit={handleSubmit}
-          onEnrollmentComplete={(tokens) => {
-            void handleEnrollmentComplete(tokens);
-          }}
-          onVerifyComplete={(result) => {
-            void handleVerifyComplete(result);
-          }}
-          onEnrollCancel={() => resetToCredentials()}
-          onVerifyCancel={() => resetToCredentials({ clearPassword: true })}
-          onVaultUnlockComplete={() => setErrorMessages([])}
-          onVaultSetupComplete={() => setErrorMessages([])}
-          onVaultErrorMessagesChange={setErrorMessages}
-        />
+        {renderStep()}
+        {showVaultUnlock || showVaultSetup ? (
+          <button
+            type="button"
+            className="mt-4 self-start text-sm font-medium text-[#1a5fb4] hover:text-[#1557a0]"
+            onClick={() => void logout()}
+          >
+            Sign out and use another account
+          </button>
+        ) : null}
       </LoginCard>
     </div>
   );

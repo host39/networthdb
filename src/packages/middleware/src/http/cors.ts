@@ -1,7 +1,7 @@
 import { REQUEST_ID_HEADER } from "@ndb/platform";
 import { cors as honoCors } from "hono/cors";
 
-export type CorsOptions = {
+type CorsOptions = {
   allowLocalhost?: boolean;
   allowedOrigins?: string[];
   allowHeaders?: string[];
@@ -35,7 +35,7 @@ function resolveOrigin(
   return null;
 }
 
-export function cors(options: CorsOptions = {}) {
+export function corsMiddleware(options: CorsOptions = {}) {
   const { allowLocalhost = false, allowedOrigins = [], allowHeaders = [] } = options;
 
   return honoCors({

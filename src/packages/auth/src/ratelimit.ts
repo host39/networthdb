@@ -1,9 +1,8 @@
-import type { PasswordLockout, RateLimiter } from "@ndb/core";
-import type { Logger } from "@ndb/logger";
+import type { Logger, PasswordLockout, RateLimiter } from "@ndb/core";
 import { RateLimiterRedis, type RateLimiterRes } from "rate-limiter-flexible";
 import { createClient, type RedisClientType } from "redis";
 
-export type KvstoreAuthLimitsConfig = {
+type KvstoreAuthLimitsConfig = {
   kvstore: {
     url: string;
   };
@@ -60,11 +59,13 @@ function createPasswordLockout(limiter: RateLimiterRedis, logger: Logger): Passw
 
         return res.remainingPoints <= 0 && res.msBeforeNext > 0;
       } catch (error) {
-        logger.warn("auth.kvstore.password-lockout.is-locked.failed-open", {
+        // Without the store there is no failure count, so treat the account as locked rather than
+        // allow unlimited password guesses.
+        logger.error("auth.kvstore.password-lockout.is-locked.failed-closed", {
           username,
           reason: error instanceof Error ? error.message : String(error),
         });
-        return false;
+        return true;
       }
     },
 
@@ -112,7 +113,8 @@ export class KvstoreAuthLimits {
   static async connect(config: KvstoreAuthLimitsConfig): Promise<KvstoreAuthLimits> {
     const client: RedisClientType = createClient({ url: config.kvstore.url });
     client.on("error", () => {
-      // Per-operation fail-open; connection errors surface at consume/get time.
+      // The rate limiter fails open and the password lockout fails closed, per operation;
+      // connection errors surface at consume/get time.
     });
     await client.connect();
 

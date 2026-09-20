@@ -30,7 +30,8 @@ function mapRow(row: typeof usersVault.$inferSelect): VaultSlot {
     row.label,
     textToBuffer<string | null, Buffer | null>(row.credentialId, "base64url"),
     row.createdAt,
-    row.updatedAt
+    row.updatedAt,
+    row.verifierHash
   );
 }
 
@@ -45,6 +46,7 @@ function toValues(slot: VaultSlot) {
     credentialId: bufferToText<Buffer | null, string | null>(slot.credentialId, "base64url"),
     createdAt: slot.createdAt,
     updatedAt: slot.updatedAt,
+    verifierHash: slot.verifierHash,
   };
 }
 
@@ -72,7 +74,7 @@ export class DrizzleVaultSlotRepository implements VaultSlotRepository {
       return created;
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw new ConflictError("database.vault.slot.create.conflict.duplicate");
+        throw new ConflictError("That vault slot already exists.");
       }
 
       throw error;
@@ -103,6 +105,28 @@ export class DrizzleVaultSlotRepository implements VaultSlotRepository {
     }
     const rows = await applyPagination(query, pagination);
     return rows.map(mapRow);
+  }
+
+  async deleteUnlessLast(userId: string, slotId: string): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      const owned = await tx
+        .select({ id: usersVault.id })
+        .from(usersVault)
+        .where(eq(usersVault.userId, userId))
+        .for("update");
+      if (owned.length <= 1 || !owned.some((slot) => slot.id === slotId)) {
+        return false;
+      }
+      await tx.delete(usersVault).where(eq(usersVault.id, slotId));
+      return true;
+    });
+  }
+
+  async replace(userId: string, slots: VaultSlot[]): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx.delete(usersVault).where(eq(usersVault.userId, userId));
+      await tx.insert(usersVault).values(slots.map(toValues));
+    });
   }
 
   async update(filters: VaultSlotFilters, patch: VaultSlotUpdate): Promise<VaultSlot[]> {

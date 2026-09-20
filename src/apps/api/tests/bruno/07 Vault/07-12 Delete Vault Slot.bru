@@ -15,12 +15,13 @@ auth:bearer {
 }
 
 body:json {
-  {}
+  {
+    "password": "{{vaultPassword}}"
+  }
 }
 
 assert {
-  res.status: eq 200
-  res.body.data: eq null
+  res.status: eq 204
 }
 
 docs {

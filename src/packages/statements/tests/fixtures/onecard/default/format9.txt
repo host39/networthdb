@@ -1,0 +1,65 @@
+OneCard Statement (17 Jul 2022 - 31 Jul 2022)
+SUMMARY
+STATEMENT ILLUSTRATION
+(Rupees)
+0.00
+Full Name Opening Balance (as on 17 Jul 2022)
+Arjun Malhotra
+4,686.09
+Spends (in Jul) +
+OneCard Number
+0.00
+4022-75XX-XXXX-0001 Interest Charges (including taxes) +
+0.00
+Statement Date Fees & Charges (including taxes) +
+01 Aug 2022
+12,680.35
+Repayments & Refunds -
+Payment Due Date
+18 Aug 2022 0.00
+New EMI -
+Total Amount Due 0.00
+Paid via points -
+-7,994.26
+Minimum Amount Due
+0.00 Total Amount Due -7,994.26
+If the Total Amount Due is not paid by the Payment Due Date,
+=
+interest will be charged on the unpaid amount.
+Minimum Amount Due 0.00
+TRANSACTION HISTORY
+Reward
+Date Merchant Name Txn Type Amount (Rs.)
+Points
+18 Jul Zomato Food & Dining ECOM 4.65
+232.50
+18 Jul Paid Via Debit Card Repayments 232.50
+18 Jul Simpl Bills and Utilities ECOM 20.96
+1,047.85
+18 Jul Paid Via Debit Card Repayments 1,047.85
+
+Reward
+Date Merchant Name Txn Type Amount (Rs.)
+Points
+19 Jul Paid Via Debit Card Repayments 4,400.00
+21 Jul One Mobikwik System Pv Transfers ECOM
+1,000.00
+22 Jul Simpl Bills and Utilities ECOM 8.23
+411.50
+22 Jul Paid Via Debit Card Repayments 3,000.00
+25 Jul Simpl Bills and Utilities ECOM 22.06
+1,103.00
+25 Jul Google Cloud Bills and Utilities ECOM 0.04
+2.00
+29 Jul Multi Mart Supermarket Groceries POS Sample City 1.40
+70.00
+29 Jul BookMyShow Entertainment ECOM 8.60
+430.24
+29 Jul Kfc Food & Dining POS Sample City 3.54
+177.00
+29 Jul Kfc Food & Dining POS Sample City 1.00
+50.00
+29 Jul Taco Bell - Sample Mall Food & Dining POS Sample City 3.24
+162.00
+31 Jul Paid Via Debit Card Repayments 4,000.00
+IMPORTANT INFORMATION

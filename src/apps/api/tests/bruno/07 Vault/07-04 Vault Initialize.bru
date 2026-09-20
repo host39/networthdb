@@ -18,26 +18,25 @@ body:json {
   {
     "slots": [
       {
-        "slot_type": "password",
+        "slotType": "passphrase",
         "salt": "AQIDBAUGBwgJCgsMDQ4PEA",
-        "wrap_blob": "abc.def",
-        "password": "{{vaultPassword}}"
+        "wrapBlob": "abc.def"
       }
     ]
   }
 }
 
 script:post-response {
-  bru.setVar("vaultSlotId", res.body.data.vault_slots[0].id);
+  bru.setVar("vaultSlotId", res.body.data.vaultSlots[0].id);
 }
 
 assert {
   res.status: eq 201
-  res.body.data.vault_slots: isArray
+  res.body.data.vaultSlots: isArray
 }
 
 docs {
   **Endpoint:** `POST /api/v1/users/me/vault/initialize`
 
-  **This test verifies:** User can initialize vault with a password slot.
+  **This test verifies:** User can initialize vault with a passphrase slot. No login password is needed: nothing is encrypted yet.
 }

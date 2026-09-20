@@ -6,7 +6,7 @@ import { DrizzleVaultSlotRepository } from "@database/repositories/users/drizzle
 import { users } from "@database/schema/users/index";
 import { usersVault } from "@database/schema/users/vault";
 import type { DbClientHandle } from "@database/types";
-import { ConflictError, User, Username, VAULT_SLOT_TYPE_PASSWORD, VaultSlot } from "@ndb/core";
+import { ConflictError, User, Username, VAULT_SLOT_TYPE_PASSPHRASE, VaultSlot } from "@ndb/core";
 import { eq } from "drizzle-orm";
 
 function fixtureUser(username: string): User {
@@ -64,7 +64,7 @@ describe("DrizzleVaultSlotRepository", () => {
     const slot = new VaultSlot(
       crypto.randomUUID(),
       user.id,
-      VAULT_SLOT_TYPE_PASSWORD,
+      VAULT_SLOT_TYPE_PASSPHRASE,
       "AQIDBAUGBwgJCgsMDQ4PEA",
       "abc.def",
       "",
@@ -77,7 +77,7 @@ describe("DrizzleVaultSlotRepository", () => {
 
     const listed = await repo.findByFilters({ userId: user.id });
     expect(listed).toHaveLength(1);
-    expect(listed[0]?.slotType).toBe(VAULT_SLOT_TYPE_PASSWORD);
+    expect(listed[0]?.slotType).toBe(VAULT_SLOT_TYPE_PASSPHRASE);
 
     const [updated] = await repo.update(
       { id: slot.id },
@@ -90,7 +90,7 @@ describe("DrizzleVaultSlotRepository", () => {
     expect(await repo.aggregate({ userId: user.id })).toBe(0);
   });
 
-  test("rejects a second password slot for the same user", async () => {
+  test("rejects a second passphrase slot for the same user", async () => {
     if (!db) {
       throw new Error("database client was not created");
     }
@@ -105,7 +105,7 @@ describe("DrizzleVaultSlotRepository", () => {
     const first = new VaultSlot(
       crypto.randomUUID(),
       user.id,
-      VAULT_SLOT_TYPE_PASSWORD,
+      VAULT_SLOT_TYPE_PASSPHRASE,
       "AQIDBAUGBwgJCgsMDQ4PEA",
       "abc.def",
       "",
@@ -119,7 +119,7 @@ describe("DrizzleVaultSlotRepository", () => {
     const second = new VaultSlot(
       crypto.randomUUID(),
       user.id,
-      VAULT_SLOT_TYPE_PASSWORD,
+      VAULT_SLOT_TYPE_PASSPHRASE,
       "BQIDBAUGBwgJCgsMDQ4PEB",
       "ghi.jkl",
       "",

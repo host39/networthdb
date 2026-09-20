@@ -1,11 +1,8 @@
-import { DomainError, type EmailSender, type SendEmailRequest } from "@ndb/core";
-import type { Logger } from "@ndb/logger";
+import type { EmailSender, Logger, SendEmailRequest } from "@ndb/core";
+import type { SmtpOptions } from "@notifications/config";
 import nodemailer, { type SendMailOptions } from "nodemailer";
 
-export interface SmtpEmailSenderOptions {
-  host: string;
-  port: number;
-  from: string;
+interface SmtpEmailSenderOptions extends SmtpOptions {
   logger: Logger;
 }
 
@@ -55,7 +52,10 @@ export function createSmtpEmailSender(options: SmtpEmailSenderOptions): EmailSen
   const transporter = nodemailer.createTransport({
     host: options.host,
     port: options.port,
-    secure: false,
+    secure: options.tls === "implicit",
+    // Recovery links are credentials: never let them fall back to a plaintext connection.
+    requireTLS: options.tls === "starttls",
+    auth: options.auth,
   });
 
   return {
@@ -64,8 +64,10 @@ export function createSmtpEmailSender(options: SmtpEmailSenderOptions): EmailSen
         await transporter.sendMail(toSmtpMailOptions(options.from, request));
         logger.info("notifications.email.smtp.send.success", {});
       } catch (cause) {
-        throw new DomainError("notifications.email.smtp.send.error", {
-          code: "internal",
+        logger.error("notifications.email.smtp.send.failed", {
+          reason: cause instanceof Error ? cause.message : String(cause),
+        });
+        throw new Error("notifications.email.smtp.send.error", {
           cause: cause instanceof Error ? cause : undefined,
         });
       }

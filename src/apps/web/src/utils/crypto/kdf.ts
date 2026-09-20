@@ -1,34 +1,43 @@
-import { asBufferSource } from "@web/utils/crypto/helpers";
+import { asBufferSource, encodeBase64url } from "@web/utils/crypto/aes";
 import { argon2id } from "hash-wasm";
 
-/** KiB; aligned with NetworthDB login Argon2id memory. */
-export const ARGON2_MEMORY_KIB = 65_536;
-/** Time cost; aligned with NetworthDB login Argon2id. */
-export const ARGON2_ITERATIONS = 2;
+const ARGON2_MEMORY_KIB = 65_536;
+const ARGON2_ITERATIONS = 2;
 /** Single lane — better for browser main-thread unlock. */
-export const ARGON2_PARALLELISM = 1;
-export const ARGON2_HASH_LENGTH = 32;
+const ARGON2_PARALLELISM = 1;
+const KEY_BYTES = 32;
+
+type SlotKeys = {
+  /** Wraps the DEK. Never leaves the browser. */
+  kek: CryptoKey;
+  /**
+   * Proves knowledge of the secret to the server (account recovery). It is the second half of
+   * the same Argon2id output, so it reveals nothing about `kek`.
+   */
+  verifier: string;
+};
 
 /**
- * Derive a vault Key Encryption Key from the login password and per-user salt.
- * Uses Argon2id (hash-wasm) so a leaked wrap blob resists GPU offline guessing.
+ * Derive the keys for a vault slot from its secret (vault passphrase or recovery phrase).
+ * Argon2id (hash-wasm) makes a leaked wrap blob expensive to guess offline.
  */
-export async function deriveKEK(password: string, salt: Uint8Array): Promise<CryptoKey> {
+export async function deriveSlotKeys(secret: string, salt: Uint8Array): Promise<SlotKeys> {
   const raw = await argon2id({
-    password,
+    password: secret,
     salt,
     parallelism: ARGON2_PARALLELISM,
     iterations: ARGON2_ITERATIONS,
     memorySize: ARGON2_MEMORY_KIB,
-    hashLength: ARGON2_HASH_LENGTH,
+    hashLength: KEY_BYTES * 2,
     outputType: "binary",
   });
 
-  return crypto.subtle.importKey(
+  const kek = await crypto.subtle.importKey(
     "raw",
-    asBufferSource(raw),
+    asBufferSource(raw.subarray(0, KEY_BYTES)),
     { name: "AES-GCM", length: 256 },
     false,
     ["wrapKey", "unwrapKey"]
   );
+  return { kek, verifier: encodeBase64url(raw.subarray(KEY_BYTES)) };
 }

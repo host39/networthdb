@@ -5,9 +5,11 @@ export type PasswordHasher = {
   verify(plain: string, hash: string): Promise<boolean>;
 };
 
-export type TotpValidateResult = {
+type TotpValidateResult = {
   valid: boolean;
   step: number;
+  /** The code is genuine but its time step was already spent; not a wrong guess. */
+  reused?: boolean;
 };
 
 export type TotpEngine = {
@@ -62,7 +64,7 @@ export type WebAuthnAuthenticationVerified = {
 export type WebAuthnRelyingParty = {
   isConfigured(): boolean;
   createRegistrationOptions(
-    user: { username: string },
+    user: { id: string; username: string },
     credentials: WebAuthnCredential[]
   ): Promise<WebAuthnRegistrationOptions>;
   createAuthenticationOptions(

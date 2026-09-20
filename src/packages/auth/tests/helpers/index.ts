@@ -7,7 +7,7 @@ export {
   TEST_SESSION_TTL,
   TEST_WEBAUTHN_CONFIG,
 } from "@tests/auth/helpers/config";
-export { CapturingEmailSender, tokenFromEmail } from "@tests/auth/helpers/email";
+export { CapturingEmailSender, parseEmailToken } from "@tests/auth/helpers/email";
 export {
   createTestSecurityStores,
   TEST_AUTH_RATE_WINDOW_MS,
@@ -16,8 +16,8 @@ export {
   createTestAuthServices,
   enrollTotp,
   loginAsSession,
+  parseSecret,
   resetTotpStep,
-  secretFromUri,
   type TestAuthServices,
   totpCode,
 } from "@tests/auth/helpers/services";

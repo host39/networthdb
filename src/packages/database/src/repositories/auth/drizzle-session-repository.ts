@@ -11,7 +11,7 @@ import {
   type SessionSortColumn,
   type Sort,
 } from "@ndb/core";
-import { and, eq, type SQL } from "drizzle-orm";
+import { and, eq, isNull, type SQL } from "drizzle-orm";
 
 function mapRow(row: typeof authSessions.$inferSelect): Session {
   return new Session(
@@ -24,7 +24,10 @@ function mapRow(row: typeof authSessions.$inferSelect): Session {
     row.createdAt,
     row.authAmr,
     row.authAcr,
-    row.revokedAt
+    row.revokedAt,
+    row.previousRefreshHash && row.rotatedAt
+      ? { refreshHash: row.previousRefreshHash, at: row.rotatedAt }
+      : null
   );
 }
 
@@ -46,6 +49,8 @@ export class DrizzleSessionRepository implements SessionRepository {
           authAmr: session.authAmr,
           authAcr: session.authAcr,
           revokedAt: session.revokedAt,
+          previousRefreshHash: session.rotation?.refreshHash ?? null,
+          rotatedAt: session.rotation?.at ?? null,
         })
         .returning();
       const row = rows[0];
@@ -56,7 +61,7 @@ export class DrizzleSessionRepository implements SessionRepository {
       return mapRow(row);
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw new ConflictError("database.auth.session.create.error.hash-collision");
+        throw new ConflictError("Session token collided. Try again.");
       }
 
       throw error;
@@ -108,6 +113,28 @@ export class DrizzleSessionRepository implements SessionRepository {
     return mapRow(row);
   }
 
+  async rotate(refreshHash: string, next: Session): Promise<boolean> {
+    const rows = await this.db
+      .update(authSessions)
+      .set({
+        sessionHash: next.sessionHash,
+        refreshHash: next.refreshHash,
+        previousRefreshHash: next.rotation?.refreshHash ?? null,
+        rotatedAt: next.rotation?.at ?? null,
+        sessionExpiresAt: next.sessionExpiresAt,
+        refreshExpiresAt: next.refreshExpiresAt,
+      })
+      .where(
+        and(
+          eq(authSessions.id, next.id),
+          eq(authSessions.refreshHash, refreshHash),
+          isNull(authSessions.revokedAt)
+        )
+      )
+      .returning({ id: authSessions.id });
+    return rows.length > 0;
+  }
+
   async delete(filters: SessionFilters): Promise<void> {
     const where = this._filter(filters);
     if (where) {
@@ -126,6 +153,9 @@ export class DrizzleSessionRepository implements SessionRepository {
     }
     if (filters.sessionHash !== undefined) {
       conditions.push(eq(authSessions.sessionHash, filters.sessionHash));
+    }
+    if (filters.previousRefreshHash !== undefined) {
+      conditions.push(eq(authSessions.previousRefreshHash, filters.previousRefreshHash));
     }
     if (filters.refreshHash !== undefined) {
       conditions.push(eq(authSessions.refreshHash, filters.refreshHash));

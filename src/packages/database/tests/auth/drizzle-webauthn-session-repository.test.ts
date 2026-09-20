@@ -60,7 +60,7 @@ describe("DrizzleWebAuthnSessionRepository", () => {
     await db.close();
   });
 
-  test("creates and finds ceremony sessions", async () => {
+  test("creates, finds and takes a ceremony session once", async () => {
     if (!db) {
       throw new Error("database client was not created");
     }
@@ -80,6 +80,9 @@ describe("DrizzleWebAuthnSessionRepository", () => {
     const found = await sessionRepo.findById(session.id);
     expect(found?.sessionData.toString()).toBe("session-data");
     expect(found?.isValid()).toBe(true);
+
+    const taken = await Promise.all([sessionRepo.take(session.id), sessionRepo.take(session.id)]);
+    expect(taken.filter((row) => row !== null)).toHaveLength(1);
   });
 
   test("deletes sessions for a user", async () => {

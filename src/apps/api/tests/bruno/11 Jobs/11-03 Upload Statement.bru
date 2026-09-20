@@ -15,14 +15,14 @@ auth:bearer {
 }
 
 body:multipart-form {
-  account_id: {{jobsAccountId}}
+  accountId: {{jobsAccountId}}
   format: pdf
-  covered_month: 2024-01
+  coveredMonth: 2024-01
   file: @file(./11 Jobs/fixtures/statement.pdf)
 }
 
 script:post-response {
-  bru.setVar("uploadJobId", res.body.data.id);
+  bru.setVar("uploadJobId", res.body.data.jobId);
 }
 
 assert {

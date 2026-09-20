@@ -1,23 +1,14 @@
-                                          16/03/2025             17 Feb, 2025 To 16 Mar, 2025
-   Tax Invoice to:
-   RAHUL MEHTA
-   22 Lake View Road, Kochi 682016, Kerala
-   Kochi 682016                  XXXXXX********4829                   50,000.00
-   Card :RUPAY RUPAY EASY CREDIT CARD
-   State : KERALA
-                                  04/04/2025
-   Place of Supply :
-                                                      42.00          1,250.00 DR
-   GST No:
-                                  50,000.00   45,000.00     20,000.00    20,000.00
-                                  -10.00       .00           500.00      1,250.00
-                                               9081726354458392
-                            Please register your Mobile Number & Email ID via the BOBCARD mobile app.
-                RAHUL MEHTA(PRIMARY CARD-4829)
-   22/02/2025 R88003 REGISTRATION OFFICE FEE             10   INR         500.00 500.00 DR
-                                   Page 1 of 5
-  For T&C & details on Fee/charges, please visit: https://example.test/fees
-                                   Page 2 of 5
-  SCHEDULE OF CHARGES
-  Example legal boilerplate that should not appear in trimmed output.
-                                   Page 5 of 5
+Credit Card Monthly Statement
+Statement Date : 16/04/2025 | Statement Period : 17 Mar, 2025 to 16 Apr, 2025
+Tax Invoice to:
+Card : EASY
+XXXXXX********3859
+Account Summary
+Opening Balance Payment/Credits Purchases/Debits Closing Balance
+0.00 .00 46.00 46.00
+Transaction Details
+Date Ref. No. Particulars Reward Source Amt. Amount
+01/04/2025 R99101 UPI MERCHANT PAYMENT 0 INR 23.00 23.00 DR
+05/04/2025 R99102 ATM WITHDRAWAL FEE 0 INR 23.00 23.00 DR
+Please register your Mobile No. and Email ID via the BOBCARD mobile app.
+Page 1 of 2

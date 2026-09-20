@@ -140,6 +140,7 @@ describe("DrizzleSessionRepository", () => {
       refreshHash: `refresh-${crypto.randomUUID()}`,
       sessionExpiresAt: new Date(Date.now() + 30 * 60 * 1000),
       refreshExpiresAt: new Date(Date.now() + 8 * 24 * 60 * 60 * 1000),
+      rotation: { refreshHash: session.refreshHash, at: new Date() },
     });
     const saved = await sessionRepo.save(rotated);
     expect(saved.sessionHash).toBe(rotated.sessionHash);
@@ -156,5 +157,49 @@ describe("DrizzleSessionRepository", () => {
       }
     );
     expect(found?.revokedAt).not.toBeNull();
+  });
+
+  test("rotate spends a refresh token once and refuses a revoked session", async () => {
+    if (!db) {
+      throw new Error("database client was not created");
+    }
+
+    const userRepo = new DrizzleUserRepository(db.client);
+    const sessionRepo = new DrizzleSessionRepository(db.client);
+    const user = fixtureUser(uniqueUsername());
+    createdUserIds.push(user.id);
+    await userRepo.create(user);
+
+    const session = fixtureSession(user.id);
+    createdSessionIds.push(session.id);
+    await sessionRepo.create(session);
+
+    const next = () =>
+      session.withRotatedTokens({
+        sessionHash: `session-${crypto.randomUUID()}`,
+        refreshHash: `refresh-${crypto.randomUUID()}`,
+        sessionExpiresAt: new Date(Date.now() + 30 * 60 * 1000),
+        refreshExpiresAt: new Date(Date.now() + 8 * 24 * 60 * 60 * 1000),
+        rotation: { refreshHash: session.refreshHash, at: new Date() },
+      });
+
+    const results = await Promise.all([
+      sessionRepo.rotate(session.refreshHash, next()),
+      sessionRepo.rotate(session.refreshHash, next()),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+
+    const [replaced] = await sessionRepo.findByFilters({
+      previousRefreshHash: session.refreshHash,
+    });
+    expect(replaced?.id).toBe(session.id);
+    expect(replaced?.rotation?.refreshHash).toBe(session.refreshHash);
+
+    const [current] = await sessionRepo.findByFilters({ id: session.id });
+    if (!current) {
+      throw new Error("missing session");
+    }
+    await sessionRepo.save(current.withRevoked(new Date()));
+    expect(await sessionRepo.rotate(current.refreshHash, next())).toBe(false);
   });
 });

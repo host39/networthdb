@@ -103,4 +103,47 @@ describe("DrizzleUserRepository", () => {
     createdIds.push(second.id);
     await expect(repo.create(second)).rejects.toBeInstanceOf(ConflictError);
   });
+
+  test("multifactor failures count atomically and lock at the limit", async () => {
+    if (!db) {
+      throw new Error("database client was not created");
+    }
+
+    const repo = new DrizzleUserRepository(db.client);
+    const user = await repo.create(fixtureUser(uniqueUsername()));
+    createdIds.push(user.id);
+    const lockedUntil = new Date(Date.now() + 60_000);
+
+    await Promise.all(
+      Array.from({ length: 4 }, () => repo.recordMfaFailure(user.id, 5, lockedUntil))
+    );
+    expect((await repo.findById(user.id))?.totp.multifactorFailedCount).toBe(4);
+    expect(await repo.clearMfaFailures(user.id)).toBe(true);
+
+    await Promise.all(
+      Array.from({ length: 6 }, () => repo.recordMfaFailure(user.id, 5, lockedUntil))
+    );
+    const locked = await repo.findById(user.id);
+    expect(locked?.totp.multifactorFailedCount).toBe(6);
+    expect(locked?.totp.isLocked()).toBe(true);
+    expect(await repo.clearMfaFailures(user.id)).toBe(false);
+  });
+
+  test("a totp step can be claimed once and never goes backwards", async () => {
+    if (!db) {
+      throw new Error("database client was not created");
+    }
+
+    const repo = new DrizzleUserRepository(db.client);
+    const user = await repo.create(fixtureUser(uniqueUsername()));
+    createdIds.push(user.id);
+
+    const claims = await Promise.all([
+      repo.claimTotpStep(user.id, 100),
+      repo.claimTotpStep(user.id, 100),
+    ]);
+    expect(claims.filter(Boolean)).toHaveLength(1);
+    expect(await repo.claimTotpStep(user.id, 99)).toBe(false);
+    expect(await repo.claimTotpStep(user.id, 101)).toBe(true);
+  });
 });

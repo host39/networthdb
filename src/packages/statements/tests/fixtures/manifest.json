@@ -1,311 +1,433 @@
 {
   "bob/easy/format1.txt": {
-    "closing": "192.00",
-    "opening": "42.00",
-    "statement_month": "2024-10",
-    "period_start": "17-09-2024",
-    "period_end": "16-10-2024"
+    "closing": "-590.60",
+    "opening": "-1001.30",
+    "statement_month": "2025-04",
+    "period_start": "17-03-2025",
+    "period_end": "16-04-2025"
   },
   "bob/easy/format2.txt": {
-    "closing": "1250.00",
-    "opening": "-10.00",
-    "statement_month": "2025-03",
-    "period_start": "17-02-2025",
-    "period_end": "16-03-2025"
+    "closing": "46.00",
+    "opening": "0.00",
+    "statement_month": "2025-04",
+    "period_start": "17-03-2025",
+    "period_end": "16-04-2025"
   },
-  "csb/edge/sample.txt": {
+  "bob/easy/format3.txt": {
+    "closing": "88.50",
+    "opening": "12.00",
+    "statement_month": "2024-08",
+    "period_start": "17-07-2024",
+    "period_end": "16-08-2024"
+  },
+  "bob/easy/format4.txt": {
+    "closing": null,
+    "opening": null,
+    "statement_month": "2099-99"
+  },
+  "bob/easy/format5.txt": {
+    "closing": null,
+    "opening": null,
+    "statement_month": "2099-99"
+  },
+  "bob/easy/format6.txt": {
+    "closing": "-1158.30",
+    "opening": "2179.48",
+    "statement_month": "2025-11",
+    "period_start": "17-10-2025",
+    "period_end": "16-11-2025"
+  },
+  "bob/easy/format7.txt": {
+    "closing": "-364.30",
+    "opening": "-1158.30",
+    "statement_month": "2025-12",
+    "period_start": "17-11-2025",
+    "period_end": "16-12-2025"
+  },
+  "csb/edge/format1.txt": {
     "closing": "2100.50",
     "opening": "0.00",
     "statement_month": "2021-04"
   },
-  "federal/edge/sample.txt": {
+  "federal/edge/format1.txt": {
     "closing": "-650.25",
     "opening": "0.00",
     "statement_month": "2021-01"
   },
-  "federal/signet/sample.txt": {
+  "federal/edge/format2.txt": {
+    "closing": "1234.56",
+    "opening": null,
+    "statement_month": "2024-06"
+  },
+  "federal/edge/format3.txt": {
+    "closing": "0.00",
+    "opening": "-6908.88",
+    "statement_month": "2026-01",
+    "period_start": "21-12-2025",
+    "period_end": "20-01-2026"
+  },
+  "federal/signet/format1.txt": {
     "closing": "0.00",
     "opening": "0.00",
     "statement_month": "2021-04",
     "period_start": "22-03-2021",
     "period_end": "21-04-2021"
   },
-  "hdfc/diners-privilege/sample.txt": {
+  "hdfc/diners-privilege/format1.txt": {
     "closing": "-2222.22",
     "opening": "0.00",
     "statement_month": "2021-03"
   },
-  "hdfc/default/yearly-sample.txt": {
+  "hdfc/diners-privilege/format2.txt": {
+    "closing": "-2500.00",
+    "opening": "0.00",
+    "statement_month": "2024-01",
+    "period_start": "21-12-2023",
+    "period_end": "20-01-2024"
+  },
+  "hdfc/diners-privilege/format3.txt": {
+    "closing": null,
+    "opening": null,
+    "statement_month": "FY25-2026",
+    "period_start": "01-04-2025",
+    "period_end": "31-03-2026"
+  },
+  "hdfc/diners-privilege/format4.txt": {
+    "closing": "5618.00",
+    "opening": "-99.99",
+    "statement_month": "2026-08",
+    "period_start": "21-07-2026",
+    "period_end": "20-08-2026"
+  },
+  "hdfc/diners-privilege/format5.txt": {
+    "closing": "0.00",
+    "opening": "5618.28",
+    "statement_month": "2026-09",
+    "period_start": "21-08-2026",
+    "period_end": "20-09-2026"
+  },
+  "hdfc/default/format2.txt": {
     "closing": null,
     "opening": null,
     "statement_month": "FY24-2025",
     "period_start": "01-04-2024",
     "period_end": "31-03-2025"
   },
-  "hdfc/regalia-gold/sample.txt": {
+  "hdfc/regalia-gold/format1.txt": {
     "closing": "-55.55",
     "opening": "-500.55",
     "statement_month": "2021-12"
   },
-  "hdfc/regalia/sample.txt": {
+  "hdfc/regalia-gold/format2.txt": {
+    "closing": "-0.74",
+    "opening": "-41.84",
+    "statement_month": "2024-01",
+    "period_start": "21-12-2023",
+    "period_end": "20-01-2024"
+  },
+  "hdfc/regalia/format1.txt": {
     "closing": "12345.67",
     "opening": "0.00",
     "statement_month": "2021-09",
     "period_start": "21-08-2021",
     "period_end": "20-09-2021"
   },
-  "hdfc/swiggy/sample.txt": {
+  "hdfc/regalia/format2.txt": {
+    "closing": "-7105.47",
+    "opening": "-9261.36",
+    "statement_month": "2023-03",
+    "period_start": "21-02-2023",
+    "period_end": "20-03-2023"
+  },
+  "hdfc/swiggy/format1.txt": {
     "closing": "850.00",
     "opening": "0.00",
     "statement_month": "2021-05",
     "period_start": "21-04-2021",
     "period_end": "20-05-2021"
   },
-  "hdfc/swiggy/sample-collapsed-header.txt": {
+  "hdfc/swiggy/format2.txt": {
     "closing": "944.00",
     "opening": "942.36",
     "statement_month": "2024-06",
     "period_start": "21-05-2024",
     "period_end": "20-06-2024"
   },
-  "hdfc/swiggy/modern-may-2026.txt": {
+  "hdfc/swiggy/format3.txt": {
     "closing": "277.00",
     "opening": "-137.30",
     "statement_month": "2026-05",
     "period_start": "21-04-2026",
     "period_end": "20-05-2026"
   },
-  "hdfc/swiggy/duplicate-may-2026.txt": {
+  "hdfc/swiggy/format4.txt": {
     "closing": "277.00",
     "opening": "-137.30",
     "statement_month": "2026-05",
     "period_start": "21-04-2026",
     "period_end": "20-05-2026"
   },
-  "hdfc/default/v2-guideline-may-2026.txt": {
+  "hdfc/default/format3.txt": {
     "closing": "277.00",
     "opening": "-137.30",
     "statement_month": "2026-05",
     "period_start": "21-04-2026",
     "period_end": "20-05-2026"
   },
-  "hdfc/tata-neu-infinity/sample.txt": {
+  "hdfc/tata-neu-infinity/format1.txt": {
     "closing": "2100.00",
     "opening": "0.00",
     "statement_month": "2021-11"
   },
-  "icici/amazon/sample.txt": {
+  "hdfc/tata-neu-infinity/format2.txt": {
+    "closing": "6479.00",
+    "opening": "0.00",
+    "statement_month": "2025-11",
+    "period_start": "02-10-2025",
+    "period_end": "01-11-2025"
+  },
+  "hdfc/tata-neu-infinity/format3.txt": {
+    "closing": "0.00",
+    "opening": "6479.19",
+    "statement_month": "2025-12",
+    "period_start": "02-11-2025",
+    "period_end": "01-12-2025"
+  },
+  "icici/amazon/format1.txt": {
     "closing": "275.50",
     "opening": "0.00",
     "statement_month": "2021-10",
     "period_start": "13-09-2021",
     "period_end": "12-10-2021"
   },
-  "icici/amazon/with_earnings.txt": {
+  "icici/amazon/format2.txt": {
     "closing": "420.00",
     "opening": "0.00",
     "statement_month": "2099-99"
   },
-  "icici/amazon/multicolumn_earnings_first.txt": {
+  "icici/amazon/format3.txt": {
     "closing": "275.50",
     "opening": "0.00",
     "statement_month": "2022-09",
     "period_start": "13-08-2022",
     "period_end": "12-09-2022"
   },
-  "icici/coral/sample.txt": {
+  "icici/coral/format1.txt": {
     "closing": "-150.00",
     "opening": "-2626.26",
     "statement_month": "2022-05",
     "period_start": "03-04-2021",
     "period_end": "02-05-2022"
   },
-  "icici/platinum/sample.txt": {
+  "icici/platinum/format1.txt": {
     "closing": "-1800.00",
     "opening": "-3261.52",
     "statement_month": "2022-04",
     "period_start": "15-05-2021",
     "period_end": "14-04-2022"
   },
-  "idfc/wow/sample.txt": {
-    "closing": "-350.00",
-    "opening": "-350.00",
-    "statement_month": "2021-06"
+  "idfc/wow/format1.txt": {
+    "closing": "-8824.11",
+    "opening": "-2145.01",
+    "statement_month": "2023-08",
+    "period_start": "18-07-2023",
+    "period_end": "17-08-2023"
   },
-  "idfc/wow/classic-2023-08.txt": {
-    "closing": "-350.00",
-    "opening": "-500.00",
-    "statement_month": "2021-06",
-    "period_start": "18-05-2021",
-    "period_end": "17-06-2021"
+  "idfc/wow/format2.txt": {
+    "closing": "-6254.74",
+    "opening": "-6254.74",
+    "statement_month": "2024-05",
+    "period_start": "18-04-2024",
+    "period_end": "17-05-2024"
   },
-  "idfc/wow/modern-2025-11.txt": {
-    "closing": "-350.00",
-    "opening": "-500.00",
-    "statement_month": "2021-11",
-    "period_start": "18-10-2021",
-    "period_end": "17-11-2021"
+  "idfc/wow/format3.txt": {
+    "closing": "-4328.93",
+    "opening": "-4832.35",
+    "statement_month": "2025-07",
+    "period_start": "18-06-2025",
+    "period_end": "17-07-2025"
   },
-  "idfc/wow/modern-2026-04.txt": {
-    "closing": "-350.00",
-    "opening": "-500.00",
-    "statement_month": "2021-06",
-    "period_start": "18-05-2021",
-    "period_end": "17-06-2021"
+  "idfc/wow/format4.txt": {
+    "closing": "-1.00",
+    "opening": "0.00",
+    "statement_month": "2023-04",
+    "period_start": "18-03-2023",
+    "period_end": "17-04-2023"
   },
-  "idfc/wow/scrambled-2023-10.txt": {
-    "closing": "-10000.00",
-    "opening": "-12345.67",
-    "statement_month": "2023-10",
-    "period_start": "17-09-2023",
-    "period_end": "17-10-2023"
+  "idfc/wow/format5.txt": {
+    "closing": "-5345.13",
+    "opening": "-5345.13",
+    "statement_month": "2024-12",
+    "period_start": "18-11-2024",
+    "period_end": "17-12-2024"
   },
-  "idfc/wow/classic-detached-cr-2023-10.txt": {
-    "closing": "-10000.00",
-    "opening": "-12345.67",
-    "statement_month": "2023-10",
-    "period_start": "17-09-2023",
-    "period_end": "17-10-2023"
-  },
-  "idfc/wow/v1-classic-2023-04.txt": {
-    "closing": "-350.00",
-    "opening": "-500.00",
-    "statement_month": "2021-06",
-    "period_start": "18-05-2021",
-    "period_end": "17-06-2021"
-  },
-  "idfc/wow/v2-rewards-sidecar-2025-01.txt": {
-    "closing": "-5200.00",
-    "opening": "-6100.00",
-    "statement_month": "2025-02",
-    "period_start": "18-01-2025",
-    "period_end": "17-02-2025"
-  },
-  "idfc/wow/v3-modern-stacked-2026-06.txt": {
-    "closing": "-1500.00",
-    "opening": "-1500.00",
-    "statement_month": "2026-06",
-    "period_start": "18-05-2026",
-    "period_end": "17-06-2026"
-  },
-  "indusind/amex-epay/sample.txt": {
+  "indusind/amex-epay/format1.txt": {
     "closing": "950.00",
     "opening": "0.00",
     "statement_month": "2022-02",
     "period_start": "16-01-2022",
     "period_end": "15-02-2022"
   },
-  "indusind/auraedge/sample.txt": {
+  "indusind/auraedge/format1.txt": {
     "closing": "-750.00",
     "opening": "0.00",
     "statement_month": "2021-02",
     "period_start": "16-01-2021",
     "period_end": "15-02-2021"
   },
-  "indusind/auraedge/total-outstanding-clean.txt": {
+  "indusind/auraedge/format2.txt": {
     "closing": "-799.50",
     "opening": "-2500.00",
     "statement_month": "2023-04",
     "period_start": "16-03-2023",
     "period_end": "15-04-2023"
   },
-  "indusind/auraedge/total-outstanding-scrambled.txt": {
+  "indusind/auraedge/format3.txt": {
     "closing": "-549.50",
     "opening": "-1200.00",
     "statement_month": "2025-08",
     "period_start": "16-07-2025",
     "period_end": "15-08-2025"
   },
-  "pnb/platinum/sample.txt": {
+  "pnb/platinum/format1.txt": {
     "closing": "-850",
     "opening": "-750",
     "statement_month": "2021-05",
     "period_start": "17-04-2021",
     "period_end": "16-05-2021"
   },
-  "pnb/platinum/2024-03.txt": {
+  "pnb/platinum/format2.txt": {
     "closing": "-2750.5",
     "opening": "-4200.5",
     "statement_month": "2024-03",
     "period_start": "17-02-2024",
     "period_end": "16-03-2024"
   },
-  "pnb/platinum/2024-04.txt": {
+  "pnb/platinum/format3.txt": {
     "closing": "-1900.0",
     "opening": "-2750.5",
     "statement_month": "2024-04",
     "period_start": "17-03-2024",
     "period_end": "16-04-2024"
   },
-  "pnb/platinum/2024-05.txt": {
+  "pnb/platinum/format4.txt": {
     "closing": "510.75",
     "opening": "-1900.0",
     "statement_month": "2024-05",
     "period_start": "17-04-2024",
     "period_end": "16-05-2024"
   },
-  "pnb/platinum/2024-06.txt": {
+  "pnb/platinum/format5.txt": {
     "closing": "1200",
     "opening": "5000",
     "statement_month": "2024-06",
     "period_start": "17-05-2024",
     "period_end": "16-06-2024"
   },
-  "pnb/platinum/2024-07.txt": {
+  "pnb/platinum/format6.txt": {
     "closing": "800",
     "opening": "1200",
     "statement_month": "2024-07",
     "period_start": "17-06-2024",
     "period_end": "16-07-2024"
   },
-  "pnb/platinum/layout_mixed_integer_decimal.txt": {
+  "pnb/platinum/format7.txt": {
     "closing": "-2750.5",
     "opening": "-4200.5",
     "statement_month": "2024-03"
   },
-  "pnb/platinum/layout_same_line_invoice_date.txt": {
+  "pnb/platinum/format8.txt": {
     "closing": "1200",
     "opening": "5000",
     "statement_month": "2024-03"
   },
-  "pnb/platinum/layout_garbage_line_invoice_date.txt": {
+  "pnb/platinum/format9.txt": {
     "closing": "1200",
     "opening": "5000",
     "statement_month": "2024-02"
   },
-  "pnb/platinum/layout_spaced_period_end_day.txt": {
+  "pnb/platinum/format10.txt": {
     "closing": "250",
     "opening": "100",
     "statement_month": "2024-03",
     "period_start": "17-02-2024",
     "period_end": "16-03-2024"
   },
-  "pnb/platinum/layout_marketing_prefix.txt": {
+  "pnb/platinum/format11.txt": {
     "closing": "250",
     "opening": null,
     "statement_month": "2024-03",
     "period_start": "17-02-2024",
     "period_end": "16-03-2024"
   },
-  "yes/ace/sample.txt": {
+  "yes/ace/format1.txt": {
     "closing": "-120.00",
     "opening": "-120.00",
     "statement_month": "2021-02",
     "period_start": "17-01-2021",
     "period_end": "16-02-2021"
   },
-  "onecard/default/sample.txt": {
+  "onecard/default/format1.txt": {
     "closing": "-1250.00",
     "opening": "-5000.00",
     "statement_month": "2021-09",
     "period_start": "01-08-2021",
     "period_end": "31-08-2021"
   },
-  "onecard/default/empty.txt": {
+  "onecard/default/format2.txt": {
     "closing": "0.00",
     "opening": "0.00",
     "statement_month": "2024-04",
     "period_start": "01-03-2024",
     "period_end": "31-03-2024"
+  },
+  "onecard/default/format3.txt": {
+    "closing": "-7994.26",
+    "opening": "0.00",
+    "statement_month": "2022-08",
+    "period_start": "17-07-2022",
+    "period_end": "31-07-2022"
+  },
+  "onecard/default/format4.txt": {
+    "closing": "-4916.33",
+    "opening": "-7643.33",
+    "statement_month": "2023-03",
+    "period_start": "01-02-2023",
+    "period_end": "28-02-2023"
+  },
+  "onecard/default/format5.txt": {
+    "closing": "-368.45",
+    "opening": "-368.45",
+    "statement_month": "2024-11",
+    "period_start": "01-10-2024",
+    "period_end": "31-10-2024"
+  },
+  "onecard/default/format6.txt": {
+    "closing": "-4064.58",
+    "opening": "-7994.26",
+    "statement_month": "2022-09",
+    "period_start": "01-08-2022",
+    "period_end": "31-08-2022"
+  },
+  "onecard/default/format7.txt": {
+    "closing": "-4916.33",
+    "opening": "-7643.33",
+    "statement_month": "2023-03",
+    "period_start": "01-02-2023",
+    "period_end": "28-02-2023"
+  },
+  "onecard/default/format8.txt": {
+    "closing": "-368.45",
+    "opening": "-368.45",
+    "statement_month": "2024-11",
+    "period_start": "01-10-2024",
+    "period_end": "31-10-2024"
+  },
+  "onecard/default/format9.txt": {
+    "closing": "-7994.26",
+    "opening": "0.00",
+    "statement_month": "2022-08",
+    "period_start": "17-07-2022",
+    "period_end": "31-07-2022"
   }
 }

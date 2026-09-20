@@ -1,3 +1,6 @@
+/** The refresh token a session held before its last rotation, and when it was replaced. */
+export type SessionRotation = { refreshHash: string; at: Date };
+
 export class Session {
   constructor(
     public readonly id: string,
@@ -9,7 +12,8 @@ export class Session {
     public readonly createdAt: Date,
     public readonly authAmr: string,
     public readonly authAcr: string,
-    public readonly revokedAt: Date | null = null
+    public readonly revokedAt: Date | null = null,
+    public readonly rotation: SessionRotation | null = null
   ) {}
 
   isSessionValid(at: Date = new Date()): boolean {
@@ -31,7 +35,8 @@ export class Session {
       this.createdAt,
       this.authAmr,
       this.authAcr,
-      at
+      at,
+      this.rotation
     );
   }
 
@@ -40,6 +45,7 @@ export class Session {
     refreshHash: string;
     sessionExpiresAt: Date;
     refreshExpiresAt: Date;
+    rotation: SessionRotation;
   }): Session {
     return new Session(
       this.id,
@@ -51,7 +57,8 @@ export class Session {
       this.createdAt,
       this.authAmr,
       this.authAcr,
-      this.revokedAt
+      this.revokedAt,
+      input.rotation
     );
   }
 }

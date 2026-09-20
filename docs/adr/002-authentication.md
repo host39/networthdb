@@ -24,8 +24,8 @@ Adopt **standard server-side authentication** with **optional email-assisted rec
 3. **MFA recovery codes** — optional one-time codes when the authenticator is lost.
 4. **Optional recovery email** — stored as a hash only; never plaintext; used to deliver recovery tokens.
 5. **Self-serve password reset** — email token plus existing MFA proof required.
-6. **Advanced recovery** — for lost MFA (and optionally password): email token, client unlocks the data-encryption key via a vault recovery slot, re-wraps the password slot, MFA cleared, forced re-enrollment when policy requires.
-7. **Sessions** — opaque access and refresh token pairs, stored hashed, short TTL on access tokens, refresh rotated on each use.
+6. **Advanced recovery** — for lost MFA (and optionally password): email token plus a server-verifiable proof (recovery-phrase verifier or vault passkey), then MFA is cleared and the login password is reset, with forced re-enrollment when policy requires. The vault is not changed.
+7. **Sessions** — opaque access and refresh token pairs, stored hashed, short TTL on access tokens, refresh rotated on each use. A refresh token is single use: one replayed more than ten seconds after it was rotated ends the whole session, because the server cannot tell the owner from a thief. Refreshing never extends a session past `SESSION_MAX_TTL`. In the web app, signing out (or losing the session) ends with a full page reload so no token, vault key, or decrypted data stays in memory for the next user.
 8. **Revocation** — credential, role, username, MFA, and recovery-completion events revoke all sessions for the user.
 
 ### Architecture
@@ -90,8 +90,8 @@ flowchart TB
   subgraph advanced [Advanced recovery — MFA lost]
     A1[User requests advanced recovery]
     A2[Email token if recovery email enrolled]
-    A3[Client unlocks DEK via vault recovery slot]
-    A4[Re-wrap password slot, clear MFA]
+    A3[Client derives proof from recovery phrase or passkey]
+    A4[Verify phrase or passkey proof, clear MFA]
     A5[Forced MFA re-enrollment if policy requires]
     A1 --> A2 --> A3 --> A4 --> A5
   end

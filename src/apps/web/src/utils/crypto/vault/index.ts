@@ -1,17 +1,10 @@
+export { openField, sealField } from "@web/utils/crypto/vault/fields";
 export {
-  hasE2EEVault,
-  openField,
-  sealField,
-} from "@web/utils/crypto/vault/fields";
-export { ensureVaultAtLogin } from "@web/utils/crypto/vault/init";
-export {
-  createPasswordSlot,
-  createRecoveryPhraseSlot,
-  createVault,
   credentialIdsMatch,
-  findPasswordSlot,
+  findPassphraseSlot,
   generateRecoveryPhrase,
-  rewrapVault,
+  phraseVerifier,
+  validatePassphrase,
   wrapDEKForSlot,
 } from "@web/utils/crypto/vault/slots";
 export type {
@@ -22,8 +15,8 @@ export type {
 } from "@web/utils/crypto/vault/types";
 export {
   listUnlockMethods,
+  setupVault,
   tryAutoUnlock,
-  unlockVault,
   unlockVaultManual,
 } from "@web/utils/crypto/vault/unlock";
 export {

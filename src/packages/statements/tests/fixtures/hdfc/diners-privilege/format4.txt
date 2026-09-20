@@ -1,0 +1,85 @@
+Diners Privilege Credit Card Statement
+HSN Code: 997113         HDFC Bank Credit Cards GSTIN: 00AAAAA0000A0Z0
+
+SAMPLE CARDHOLDER                                         Credit Card No.                                        00361010XXXX3847
+
+12 Example Lane Sample City                               Alternate Account Number                             0001015260001153847
+SAMPLE CITY 000000 ST
+                                                          Statement Date                                                  20 Aug, 2026
+Email : holder.sample@example.com
+                                                          Billing Period                                  21 Jul, 2026 - 20 Aug, 2026
+
+                                                          CKYC ID                                                    60000000000000
+
+To update personal details : Change of Address: click here        |     Change of email-id: click here    |      Change of Mobile number: click here
+To update any other personal details, please write a letter to : The Manager, HDFC Bank Cards Division, Door No 94 SP, Estate Bus Stand, Wavin Main Road, Mogappair West, Chennai - 600058
+
+
+
+
+                                           PAYMENTS/CREDITS                           PURCHASES/DEBIT
+      PREVIOUS STATEMENT DUES                                                                                                FINANCE CHARGES                    TOTAL AMOUNT DUE
+                                               RECEIVED                              (Current Billing Cycle)
+
+               C-99.99
+                                      _            C0.00                   +              C5,718.27                 +              C0.00               =        C5,618.00
+              TOTAL CREDIT LIMIT
+                                                      AVAILABLE CREDIT LIMIT                                   AVAILABLE CASH LIMIT                             MINIMUM DUE                DUE DATE
+                (Including Cash)
+
+                                                                                                                                                                C290.00                    09 Sep, 2026
+                  C8,00,000                                   C7,94,382                                             C3,20,000
+
+
+
+
+Past Dues                 OVER LIMIT                   3 MONTHS +                        2 MONTHS                         1 MONTH                       CURRENT DUES                     MINIMUM DUES
+(if any)                  C0.00                        C0.00                             C0.00                            C0.00                         C290.00                          C290.00
+
+Benefits on your card
+                                                   IMPORTANT INFORMATION
+
+                                                   1. MITC - MINIMUM AMOUNT DUE(MAD) CALCULATION ON YOUR HDFC BANK CREDIT CARD REVISEDWEF JUNE 2025 STMT REF MITC FOR
+                                                      DETAILS
+
+
+
+                                                            Reward Points                              Opening Balance             Feature + Bonus Reward       Disbursed                     Adjusted/Lapsed
+                                                                                                                                   Points Earned
+
+                                                            728                                        616                         112                          0                             0
+
+
+                                                              REDEEM REWARDS                           POINTS EXPIRING             IN 30 DAYS 0                 IN 60 DAYS 0
+
+
+                                                 Your Card Control Setting As on : 20 Aug, 2026
+                                                 Domestic Transaction                                           International Transaction
+
+                                                        Online                 POS              Tap & Pay             Online               POS              Tap & Pay                         MODIFY ON MyCards
+
+
+                                                    ENABLED             ENABLED              ENABLED              DISABLED           DISABLED            DISABLED             Card Control              Set Pin
+
+
+
+
+                                                Domestic Transactions
+                                                DATE & TIME                       TRANSACTION DESCRIPTION                                                               REWARDS                   AMOUNT          PI
+
+                                                                                  SAMPLE CARDHOLDER                [CKYC ID : 60000000000000 ]
+
+                                                30/07/2026| 00:00                 DEAF BAL TFR TO ACT CRD 652926XXXXX                                                                                C 99.99      l
+                                                07/08/2026| 17:14          EMI    AMAZON SELLER SERVICESBANGALORE                                                        + 112                    C 5,618.28      l
+
+
+
+
+                                                                                                TRANSACTIONS                                    TOTAL AMOUNT
+                                                    Eligible for EMI                                                                                                                     CONVERT TO EMI
+                                                                                                     1                                            C5,618.28
+
+
+
+
+Page 1 of 2

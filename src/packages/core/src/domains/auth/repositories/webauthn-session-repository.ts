@@ -16,5 +16,7 @@ export interface WebAuthnSessionRepository {
     sort?: Sort<WebAuthnSessionSortColumn>,
     pagination?: Pagination
   ): Promise<WebAuthnSession[]>;
+  /** Removes the session and returns it, in one statement, so a ceremony is used at most once. */
+  take(id: string): Promise<WebAuthnSession | null>;
   delete(filters: WebAuthnSessionFilters): Promise<void>;
 }

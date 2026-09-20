@@ -1,5 +1,6 @@
 import type { MultifactorConfig, RecoveryConfig, WebAuthnConfig } from "@bootstrap/config/api";
 import { createAuthCrypto, type KvstoreAuthLimits } from "@ndb/auth";
+import type { Logger } from "@ndb/core";
 import { type AppEnv, AuthService, type AuthServiceConfig, VaultService } from "@ndb/core";
 import type { DbClient } from "@ndb/database";
 import {
@@ -12,13 +13,13 @@ import {
   DrizzleWebAuthnCredsRepository,
   DrizzleWebAuthnSessionRepository,
 } from "@ndb/database";
-import type { Logger } from "@ndb/logger";
 import { createEmailSender } from "@ndb/notifications";
 
 export type CreateAuthServicesConfig = {
   ttl: {
     session: number;
     refresh: number;
+    max: number;
   };
   app: {
     environment: AppEnv;
@@ -53,9 +54,14 @@ export function createAuthServices(db: DbClient, config: CreateAuthServicesConfi
   const webauthnSessions = new DrizzleWebAuthnSessionRepository(db);
   const vaultSlots = new DrizzleVaultSlotRepository(db);
 
-  const vault = new VaultService(users, vaultSlots, webauthnCredentials, crypto.password);
+  const vault = new VaultService(
+    users,
+    vaultSlots,
+    webauthnCredentials,
+    crypto.password,
+    crypto.tokens
+  );
   const emailSender = createEmailSender({
-    environment,
     email: config.auth.recovery.email,
     logger: config.logger,
   });
@@ -75,8 +81,6 @@ export function createAuthServices(db: DbClient, config: CreateAuthServicesConfi
     },
     webauthn: {
       ttl: config.auth.webauthn.ttl,
-      mfaRequiredRoles: config.auth.multifactor.requiredRoles,
-      appEnv: environment,
     },
     recovery: {
       appEnv: environment,

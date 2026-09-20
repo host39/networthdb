@@ -18,7 +18,7 @@ type AuthConfig = {
 };
 
 export function loadAuthConfig(env: BootstrapEnv, environment: AppEnv): AuthConfig {
-  const multifactor = loadMultifactorConfig(env, environment);
+  const multifactor = loadMultifactorConfig(env);
 
   return {
     multifactor,

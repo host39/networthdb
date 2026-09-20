@@ -4,14 +4,13 @@ export {
   JOB_STAGES,
   JOB_STATUSES,
   type JobStage,
-  type JobStatus,
 } from "@core/domains/jobs/constants";
 export {
   EMPTY_JOB_OUTPUT,
-  JobExecutionError,
   type JobLogs,
   type JobOutput,
-  jobWarningOutputs as jobOutputFromWarnings,
+  redactJobOutput,
+  redactPasswordTokens,
 } from "@core/domains/jobs/embedded/output";
 export { JobScope, type JobScopeJson } from "@core/domains/jobs/embedded/scope";
 export { Job } from "@core/domains/jobs/entities/job";
@@ -20,9 +19,5 @@ export type {
   JobRepository,
   JobSortColumn,
 } from "@core/domains/jobs/repositories/job-repository";
-export { type JobFn, JobRunnerService } from "@core/domains/jobs/services/job-runner-service";
-export {
-  type JobListResult,
-  JobService,
-  type JobsCancelResult,
-} from "@core/domains/jobs/services/job-service";
+export { JobRunnerService } from "@core/domains/jobs/services/job-runner-service";
+export { JobService } from "@core/domains/jobs/services/job-service";

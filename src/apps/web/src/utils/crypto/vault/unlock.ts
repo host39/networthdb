@@ -1,10 +1,11 @@
-import type { MeResponse } from "@web/utils/api/endpoints/auth/types";
-import { readDEK } from "@web/utils/crypto/session";
-import { hasE2EEVault } from "@web/utils/crypto/vault/fields";
+import { fetchMe, initializeVault } from "@web/utils/api/routes/auth";
+import type { MeResponse } from "@web/utils/api/routes/auth/types";
 import {
+  createVault,
   credentialIdsMatch,
-  findPasswordSlot,
-  unwrapDEKFromSlot,
+  findPassphraseSlot,
+  unwrapSlot,
+  wrapDEKForSlot,
 } from "@web/utils/crypto/vault/slots";
 import type {
   AutoUnlockResult,
@@ -14,88 +15,67 @@ import type {
   VaultSlotMaterial,
 } from "@web/utils/crypto/vault/types";
 
+// Shown to the user as-is, so it says what to do instead of naming an internal state.
+const UNLOCK_FAILED = "That did not unlock your vault. Check it and try again.";
+
 export function listUnlockMethods(slots: VaultSlotMaterial[]): UnlockMethod[] {
   const methods: UnlockMethod[] = [];
-  if (findPasswordSlot(slots)) {
-    methods.push("password");
+  if (findPassphraseSlot(slots)) {
+    methods.push("passphrase");
   }
-  if (slots.some((slot) => slot.slot_type === "recovery_phrase")) {
+  if (slots.some((slot) => slot.slotType === "recovery_phrase")) {
     methods.push("recovery_phrase");
   }
-  if (slots.some((slot) => slot.slot_type === "webauthn_prf")) {
+  if (slots.some((slot) => slot.slotType === "webauthn_prf")) {
     methods.push("webauthn");
   }
   return methods;
 }
 
-async function unlockVaultFromSlots(
-  slots: VaultSlotMaterial[],
-  ctx: UnlockContext
-): Promise<CryptoKey> {
-  if (ctx.password) {
-    const passwordSlot = findPasswordSlot(slots);
-    if (passwordSlot) {
+async function unlockSlots(slots: VaultSlotMaterial[], ctx: UnlockContext): Promise<CryptoKey> {
+  if (ctx.passphrase) {
+    const passphraseSlot = findPassphraseSlot(slots);
+    if (passphraseSlot) {
       try {
-        return await unwrapDEKFromSlot(passwordSlot, ctx.password);
+        return await unwrapSlot(passphraseSlot, ctx.passphrase);
       } catch {
         // try other slots
       }
     }
   }
   if (ctx.recoveryPhrase) {
-    for (const slot of slots.filter((entry) => entry.slot_type === "recovery_phrase")) {
+    for (const slot of slots.filter((entry) => entry.slotType === "recovery_phrase")) {
       try {
-        return await unwrapDEKFromSlot(slot, ctx.recoveryPhrase);
+        return await unwrapSlot(slot, ctx.recoveryPhrase);
       } catch {
         // try next phrase slot
       }
     }
   }
-  throw new Error("vault locked");
+  throw new Error(UNLOCK_FAILED);
 }
 
-export async function unlockWithWebAuthnPRF(
+async function unlockWithWebAuthnPRF(
   slots: VaultSlot[],
   credentialId: string,
   prfOutput: Uint8Array
 ): Promise<CryptoKey> {
   const slot = slots.find(
     (entry) =>
-      entry.slot_type === "webauthn_prf" && credentialIdsMatch(entry.credential_id, credentialId)
+      entry.slotType === "webauthn_prf" && credentialIdsMatch(entry.credentialId, credentialId)
   );
   if (!slot) {
-    throw new Error("vault locked");
+    throw new Error(UNLOCK_FAILED);
   }
-  return unwrapDEKFromSlot(slot, prfOutput);
-}
-
-export async function unlockVault(
-  password: string,
-  slots: VaultSlotMaterial[]
-): Promise<CryptoKey> {
-  return unlockVaultFromSlots(slots, { password });
+  return unwrapSlot(slot, prfOutput);
 }
 
 export async function tryAutoUnlock(me: MeResponse, ctx: UnlockContext): Promise<AutoUnlockResult> {
-  if (!hasE2EEVault(me.vault_initialized)) {
+  if (!me.vaultInitialized) {
     return { kind: "no_vault" };
   }
 
-  const slots = me.vault_slots;
-  const existingDek = await readDEK();
-  if (existingDek) {
-    return { kind: "unlocked", dek: existingDek };
-  }
-
-  if (ctx.password && findPasswordSlot(slots)) {
-    try {
-      const dek = await unlockVaultFromSlots(slots, { password: ctx.password });
-      return { kind: "unlocked", dek };
-    } catch {
-      // fall through
-    }
-  }
-
+  const slots = me.vaultSlots;
   if (ctx.webauthn) {
     try {
       const dek = await unlockWithWebAuthnPRF(
@@ -109,11 +89,7 @@ export async function tryAutoUnlock(me: MeResponse, ctx: UnlockContext): Promise
     }
   }
 
-  const methods = listUnlockMethods(slots);
-  if (methods.length === 0) {
-    return { kind: "no_vault" };
-  }
-  return { kind: "manual_required", methods };
+  return { kind: "manual_required", methods: listUnlockMethods(slots) };
 }
 
 export async function unlockVaultManual(
@@ -127,8 +103,25 @@ export async function unlockVaultManual(
       ctx.webauthn.prfOutput
     );
   }
-  return unlockVaultFromSlots(slots, {
-    password: ctx.password,
-    recoveryPhrase: ctx.recoveryPhrase,
+  return unlockSlots(slots, ctx);
+}
+
+/**
+ * Create the vault for a signed-in user who has none: one slot for the passphrase and one for a
+ * recovery phrase, so a forgotten passphrase or lost second factor is never a dead end.
+ */
+export async function setupVault(
+  sessionToken: string,
+  passphrase: string,
+  recoveryPhrase: string
+): Promise<{ dek: CryptoKey; me: MeResponse }> {
+  const { dek, slot } = await createVault(passphrase);
+  const phraseSlot = await wrapDEKForSlot(dek, "recovery_phrase", recoveryPhrase);
+  await initializeVault(sessionToken, {
+    slots: [
+      { slotType: "passphrase", ...slot },
+      { slotType: "recovery_phrase", ...phraseSlot, label: "Recovery phrase" },
+    ],
   });
+  return { dek, me: await fetchMe(sessionToken) };
 }

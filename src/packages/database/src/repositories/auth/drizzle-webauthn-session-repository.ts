@@ -75,6 +75,11 @@ export class DrizzleWebAuthnSessionRepository implements WebAuthnSessionReposito
     return rows.map(mapRow);
   }
 
+  async take(id: string): Promise<WebAuthnSession | null> {
+    const rows = await this.db.delete(authWebauthn).where(eq(authWebauthn.id, id)).returning();
+    return rows[0] ? mapRow(rows[0]) : null;
+  }
+
   async delete(filters: WebAuthnSessionFilters): Promise<void> {
     const where = this._filter(filters);
     if (where) {

@@ -5,7 +5,7 @@ import type {
   ResolvedSession,
   SessionTokenPair,
 } from "@core/domains/auth/helpers";
-import { type AuthContext, assertAal2, passwordOnlyAuth } from "@core/domains/auth/helpers";
+import { assertAal2, passwordOnlyAuth } from "@core/domains/auth/helpers";
 import type { MultifactorChallengeRepository } from "@core/domains/auth/repositories/multifactor-challenge-repository";
 import type { RecoveryChallengeRepository } from "@core/domains/auth/repositories/recovery-challenge-repository";
 import type { RecoveryCodeRepository } from "@core/domains/auth/repositories/recovery-code-repository";
@@ -22,8 +22,8 @@ import { WebAuthnService } from "@core/domains/auth/services/webauthn-service";
 import { User, Username } from "@core/domains/user/entities/user/index";
 import { Password } from "@core/domains/user/entities/user/password";
 import { assertAdministrator, type Role } from "@core/domains/user/helpers";
-import type { VaultService } from "@core/domains/user/modules/vault/services/vault-service";
 import type { UserRepository } from "@core/domains/user/repositories/user-repository";
+import type { VaultService } from "@core/domains/user/vault/services/vault-service";
 import type { AuthCrypto } from "@core/ports/auth";
 import type { EmailSender } from "@core/ports/email";
 import type { RateLimiter } from "@core/ports/ratelimiter";
@@ -41,7 +41,7 @@ function dummyPasswordHash(crypto: AuthCrypto): Promise<string> {
   return dummyPasswordHashPromise;
 }
 
-export type RegisterUserInput = {
+type RegisterUserInput = {
   username: string;
   password: string;
   role?: Role;
@@ -51,6 +51,7 @@ export type AuthServiceConfig = {
   ttl: {
     session: number;
     refresh: number;
+    max: number;
   };
   appEnv: AppEnv;
   multifactor: MultifactorServiceConfig;
@@ -58,7 +59,7 @@ export type AuthServiceConfig = {
   recovery: RecoveryServiceConfig;
 };
 
-export type AuthServiceDeps = {
+type AuthServiceDeps = {
   users: UserRepository;
   sessions: SessionRepository;
   multifactorChallenges: MultifactorChallengeRepository;
@@ -112,16 +113,15 @@ export class AuthService {
       deps.webauthnCredentials,
       deps.webauthnSessions,
       deps.recoveryCodes,
-      deps.crypto.password,
       deps.crypto.tokens,
       deps.crypto.webauthn,
       deps.config.webauthn,
-      (user, input) => this.multifactor.verifyProof(user, input),
+      this.multifactor,
       deps.vault
     );
-    this.multifactor.setWebAuthnProofVerifier((user, sessionId, response) =>
-      this.webauthn.verifyProof(user, sessionId, response)
-    );
+    this.multifactor.setWebAuthnProofVerifier(async (user, sessionId, response) => {
+      await this.webauthn.verifyReturningCredential(user, sessionId, response);
+    });
     this.recovery = new RecoveryService(
       deps.users,
       this.sessions,
@@ -150,7 +150,7 @@ export class AuthService {
 
     const existing = await findFirst(this.users.findByFilters.bind(this.users), { username });
     if (existing) {
-      throw new ConflictError("core.user.username.conflict.taken", {
+      throw new ConflictError("Username is already taken.", {
         username: username.toString(),
       });
     }
@@ -166,10 +166,6 @@ export class AuthService {
     return this.users.create(createdUser);
   }
 
-  async issue(userId: string, auth: AuthContext): Promise<SessionTokenPair> {
-    return this.sessions.issue(userId, auth);
-  }
-
   async revoke(userId: string): Promise<void> {
     await this.sessions.revoke({ userId });
   }
@@ -181,7 +177,7 @@ export class AuthService {
     if (await this.passwordLockout.isLocked(usernameKey)) {
       const dummyHash = await dummyPasswordHash(this.crypto);
       await this.crypto.password.verify(password, dummyHash);
-      throw new UnauthorizedError("core.auth.unauthorized.invalid-credentials");
+      throw new UnauthorizedError("Invalid username or password.");
     }
 
     const user = await findFirst(this.users.findByFilters.bind(this.users), {
@@ -192,13 +188,13 @@ export class AuthService {
 
     if (!user || !valid) {
       await this.passwordLockout.recordFailure(usernameKey);
-      throw new UnauthorizedError("core.auth.unauthorized.invalid-credentials");
+      throw new UnauthorizedError("Invalid username or password.");
     }
 
     await this.passwordLockout.reset(usernameKey);
 
     if (user.totp.isLocked()) {
-      throw new UnauthorizedError("core.auth.unauthorized.invalid-credentials");
+      throw new UnauthorizedError("Invalid username or password.");
     }
 
     if (this.multifactor.needsAfterLogin(user)) {
@@ -211,15 +207,19 @@ export class AuthService {
   async refresh(refreshToken: string): Promise<SessionTokenPair> {
     const session = await this.sessions.findByRefreshToken(refreshToken);
     if (!session?.isRefreshValid()) {
-      throw new UnauthorizedError("core.auth.refresh.unauthorized.invalid-token");
+      throw new UnauthorizedError("Refresh token is invalid.");
     }
 
     const user = await this.users.findById(session.userId);
     if (!user) {
-      throw new UnauthorizedError("core.auth.refresh.unauthorized.invalid-token");
+      throw new UnauthorizedError("Refresh token is invalid.");
     }
 
-    return this.sessions.rotate(session);
+    const pair = await this.sessions.rotate(session, refreshToken);
+    if (!pair) {
+      throw new UnauthorizedError("Refresh token is invalid.");
+    }
+    return pair;
   }
 
   async logout(sessionId: string): Promise<void> {
@@ -229,12 +229,12 @@ export class AuthService {
   async get(sessionToken: string): Promise<ResolvedSession> {
     const session = await this.sessions.findValidSession(sessionToken);
     if (!session) {
-      throw new UnauthorizedError("core.auth.session.unauthorized.invalid-or-expired");
+      throw new UnauthorizedError("Session is invalid or expired.");
     }
 
     const user = await this.users.findById(session.userId);
     if (!user) {
-      throw new UnauthorizedError("core.auth.session.unauthorized.invalid-or-expired");
+      throw new UnauthorizedError("Session is invalid or expired.");
     }
 
     return {
@@ -277,14 +277,14 @@ export class AuthService {
 
     const nextUsername = Username.parse(username);
     if (nextUsername.toString() === stored.username.toString()) {
-      throw new ValidationError("core.auth.username.invalid.unchanged");
+      throw new ValidationError("Username is unchanged.");
     }
 
     const taken = await findFirst(this.users.findByFilters.bind(this.users), {
       username: nextUsername,
     });
     if (taken) {
-      throw new ConflictError("core.user.username.conflict.taken", {
+      throw new ConflictError("Username is already taken.", {
         username: nextUsername.toString(),
       });
     }
@@ -297,7 +297,7 @@ export class AuthService {
   private async _get(userId: string) {
     const user = await this.users.findById(userId);
     if (!user) {
-      throw new UnauthorizedError("core.auth.session.unauthorized.invalid-or-expired");
+      throw new UnauthorizedError("Session is invalid or expired.");
     }
 
     return user;
@@ -309,7 +309,7 @@ export class AuthService {
   ): Promise<void> {
     const valid = await this.crypto.password.verify(currentPassword, user.passwordHash);
     if (!valid) {
-      throw new UnauthorizedError("core.auth.unauthorized.invalid-credentials");
+      throw new UnauthorizedError("Invalid username or password.");
     }
   }
 }

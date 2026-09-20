@@ -2,7 +2,11 @@ export const CALENDAR_END_SOURCES = ["configured", "today"] as const;
 
 export type CalendarEndSource = (typeof CALENDAR_END_SOURCES)[number];
 
-export type CalendarMonthCell = {
+export const STATEMENT_YEAR_LAYOUTS = ["calendar_year", "fiscal_year"] as const;
+
+export type StatementYearLayout = (typeof STATEMENT_YEAR_LAYOUTS)[number];
+
+type CalendarMonthCell = {
   month: number;
   year: number;
   monthKey: string;
@@ -73,6 +77,14 @@ export function monthKeysBetween(start: Date, end: Date): string[] {
   return months;
 }
 
+/** India FY key for a `yyyy-MM` month (`2024-01` → `FY23-2024`, `2024-04` → `FY24-2025`). */
+export function toFiscalYearKey(monthKey: string): string {
+  const year = Number(monthKey.slice(0, 4));
+  const month = Number(monthKey.slice(5, 7));
+  const [fyStart, fyEnd] = month >= 4 ? [year, year + 1] : [year - 1, year];
+  return `FY${String(fyStart % 100).padStart(2, "0")}-${fyEnd}`;
+}
+
 export function buildCalendarYearSections(
   startDate: string,
   endDate: string
@@ -99,4 +111,29 @@ export function buildCalendarYearSections(
       label: String(year),
       months,
     }));
+}
+
+/** Apr–Mar financial-year sections (`yearKey` = `FY25-2026`). */
+export function buildFiscalYearSections(startDate: string, endDate: string): CalendarYearSection[] {
+  const start = parseIsoDate(startDate);
+  const end = parseIsoDate(endDate);
+  if (!start || !end || start > end) {
+    return [];
+  }
+
+  const sections = new Map<string, CalendarMonthCell[]>();
+  for (const monthKey of monthKeysBetween(start, end)) {
+    const year = Number(monthKey.slice(0, 4));
+    const month = Number(monthKey.slice(5, 7));
+    const fyKey = toFiscalYearKey(monthKey);
+    const cells = sections.get(fyKey) ?? [];
+    cells.push({ month, year, monthKey });
+    sections.set(fyKey, cells);
+  }
+
+  return [...sections.entries()].map(([yearKey, months]) => ({
+    yearKey,
+    label: yearKey,
+    months,
+  }));
 }

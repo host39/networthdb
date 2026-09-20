@@ -14,7 +14,7 @@ import {
   type UserRepository,
   type UserSortColumn,
 } from "@ndb/core";
-import { and, count, eq, ilike, type SQL } from "drizzle-orm";
+import { and, count, eq, ilike, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 
 function mapRow(row: typeof users.$inferSelect): User {
   const totp = new TotpState(
@@ -74,7 +74,7 @@ export class DrizzleUserRepository implements UserRepository {
       return mapRow(row);
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw new ConflictError("database.user.create.conflict.username-taken", {
+        throw new ConflictError("Username is already taken.", {
           username: user.username.toString(),
         });
       }
@@ -124,7 +124,7 @@ export class DrizzleUserRepository implements UserRepository {
       return mapRow(row);
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw new ConflictError("database.user.save.conflict.username-taken", {
+        throw new ConflictError("Username is already taken.", {
           username: user.username.toString(),
         });
       }
@@ -147,6 +147,70 @@ export class DrizzleUserRepository implements UserRepository {
     if (where) {
       await this.db.delete(users).where(where);
     }
+  }
+
+  async getClientSettings(userId: string): Promise<Record<string, unknown> | null> {
+    const rows = await this.db
+      .select({ clientSettings: users.clientSettings })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    const row = rows[0];
+    if (!row) {
+      throw new Error("database.user.client-settings.error.not-found");
+    }
+    return row.clientSettings ?? null;
+  }
+
+  async claimTotpStep(userId: string, step: number): Promise<boolean> {
+    const rows = await this.db
+      .update(users)
+      .set({ totpLastStep: step })
+      .where(
+        and(eq(users.id, userId), or(isNull(users.totpLastStep), lt(users.totpLastStep, step)))
+      )
+      .returning({ id: users.id });
+    return rows.length > 0;
+  }
+
+  async recordMfaFailure(userId: string, maxFailures: number, lockedUntil: Date): Promise<void> {
+    await this.db
+      .update(users)
+      .set({
+        multifactorFailedCount: sql`${users.multifactorFailedCount} + 1`,
+        multifactorLockedUntil: sql`case when ${users.multifactorFailedCount} + 1 >= ${maxFailures} then ${lockedUntil} else ${users.multifactorLockedUntil} end`,
+      })
+      .where(eq(users.id, userId));
+  }
+
+  async clearMfaFailures(userId: string): Promise<boolean> {
+    const rows = await this.db
+      .update(users)
+      .set({ multifactorFailedCount: 0, multifactorLockedUntil: null })
+      .where(
+        and(
+          eq(users.id, userId),
+          or(isNull(users.multifactorLockedUntil), lt(users.multifactorLockedUntil, new Date()))
+        )
+      )
+      .returning({ id: users.id });
+    return rows.length > 0;
+  }
+
+  async saveClientSettings(
+    userId: string,
+    value: Record<string, unknown> | null
+  ): Promise<Record<string, unknown> | null> {
+    const rows = await this.db
+      .update(users)
+      .set({ clientSettings: value })
+      .where(eq(users.id, userId))
+      .returning({ clientSettings: users.clientSettings });
+    const row = rows[0];
+    if (!row) {
+      throw new Error("database.user.client-settings.error.not-found");
+    }
+    return row.clientSettings ?? null;
   }
 
   private _filter(filters: UserFilters): SQL | undefined {

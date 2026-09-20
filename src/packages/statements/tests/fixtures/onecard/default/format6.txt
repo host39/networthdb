@@ -1,0 +1,40 @@
+OneCard Statement (01 Aug 2022 - 31 Aug 2022)
+SUMMARY
+Full Name
+Arjun Malhotra
+STATEMENT ILLUSTRATION
+(Rupees)
+Opening Balance (as on 01 Aug 2022)
+-7,994.26
+Spends (in Aug)
++
+11,818.59
+OneCard Number
+4022-75XX-XXXX-0001
+Interest Charges (including taxes)
++
+0.00
+Statement Date
+01 Sep 2022
+Fees & Charges (including taxes)
++
+0.00
+Repayments & Refunds
+-
+7,836.91
+Payment Due Date
+18 Sep 2022
+New EMI
+-
+0.00
+Total Amount Due Paid via points - 52.00
+-4,064.58
+Minimum Amount Due
+0.00
+Total Amount Due
+-4,064.58
+=
+TRANSACTION HISTORY
+IMPORTANT INFORMATION
+Sample Illustration of Interest Calculations (dues not paid in full)
+Total Amount Due: Rs.10,000

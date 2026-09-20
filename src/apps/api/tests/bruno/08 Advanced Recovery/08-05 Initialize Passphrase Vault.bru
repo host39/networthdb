@@ -1,0 +1,37 @@
+meta {
+  name: 08-05 Initialize Passphrase Vault
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{BASE_URL}}/api/v1/users/me/vault/initialize
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{advancedSessionToken}}
+}
+
+body:json {
+  {
+    "slots": [
+      {
+        "slotType": "passphrase",
+        "salt": "AQIDBAUGBwgJCgsMDQ4PEA",
+        "wrapBlob": "abc.def"
+      }
+    ]
+  }
+}
+
+assert {
+  res.status: eq 201
+}
+
+docs {
+  **Endpoint:** `POST /api/v1/users/me/vault/initialize`
+
+  **This test verifies:** Initialize passphrase-only vault for advanced recovery.
+}

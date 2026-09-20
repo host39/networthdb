@@ -8,6 +8,7 @@ export type SecurityConfig = {
   kvstore: {
     url: string;
   };
+  proxyHops: number;
 };
 
 export function loadSecurityConfig(env: BootstrapEnv): SecurityConfig {
@@ -19,5 +20,6 @@ export function loadSecurityConfig(env: BootstrapEnv): SecurityConfig {
     kvstore: {
       url: env.KVSTORE_URL,
     },
+    proxyHops: env.TRUSTED_PROXY_HOPS,
   };
 }

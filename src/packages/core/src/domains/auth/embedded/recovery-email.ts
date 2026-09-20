@@ -19,10 +19,7 @@ export async function verifyRecoveryEmail(
   return password.verify(email.trim().toLowerCase(), hash);
 }
 
-export async function runDummyRecoveryEmailCheck(
-  password: PasswordHasher,
-  email: string
-): Promise<void> {
+export async function dummyEmailCheck(password: PasswordHasher, email: string): Promise<void> {
   const hash = await dummyRecoveryEmailHash(password);
   await verifyRecoveryEmail(password, email, hash);
 }

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(bun run type-check)",
+      "Bash(bun run type-check *)",
+      "Bash(bun run test)",
+      "Bash(bun run test *)",
+      "Bash(bun test *)",
+      "Bash(bun run --filter * test)",
+      "Bash(bun run --filter * type-check)",
+      "Bash(bun run format)",
+      "Bash(bun run validate:card-catalog)",
+      "Bash(bun x biome check *)",
+      "Bash(bun x markdownlint *)",
+      "Bash(bun x depcruise *)",
+      "Bash(bash src/scripts/tests/bruno.sh *)",
+      "Bash(bash src/scripts/tests/bruno.sh)",
+      "Bash(make help)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)"
+    ],
+    "ask": [
+      "Bash(make setup *)",
+      "Bash(make dev *)",
+      "Bash(make check *)",
+      "Bash(make ci *)",
+      "Bash(make clean *)",
+      "Bash(make kill *)",
+      "Bash(make upgrade *)",
+      "Bash(docker compose *)",
+      "Bash(bun install *)",
+      "Bash(bun update *)",
+      "Bash(bun run --filter @ndb/database migrate *)"
+    ],
+    "deny": ["Edit(/src/packages/database/drizzle/migrations/**)"]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/deny-migration-edits.py"
+          }
+        ]
+      }
+    ]
+  },
+  "enabledMcpjsonServers": ["NetworthDB"]
+}

@@ -1,8 +1,8 @@
 import type { AppEnv } from "@core/domains/auth/constants";
 import { RECOVERY_KIND_ADVANCED, RECOVERY_KIND_PASSWORD_RESET } from "@core/domains/auth/constants";
 import {
+  dummyEmailCheck,
   hashRecoveryEmail,
-  runDummyRecoveryEmailCheck,
   verifyRecoveryEmail,
 } from "@core/domains/auth/embedded/recovery-email";
 import {
@@ -11,9 +11,10 @@ import {
 } from "@core/domains/auth/embedded/recovery-token";
 import { RecoveryChallenge } from "@core/domains/auth/entities/recovery-challenge";
 import { RecoveryEmail } from "@core/domains/auth/entities/recovery-email";
-import type {
-  MultifactorChallengeResponse,
-  MultifactorProofInput,
+import {
+  assertAal2,
+  type MultifactorChallengeResponse,
+  type MultifactorProofInput,
 } from "@core/domains/auth/helpers";
 import type { RecoveryChallengeRepository } from "@core/domains/auth/repositories/recovery-challenge-repository";
 import type { MultifactorService } from "@core/domains/auth/services/multifactor-service";
@@ -25,16 +26,45 @@ import type {
 import type { User } from "@core/domains/user/entities/user/index";
 import { Username } from "@core/domains/user/entities/user/index";
 import { Password } from "@core/domains/user/entities/user/password";
-import type { VaultSlot } from "@core/domains/user/modules/vault/entities/vault-slot";
-import { VaultService } from "@core/domains/user/modules/vault/services/vault-service";
-import type { VaultSlotPublic } from "@core/domains/user/modules/vault/types";
 import type { UserRepository } from "@core/domains/user/repositories/user-repository";
+import { VAULT_SLOT_TYPE_PASSPHRASE } from "@core/domains/user/vault/constants";
+import type { VaultService } from "@core/domains/user/vault/services/vault-service";
+import type { VaultSlotPublic } from "@core/domains/user/vault/types";
 import type { PasswordHasher, TokenDigest } from "@core/ports/auth";
 import type { EmailSender } from "@core/ports/email";
 import { UnauthorizedError, ValidationError } from "@core/shared/errors/domain-error";
 import { findFirst } from "@core/shared/query";
 
-export const RECOVERY_GENERIC_OK =
+type RecoveryKind = typeof RECOVERY_KIND_PASSWORD_RESET | typeof RECOVERY_KIND_ADVANCED;
+
+// What differs between the two emailed-link flows; everything else is shared.
+const FLOWS: Record<
+  RecoveryKind,
+  { path: string; ttl: "password" | "advanced"; subject: string; intro: string[] }
+> = {
+  [RECOVERY_KIND_PASSWORD_RESET]: {
+    path: "password",
+    ttl: "password",
+    subject: "Password reset request",
+    intro: [
+      "A password reset was requested for your account.",
+      "",
+      "Open this link to reset your password (multi-factor sign-in required):",
+    ],
+  },
+  [RECOVERY_KIND_ADVANCED]: {
+    path: "advanced",
+    ttl: "advanced",
+    subject: "Advanced recovery request",
+    intro: [
+      "Advanced account recovery was requested for your account.",
+      "",
+      "Open this link to complete recovery:",
+    ],
+  },
+};
+
+const RECOVERY_GENERIC_OK =
   "if an account exists and recovery email is configured, instructions have been sent";
 
 export type RecoveryServiceConfig = {
@@ -60,10 +90,11 @@ export type AdvancedRecoveryContext = {
   };
 };
 
-export type AdvancedRecoveryCompleteInput = {
+type AdvancedRecoveryCompleteInput = {
   token: string;
   newPassword: string;
-  passwordSlot?: { salt: string; wrapBlob: string };
+  /** Derived in the browser from the recovery phrase; see `VaultService.verifyPhrase`. */
+  phraseVerifier?: string;
   webauthnSessionId?: string;
   webauthnResponse?: Record<string, unknown>;
 };
@@ -82,9 +113,17 @@ export class RecoveryService {
     private readonly config: RecoveryServiceConfig
   ) {}
 
-  async updateEmail(userId: string, password: string, email: string): Promise<void> {
+  // The recovery email can start account recovery, so changing it needs the same assurance as
+  // signing in: the password, plus a multifactor session when the account has multifactor.
+  async updateEmail(
+    userId: string,
+    authAcr: string,
+    password: string,
+    email: string
+  ): Promise<void> {
     const user = await this._get(userId);
     const recoveryEmail = RecoveryEmail.parse(email);
+    assertAal2(user.multifactorEnabled, authAcr);
     await this._requireCurrentPassword(user, password);
 
     const hash = await hashRecoveryEmail(this.password, recoveryEmail.toString());
@@ -92,8 +131,9 @@ export class RecoveryService {
     await this.users.save(user.withRecoveryEmail(hash, now));
   }
 
-  async deleteEmail(userId: string, password: string): Promise<void> {
+  async deleteEmail(userId: string, authAcr: string, password: string): Promise<void> {
     const user = await this._get(userId);
+    assertAal2(user.multifactorEnabled, authAcr);
     await this._requireCurrentPassword(user, password);
     await this.users.save(user.clearRecoveryEmail());
   }
@@ -101,38 +141,44 @@ export class RecoveryService {
   async beginReset(username: string, email: string): Promise<{ message: string }> {
     return this._beginByEmail(username, email, {
       requireMultifactorEnabled: true,
-      startChallenge: (user, email) => this._startResetChallenge(user, email),
+      startChallenge: (user, email) =>
+        this._startChallenge(RECOVERY_KIND_PASSWORD_RESET, user, email),
     });
   }
 
   async beginAdvanced(username: string, email: string): Promise<{ message: string }> {
     return this._beginByEmail(username, email, {
       requireMultifactorEnabled: false,
-      extraEligible: (user) => this.vaultService.hasRecoverySlot(user.id),
-      startChallenge: (user, email) => this._startAdvancedChallenge(user, email),
+      extraEligible: async (user) => (await this.vaultService.recoveryMethods(user.id)).length > 0,
+      startChallenge: (user, email) => this._startChallenge(RECOVERY_KIND_ADVANCED, user, email),
     });
   }
 
   async getContext(tokenPlain: string): Promise<AdvancedRecoveryContext> {
-    const { user } = await this._resolveAdvancedToken(tokenPlain);
-    const state = await this.vaultService.get(user.id);
+    const { user } = await this._resolveToken(RECOVERY_KIND_ADVANCED, tokenPlain);
+    const [state, recoveryMethods] = await Promise.all([
+      this.vaultService.get(user.id),
+      this.vaultService.recoveryMethods(user.id),
+    ]);
 
     return {
       vault: {
         initialize: state.vaultInitialized,
-        recoveryMethods: VaultService.vaultRecoveryMethods(state.vaultSlots),
-        slots: state.vaultSlots,
+        recoveryMethods,
+        // The link holder is not yet proven to be the owner: hand out only the slots recovery
+        // uses, never the passphrase slot, whose wrap could be guessed offline.
+        slots: state.vaultSlots.filter((slot) => slot.slotType !== VAULT_SLOT_TYPE_PASSPHRASE),
       },
     };
   }
 
   async beginResetWebAuthn(tokenPlain: string): Promise<WebAuthnBeginResponse> {
-    const { user } = await this._resolveResetToken(tokenPlain);
+    const { user } = await this._resolveToken(RECOVERY_KIND_PASSWORD_RESET, tokenPlain);
     return this.webauthnService.beginReset(user);
   }
 
   async beginAdvancedWebAuthn(tokenPlain: string): Promise<WebAuthnBeginResponse> {
-    const { user } = await this._resolveAdvancedToken(tokenPlain);
+    const { user } = await this._resolveToken(RECOVERY_KIND_ADVANCED, tokenPlain);
     const slots = await this.vaultService.list(user.id);
     return this.webauthnService.beginAdvanced(user, slots);
   }
@@ -141,31 +187,16 @@ export class RecoveryService {
     const token = input.token.trim();
     const newPassword = input.newPassword;
 
-    if (token.length === 0 || newPassword.length === 0) {
-      throw new ValidationError("core.auth.recovery.complete.invalid.missing-fields");
-    }
-
     const parsedPassword = Password.parse(newPassword, this.config.appEnv);
 
-    const { user, challenge } = await this._resolveResetToken(token);
+    const { user, challenge } = await this._resolveToken(RECOVERY_KIND_PASSWORD_RESET, token);
 
-    if (user.totp.isLocked()) {
-      throw new UnauthorizedError("core.auth.unauthorized.invalid-credentials");
-    }
-
-    try {
-      await this.multifactorService.verifyProof(user, input.multifactorProof);
-    } catch (error) {
-      if (error instanceof UnauthorizedError) {
-        await this.multifactorService.recordFailure(user);
-      }
-
-      throw error;
-    }
+    await this.multifactorService.verifyProof(user, input.multifactorProof);
+    await this._claim(challenge.id);
 
     const refreshed = await this.users.findById(user.id);
     if (!refreshed) {
-      throw new ValidationError("core.auth.recovery.invalid.expired-token");
+      throw new ValidationError("Recovery token has expired.");
     }
 
     const passwordHash = await this.password.hash(parsedPassword.toString());
@@ -173,7 +204,6 @@ export class RecoveryService {
       refreshed.withPasswordHash(passwordHash).withTotp(refreshed.totp.withResetFailures())
     );
     await this.sessions.revoke({ userId: updated.id });
-    await this.challenges.update({ id: challenge.id }, { usedAt: new Date() });
   }
 
   async completeAdvanced(
@@ -182,83 +212,66 @@ export class RecoveryService {
     const token = input.token.trim();
     const newPassword = input.newPassword;
 
-    if (token.length === 0 || newPassword.length === 0) {
-      throw new ValidationError("core.auth.recovery.complete.invalid.missing-fields");
-    }
-
     const parsedPassword = Password.parse(newPassword, this.config.appEnv);
 
-    const { user, challenge } = await this._resolveAdvancedToken(token);
-    const slots = await this.vaultService.list(user.id);
-    const vaultInitialized = slots.length > 0;
-    const { salt: passwordSalt, wrapBlob: passwordWrap } = this._resolveAdvancedPasswordSlot(
-      vaultInitialized,
-      input
-    );
+    const { user, challenge } = await this._resolveToken(RECOVERY_KIND_ADVANCED, token);
+    const passkey = await this._verifyAdvancedProof(user, input);
+    await this._claim(challenge.id);
 
-    await this._verifyAdvancedWebauthn(user, slots, input);
-
-    const cleared = await this.multifactorService.clear(user);
+    const cleared = await this.multifactorService.clear(user, passkey);
+    await this.vaultService.pruneSlots(user.id);
     const passwordHash = await this.password.hash(parsedPassword.toString());
     const updated = await this.users.save(
       cleared.withPasswordHash(passwordHash).withTotp(cleared.totp.withResetFailures())
     );
 
-    if (vaultInitialized) {
-      await this.vaultService.upsertPassword(updated.id, passwordSalt, passwordWrap);
-    }
-
     await this.sessions.revoke({ userId: updated.id });
-    await this.challenges.update({ id: challenge.id }, { usedAt: new Date() });
 
-    if (this.multifactorService.requiresEnrollment(updated.role)) {
-      const refreshed = await this.users.findById(updated.id);
-      if (!refreshed) {
-        throw new ValidationError("core.auth.recovery.invalid.expired-token");
-      }
-
-      return this.multifactorService.createChallenge(refreshed);
+    if (updated.multifactorEnabled || !this.multifactorService.requiresEnrollment(updated.role)) {
+      return null;
     }
-
-    return null;
+    return this.multifactorService.createChallenge(updated);
   }
 
-  private _resolveAdvancedPasswordSlot(
-    vaultInitialized: boolean,
-    input: AdvancedRecoveryCompleteInput
-  ): { salt: string; wrapBlob: string } {
-    if (!vaultInitialized) {
-      return { salt: "", wrapBlob: "" };
+  // Spends the emailed token in one conditional UPDATE before any account change, so a link
+  // cannot be replayed or used twice at once.
+  private async _claim(challengeId: string): Promise<void> {
+    const claimed = await this.challenges.update(
+      { id: challengeId, active: true },
+      { usedAt: new Date() }
+    );
+    if (claimed.length === 0) {
+      throw new ValidationError("Recovery token has expired.");
     }
-
-    const salt = input.passwordSlot?.salt?.trim() ?? "";
-    const wrapBlob = input.passwordSlot?.wrapBlob?.trim() ?? "";
-    if (salt.length === 0 || wrapBlob.length === 0) {
-      throw new ValidationError("core.auth.recovery.advanced.invalid.password-slot-required");
-    }
-
-    return { salt, wrapBlob };
   }
 
-  private async _verifyAdvancedWebauthn(
+  // The emailed link alone must not reset an account: it also takes something only the owner
+  // holds, and that the server can check. Returns the passkey that proved it, if one did.
+  private async _verifyAdvancedProof(
     user: User,
-    slots: VaultSlot[],
     input: AdvancedRecoveryCompleteInput
-  ): Promise<void> {
-    const webauthnSessionId = input.webauthnSessionId?.trim() ?? "";
-    const webauthnResponse = input.webauthnResponse;
-    if (webauthnSessionId.length === 0 || !webauthnResponse) {
-      return;
+  ): Promise<Buffer | null> {
+    if (input.phraseVerifier) {
+      if (!(await this.vaultService.verifyPhrase(user.id, input.phraseVerifier))) {
+        throw new UnauthorizedError("Recovery proof is invalid.");
+      }
+      return null;
+    }
+
+    if (!input.webauthnSessionId || !input.webauthnResponse) {
+      throw new ValidationError("A recovery phrase or passkey is required.");
     }
 
     const credentialId = await this.webauthnService.verifyReturningCredential(
       user,
-      webauthnSessionId,
-      webauthnResponse
+      input.webauthnSessionId,
+      input.webauthnResponse
     );
+    const slots = await this.vaultService.list(user.id);
     if (!this.vaultService.matchesPrfCredential(slots, credentialId)) {
-      throw new UnauthorizedError("core.auth.unauthorized.invalid-credentials");
+      throw new UnauthorizedError("Recovery proof is invalid.");
     }
+    return credentialId;
   }
 
   private async _beginByEmail(
@@ -273,15 +286,11 @@ export class RecoveryService {
     const parsedUsername = Username.parse(username);
     const normalizedEmail = email.trim().toLowerCase();
 
-    if (normalizedEmail.length === 0) {
-      throw new ValidationError("core.auth.recovery.email.invalid.missing-fields");
-    }
-
     const user = await findFirst(this.users.findByFilters.bind(this.users), {
       username: parsedUsername,
     });
     if (!user || !this._isEligible(user, options.requireMultifactorEnabled)) {
-      await runDummyRecoveryEmailCheck(this.password, normalizedEmail);
+      await dummyEmailCheck(this.password, normalizedEmail);
       return { message: RECOVERY_GENERIC_OK };
     }
 
@@ -310,13 +319,13 @@ export class RecoveryService {
     }
   ): Promise<void> {
     if (!user.recoveryEmailHash) {
-      await runDummyRecoveryEmailCheck(this.password, email);
+      await dummyEmailCheck(this.password, email);
       return;
     }
 
     const match = await verifyRecoveryEmail(this.password, email, user.recoveryEmailHash);
     if (!match) {
-      await runDummyRecoveryEmailCheck(this.password, email);
+      await dummyEmailCheck(this.password, email);
       return;
     }
 
@@ -326,36 +335,24 @@ export class RecoveryService {
     }
 
     if (!canStart) {
-      await runDummyRecoveryEmailCheck(this.password, email);
+      await dummyEmailCheck(this.password, email);
       return;
     }
 
     try {
       await options.startChallenge(user, email);
     } catch {
-      // Email or persistence failures are logged at the adapter layer; response stays generic.
+      // Persistence failures must not change the public begin response.
     }
   }
 
-  private async _resolveResetToken(
-    tokenPlain: string
-  ): Promise<{ user: User; challenge: RecoveryChallenge }> {
-    return this._resolveToken(tokenPlain, RECOVERY_KIND_PASSWORD_RESET);
-  }
-
-  private async _resolveAdvancedToken(
-    tokenPlain: string
-  ): Promise<{ user: User; challenge: RecoveryChallenge }> {
-    return this._resolveToken(tokenPlain, RECOVERY_KIND_ADVANCED);
-  }
-
   private async _resolveToken(
-    tokenPlain: string,
-    kind: string
+    kind: RecoveryKind,
+    tokenPlain: string
   ): Promise<{ user: User; challenge: RecoveryChallenge }> {
     const token = tokenPlain.trim();
     if (token.length === 0) {
-      throw new ValidationError("core.auth.recovery.invalid.expired-token");
+      throw new ValidationError("Recovery token has expired.");
     }
 
     const challenge = await findFirst(this.challenges.findByFilters.bind(this.challenges), {
@@ -364,136 +361,68 @@ export class RecoveryService {
       active: true,
     });
     if (!challenge) {
-      throw new ValidationError("core.auth.recovery.invalid.expired-token");
+      throw new ValidationError("Recovery token has expired.");
     }
 
     const user = await this.users.findById(challenge.userId);
     if (!user) {
-      throw new ValidationError("core.auth.recovery.invalid.expired-token");
+      throw new ValidationError("Recovery token has expired.");
     }
 
     return { user, challenge };
   }
 
-  private async _startResetChallenge(user: User, to: string): Promise<void> {
+  private async _startChallenge(kind: RecoveryKind, user: User, to: string): Promise<void> {
+    const flow = FLOWS[kind];
     const plain = generateRecoveryToken(this.tokens);
     const now = new Date();
 
-    await this.challenges.update(
-      { userId: user.id, kind: RECOVERY_KIND_PASSWORD_RESET, active: true },
-      { usedAt: now }
-    );
+    await this.challenges.update({ userId: user.id, kind, active: true }, { usedAt: now });
     await this.challenges.create(
       new RecoveryChallenge(
         crypto.randomUUID(),
         user.id,
-        RECOVERY_KIND_PASSWORD_RESET,
+        kind,
         hashRecoverySecret(this.tokens, plain),
-        new Date(now.getTime() + this.config.ttl.password),
+        new Date(now.getTime() + this.config.ttl[flow.ttl]),
         now
       )
     );
 
-    const link = this._buildResetLink(plain);
+    // Without the web app's address there is no link to give, only the token to paste.
+    const base = this.config.recoveryAppBaseUrl;
     const body = [
-      "A password reset was requested for your account.",
-      "",
-      "Use this link or token to reset your password (requires MFA):",
-      link,
-      "",
-      "Token:",
-      plain,
+      ...(base
+        ? [...flow.intro, `${base}/recovery/${flow.path}#token=${plain}`]
+        : ["Paste this token on the recovery page:", plain]),
       "",
       "If you did not request this, ignore this email.",
     ].join("\n");
 
     try {
-      await this.emailSender.sendEmail({
-        to: [to],
-        subject: "Password reset request",
-        body,
-      });
+      await this.emailSender.sendEmail({ to: [to], subject: flow.subject, body });
     } catch {
-      // Delivery failures must not change the public begin response.
+      // Delivery failures must not change the public begin response; the sender logs them.
     }
-  }
-
-  private async _startAdvancedChallenge(user: User, to: string): Promise<void> {
-    const plain = generateRecoveryToken(this.tokens);
-    const now = new Date();
-
-    await this.challenges.update(
-      { userId: user.id, kind: RECOVERY_KIND_ADVANCED, active: true },
-      { usedAt: now }
-    );
-    await this.challenges.create(
-      new RecoveryChallenge(
-        crypto.randomUUID(),
-        user.id,
-        RECOVERY_KIND_ADVANCED,
-        hashRecoverySecret(this.tokens, plain),
-        new Date(now.getTime() + this.config.ttl.advanced),
-        now
-      )
-    );
-
-    const link = this._buildAdvancedLink(plain);
-    const body = [
-      "Advanced account recovery was requested for your account.",
-      "",
-      "Use this link or token to complete recovery:",
-      link,
-      "",
-      "Token:",
-      plain,
-      "",
-      "If you did not request this, ignore this email.",
-    ].join("\n");
-
-    try {
-      await this.emailSender.sendEmail({
-        to: [to],
-        subject: "Advanced recovery request",
-        body,
-      });
-    } catch {
-      // Delivery failures must not change the public begin response.
-    }
-  }
-
-  private _buildResetLink(tokenPlain: string): string {
-    if (!this.config.recoveryAppBaseUrl) {
-      return tokenPlain;
-    }
-
-    return `${this.config.recoveryAppBaseUrl}/recovery/password#token=${tokenPlain}`;
-  }
-
-  private _buildAdvancedLink(tokenPlain: string): string {
-    if (!this.config.recoveryAppBaseUrl) {
-      return tokenPlain;
-    }
-
-    return `${this.config.recoveryAppBaseUrl}/recovery/advanced#token=${tokenPlain}`;
   }
 
   private async _requireCurrentPassword(user: User, password: string): Promise<void> {
     if (password.length === 0) {
-      throw new ValidationError("core.auth.recovery.invalid.password-required", {
+      throw new ValidationError("Password is required.", {
         field: "password",
       });
     }
 
     const valid = await this.password.verify(password, user.passwordHash);
     if (!valid) {
-      throw new UnauthorizedError("core.auth.unauthorized.invalid-credentials");
+      throw new UnauthorizedError("Invalid username or password.");
     }
   }
 
   private async _get(userId: string): Promise<User> {
     const user = await this.users.findById(userId);
     if (!user) {
-      throw new UnauthorizedError("core.auth.session.unauthorized.invalid-or-expired");
+      throw new UnauthorizedError("Session is invalid or expired.");
     }
 
     return user;

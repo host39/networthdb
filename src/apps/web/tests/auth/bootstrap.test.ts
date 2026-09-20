@@ -1,34 +1,34 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { runAuthBootstrap } from "@web/context/Auth/helpers";
-import type { MeResponse, TokenPair } from "@web/utils/api/endpoints/auth/types";
+import { runAuthBootstrap } from "@web/contexts/Auth/bootstrap";
+import type { MeResponse, TokenPair } from "@web/utils/api/routes/auth/types";
 import { ApiError } from "@web/utils/api/types";
 
 const tokens: TokenPair = {
-  session_token: "access",
-  refresh_token: "refresh",
-  expires_in: 3600,
+  sessionToken: "access",
+  refreshToken: "refresh",
+  expiresIn: 3600,
 };
 
-const me: MeResponse = {
+const _me: MeResponse = {
   id: "user-1",
   username: "alice",
   role: "user",
-  multifactor_enabled: false,
-  multifactor_methods: [],
-  recovery_codes_enabled: false,
-  recovery_email_enabled: false,
-  recovery_email_set_at: null,
-  vault_initialized: false,
-  vault_slots: [],
-  display_name: null,
+  multifactorEnabled: false,
+  multifactorMethods: [],
+  recoveryCodesEnabled: false,
+  recoveryEmailEnabled: false,
+  recoveryEmailSetAt: null,
+  vaultInitialized: false,
+  vaultSlots: [],
+  displayName: null,
+  clientSettings: null,
 };
 
 function createCallbacks(overrides: Partial<Parameters<typeof runAuthBootstrap>[0]> = {}) {
   return {
     readRefreshToken: mock(() => "refresh-token"),
     refreshSessionToken: mock(async () => tokens),
-    establishAuth: mock(async () => me),
-    reconcileVault: mock(async () => ({ kind: "no_vault" as const })),
+    completeLogin: mock(async () => {}),
     clearSession: mock(() => {}),
     setAnonymous: mock(() => {}),
     ...overrides,
@@ -58,8 +58,7 @@ describe("runAuthBootstrap", () => {
     await runAuthBootstrap(callbacks);
 
     expect(callbacks.refreshSessionToken).toHaveBeenCalledTimes(1);
-    expect(callbacks.establishAuth).toHaveBeenCalledWith(tokens);
-    expect(callbacks.reconcileVault).toHaveBeenCalledWith(me, {});
+    expect(callbacks.completeLogin).toHaveBeenCalledWith(tokens);
     expect(callbacks.setAnonymous).not.toHaveBeenCalled();
     expect(callbacks.clearSession).not.toHaveBeenCalled();
   });

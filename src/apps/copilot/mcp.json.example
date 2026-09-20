@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "NetworthDB": {
+      "type": "stdio",
+      "command": "/home/YOU/.bun/bin/bun",
+      "args": [
+        "--env-file",
+        "/ABSOLUTE/PATH/TO/NetworthDB/src/apps/copilot/.env",
+        "/ABSOLUTE/PATH/TO/NetworthDB/src/apps/copilot/src/index.ts"
+      ]
+    }
+  }
+}

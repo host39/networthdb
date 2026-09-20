@@ -19,11 +19,13 @@ export const usersVault = pgTable(
     wrapBlob: text("wrap_blob").notNull(),
     label: text("label").notNull().default(""),
     credentialId: text("credential_id"),
+    /** SHA-256 of the recovery-phrase verifier; proves the phrase in account recovery. */
+    verifierHash: text("verifier_hash"),
   },
   (table) => [
-    uniqueIndex("users_vault_password_slot_unique")
+    uniqueIndex("users_vault_passphrase_slot_unique")
       .on(table.userId)
-      .where(sql`"slot_type" = 'password'`),
+      .where(sql`"slot_type" = 'passphrase'`),
     uniqueIndex("users_vault_prf_credential_unique")
       .on(table.userId, table.credentialId)
       .where(sql`"slot_type" = 'webauthn_prf'`),

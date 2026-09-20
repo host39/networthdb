@@ -1,9 +1,9 @@
 import type { AuthEnv } from "@api/config/hono-env";
+import { jsonBody, jsonMedia } from "@api/config/http";
 import { ApiRouter, errorResponses } from "@api/config/router";
-import { jsonBody, jsonMedia, withRateLimit } from "@api/routes/auth/helpers";
+import { withRateLimit } from "@api/routes/auth/helpers";
 import {
-  serializeAdvCtx,
-  serializeEmpty,
+  serializeAdvancedContext,
   serializeMessage,
   serializeMfaChallenge,
   serializeSessionTokens,
@@ -15,7 +15,6 @@ import {
   advCompleteReqSchema,
   advCompleteSchema,
   advCtxSchema,
-  emptySchema,
   loginReqSchema,
   loginSchema,
   messageSchema,
@@ -48,7 +47,7 @@ rateLimitedRoutes
     },
     async (c) => {
       const { username, password } = c.req.valid("json");
-      const result = await c.get("services").auth.login(username, password);
+      const result = await c.get("services").authService.login(username, password);
 
       if (isSessionTokenPair(result)) {
         return c.json(serializeSessionTokens(result), 200);
@@ -70,8 +69,8 @@ rateLimitedRoutes
       },
     },
     async (c) => {
-      const { refresh_token } = c.req.valid("json");
-      const pair = await c.get("services").auth.refresh(refresh_token);
+      const { refreshToken } = c.req.valid("json");
+      const pair = await c.get("services").authService.refresh(refreshToken);
       return c.json(serializeSessionTokens(pair), 200);
     }
   )
@@ -88,7 +87,7 @@ rateLimitedRoutes
     },
     async (c) => {
       const { username, email } = c.req.valid("json");
-      const result = await c.get("services").auth.recovery.beginReset(username, email);
+      const result = await c.get("services").authService.recovery.beginReset(username, email);
       return c.json(serializeMessage(result.message), 200);
     }
   )
@@ -98,22 +97,24 @@ rateLimitedRoutes
       path: API.auth.recovery.password.complete,
       request: { body: jsonBody(pwResetCompleteReqSchema) },
       responses: {
-        200: {
-          content: jsonMedia(emptySchema),
-          description: "Password reset complete",
-        },
+        204: { description: "Password reset complete" },
         400: errorResponses[400],
         429: errorResponses[429],
       },
     },
     async (c) => {
-      const { token, newPassword, multifactorProof } = c.req.valid("json");
-      await c.get("services").auth.recovery.completeReset({
-        token,
-        newPassword,
-        multifactorProof,
+      const body = c.req.valid("json");
+      await c.get("services").authService.recovery.completeReset({
+        token: body.token,
+        newPassword: body.newPassword,
+        multifactorProof: {
+          totp: body.totp,
+          recoveryCode: body.recoveryCode,
+          webauthnSessionId: body.webauthnSessionId,
+          webauthnResponse: body.webauthnResponse,
+        },
       });
-      return c.json(serializeEmpty(), 200);
+      return c.body(null, 204);
     }
   )
   .endpoint(
@@ -132,7 +133,7 @@ rateLimitedRoutes
     },
     async (c) => {
       const { token } = c.req.valid("json");
-      const result = await c.get("services").auth.recovery.beginResetWebAuthn(token);
+      const result = await c.get("services").authService.recovery.beginResetWebAuthn(token);
       return c.json(serializeWebauthnSession(result.sessionId, result.options), 200);
     }
   )
@@ -152,7 +153,7 @@ rateLimitedRoutes
     },
     async (c) => {
       const { username, email } = c.req.valid("json");
-      const result = await c.get("services").auth.recovery.beginAdvanced(username, email);
+      const result = await c.get("services").authService.recovery.beginAdvanced(username, email);
       return c.json(serializeMessage(result.message), 200);
     }
   )
@@ -172,8 +173,8 @@ rateLimitedRoutes
     },
     async (c) => {
       const { token } = c.req.valid("json");
-      const context = await c.get("services").auth.recovery.getContext(token);
-      return c.json(serializeAdvCtx(context), 200);
+      const context = await c.get("services").authService.recovery.getContext(token);
+      return c.json(serializeAdvancedContext(context), 200);
     }
   )
   .endpoint(
@@ -192,7 +193,7 @@ rateLimitedRoutes
     },
     async (c) => {
       const { token } = c.req.valid("json");
-      const result = await c.get("services").auth.recovery.beginAdvancedWebAuthn(token);
+      const result = await c.get("services").authService.recovery.beginAdvancedWebAuthn(token);
       return c.json(serializeWebauthnSession(result.sessionId, result.options), 200);
     }
   )
@@ -204,22 +205,28 @@ rateLimitedRoutes
       responses: {
         200: {
           content: jsonMedia(advCompleteSchema),
-          description: "Advanced recovery complete",
+          description: "Advanced recovery MFA enrollment required",
         },
+        204: { description: "Advanced recovery complete" },
         400: errorResponses[400],
         429: errorResponses[429],
       },
     },
     async (c) => {
-      const enrollment = await c
-        .get("services")
-        .auth.recovery.completeAdvanced(c.req.valid("json"));
+      const body = c.req.valid("json");
+      const enrollment = await c.get("services").authService.recovery.completeAdvanced({
+        token: body.token,
+        newPassword: body.newPassword,
+        phraseVerifier: body.phraseVerifier,
+        webauthnSessionId: body.webauthnSessionId,
+        webauthnResponse: body.webauthnResponse,
+      });
 
       if (enrollment) {
         return c.json(serializeMfaChallenge(enrollment), 200);
       }
 
-      return c.json(serializeEmpty(), 200);
+      return c.body(null, 204);
     }
   );
 

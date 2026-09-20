@@ -1,35 +1,39 @@
 import type { AuthenticationExtensionsClientInputs as SimpleWebAuthnExtensions } from "@simplewebauthn/browser";
-import type { VaultSlot } from "@web/utils/api/endpoints/auth/types";
-import { decodeBase64url, encodeBase64url, randomBytes } from "@web/utils/crypto/aes";
-import { asBufferSource } from "@web/utils/crypto/helpers";
+import type { VaultSlot } from "@web/utils/api/routes/auth/types";
+import {
+  asBufferSource,
+  decodeBase64url,
+  encodeBase64url,
+  randomBytes,
+} from "@web/utils/crypto/aes";
 import { credentialIdsMatch } from "@web/utils/crypto/vault/slots";
 import type { WebAuthnUnlockContext } from "@web/utils/crypto/vault/types";
 
+// A passkey prompt left open must end on its own, or the dialog behind it stays stuck.
+const PROMPT_TIMEOUT_MS = 120_000;
+
 type PrfExtensionResults = {
   first?: BufferSource;
-  second?: BufferSource;
 };
 
-function filterWebAuthnPrfSlots(slots: VaultSlot[]): VaultSlot[] {
-  return slots.filter((slot) => slot.slot_type === "webauthn_prf");
-}
-
+/**
+ * Asks every linked passkey for its vault secret. Each passkey gets its own salt through
+ * `evalByCredential`, so any number of passkeys can be linked and whichever one the user picks
+ * answers with the output for its own slot.
+ */
 export function buildPrfAuthenticationExtensions(
   slots: VaultSlot[]
 ): SimpleWebAuthnExtensions | undefined {
-  const prfSlots = filterWebAuthnPrfSlots(slots);
-  if (prfSlots.length === 0) {
+  const byCredential: Record<string, { first: BufferSource }> = {};
+  for (const slot of slots) {
+    if (slot.slotType === "webauthn_prf" && slot.credentialId) {
+      byCredential[slot.credentialId] = { first: asBufferSource(decodeBase64url(slot.salt)) };
+    }
+  }
+  if (Object.keys(byCredential).length === 0) {
     return undefined;
   }
-
-  return {
-    prf: {
-      eval: {
-        first: asBufferSource(decodeBase64url(prfSlots[0].salt)),
-        ...(prfSlots[1] ? { second: asBufferSource(decodeBase64url(prfSlots[1].salt)) } : {}),
-      },
-    },
-  };
+  return { prf: { evalByCredential: byCredential } } as unknown as SimpleWebAuthnExtensions;
 }
 
 export function extractWebAuthnUnlockContext(
@@ -37,55 +41,31 @@ export function extractWebAuthnUnlockContext(
   clientExtensionResults: unknown,
   prfSlots: VaultSlot[]
 ): WebAuthnUnlockContext | null {
-  const results = readPrfResults(clientExtensionResults);
-  if (!results) {
+  const output = readPrfResults(clientExtensionResults)?.first;
+  const linked = prfSlots.some((slot) => credentialIdsMatch(slot.credentialId, credentialId));
+  if (!output || !linked) {
     return null;
   }
-
-  const slotIndex = prfSlots.findIndex((slot) =>
-    credentialIdsMatch(slot.credential_id, credentialId)
-  );
-  if (slotIndex === -1) {
-    return null;
-  }
-
-  const output = slotIndex === 0 ? results.first : slotIndex === 1 ? results.second : undefined;
-  if (!output) {
-    return null;
-  }
-
-  return {
-    credentialId,
-    prfOutput: new Uint8Array(output),
-  };
+  return { credentialId, prfOutput: new Uint8Array(output) };
 }
 
+/** The vault secret `credentialIdBase64` derives from `prfSalt`, for linking it as a new key. */
 export async function registerVaultPrf(
   credentialIdBase64: string,
-  prfSalt: Uint8Array,
-  evalSlot: "first" | "second" = "first"
+  prfSalt: Uint8Array
 ): Promise<Uint8Array> {
-  const extensions = {
-    prf: {
-      eval:
-        evalSlot === "first"
-          ? { first: asBufferSource(prfSalt) }
-          : { second: asBufferSource(prfSalt) },
-    },
-  } as SimpleWebAuthnExtensions;
-
   const credential = (await navigator.credentials.get({
     publicKey: {
       challenge: asBufferSource(randomBytes(32)),
       rpId: window.location.hostname,
       allowCredentials: [
-        {
-          id: asBufferSource(decodeBase64url(credentialIdBase64)),
-          type: "public-key" as const,
-        },
+        { id: asBufferSource(decodeBase64url(credentialIdBase64)), type: "public-key" as const },
       ],
       userVerification: "required",
-      extensions: extensions as unknown as AuthenticationExtensionsClientInputs,
+      timeout: PROMPT_TIMEOUT_MS,
+      extensions: {
+        prf: { eval: { first: asBufferSource(prfSalt) } },
+      } as unknown as AuthenticationExtensionsClientInputs,
     },
   })) as PublicKeyCredential | null;
 
@@ -93,28 +73,24 @@ export async function registerVaultPrf(
     throw new Error("Passkey authentication was cancelled.");
   }
 
-  const results = readPrfResults(credential.getClientExtensionResults());
-  const output = evalSlot === "first" ? results?.first : results?.second;
+  const output = readPrfResults(credential.getClientExtensionResults())?.first;
   if (!output) {
-    throw new Error("This passkey did not return vault key material. Try another passkey.");
+    throw new Error(
+      "This passkey cannot provide a vault key. Remove it, register it again, and retry; if it still fails, the key does not support this."
+    );
   }
   return new Uint8Array(output);
 }
 
 export async function authenticateVaultPrf(prfSlots: VaultSlot[]): Promise<WebAuthnUnlockContext> {
   const extensions = buildPrfAuthenticationExtensions(prfSlots);
-  if (!extensions) {
-    throw new Error("No passkey vault slots configured.");
-  }
-
   const allowCredentials = prfSlots
-    .filter((slot) => slot.credential_id)
+    .filter((slot) => slot.credentialId)
     .map((slot) => ({
-      id: asBufferSource(decodeBase64url(slot.credential_id as string)),
+      id: asBufferSource(decodeBase64url(slot.credentialId as string)),
       type: "public-key" as const,
     }));
-
-  if (allowCredentials.length === 0) {
+  if (!extensions || allowCredentials.length === 0) {
     throw new Error("No passkey vault slots configured.");
   }
 
@@ -124,6 +100,7 @@ export async function authenticateVaultPrf(prfSlots: VaultSlot[]): Promise<WebAu
       rpId: window.location.hostname,
       allowCredentials,
       userVerification: "required",
+      timeout: PROMPT_TIMEOUT_MS,
       extensions: extensions as unknown as AuthenticationExtensionsClientInputs,
     },
   })) as PublicKeyCredential | null;
@@ -133,17 +110,18 @@ export async function authenticateVaultPrf(prfSlots: VaultSlot[]): Promise<WebAu
   }
 
   const credentialId = encodeBase64url(new Uint8Array(credential.rawId));
-  const clientExtensionResults = credential.getClientExtensionResults();
-  const context = extractWebAuthnUnlockContext(credentialId, clientExtensionResults, prfSlots);
+  const context = extractWebAuthnUnlockContext(
+    credentialId,
+    credential.getClientExtensionResults(),
+    prfSlots
+  );
   if (!context) {
     throw new Error("This passkey did not return vault key material. Try another unlock method.");
   }
   return context;
 }
 
-function readPrfResults(
-  clientExtensionResults: unknown
-): { first?: ArrayBuffer; second?: ArrayBuffer } | null {
+function readPrfResults(clientExtensionResults: unknown): { first?: ArrayBuffer } | null {
   if (!clientExtensionResults || typeof clientExtensionResults !== "object") {
     return null;
   }
@@ -151,10 +129,7 @@ function readPrfResults(
   if (!prf) {
     return null;
   }
-  return {
-    first: toArrayBuffer(prf.first),
-    second: toArrayBuffer(prf.second),
-  };
+  return { first: toArrayBuffer(prf.first) };
 }
 
 function toArrayBuffer(value: BufferSource | undefined): ArrayBuffer | undefined {

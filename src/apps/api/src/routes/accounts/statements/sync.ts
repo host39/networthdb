@@ -1,7 +1,8 @@
+import { jsonBody, jsonMedia } from "@api/config/http";
 import { createSessionRouter, errorResponses } from "@api/config/router";
-import { jsonBody, jsonMedia } from "@api/routes/auth/helpers";
+import { serializeJobCreated } from "@api/routes/jobs/serializer";
 import { sessionPrincipal } from "@ndb/middleware";
-import { API, statementSyncCreatedSchema, statementSyncReqSchema } from "@ndb/platform";
+import { API, jobCreatedSchema, statementSyncReqSchema } from "@ndb/platform";
 
 const syncRoutes = createSessionRouter().endpoint(
   {
@@ -10,7 +11,7 @@ const syncRoutes = createSessionRouter().endpoint(
     request: { body: jsonBody(statementSyncReqSchema) },
     responses: {
       202: {
-        content: jsonMedia(statementSyncCreatedSchema),
+        content: jsonMedia(jobCreatedSchema),
         description: "Statement sync job accepted",
       },
       400: errorResponses[400],
@@ -21,18 +22,13 @@ const syncRoutes = createSessionRouter().endpoint(
   async (c) => {
     const body = c.req.valid("json");
     const { user, auth } = sessionPrincipal(c.get("principal"));
-    const result = await c.get("services").account.syncStatements(user, auth.acr, {
+    const result = await c.get("services").accountService.pipeline.sync(user, auth.acr, {
       accountId: body.accountId,
       financialYear: body.financialYear,
+      force: body.force,
     });
 
-    return c.json(
-      statementSyncCreatedSchema.parse({
-        data: { id: result.jobId },
-        errors: [],
-      }),
-      202
-    );
+    return c.json(serializeJobCreated(result.jobId), 202);
   }
 );
 

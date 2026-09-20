@@ -1,0 +1,28 @@
+Credit Card Statement
+18/07/2023 - 17/08/2023
+Statement Date 17/08/2023
+STATEMENT SUMMARY
+Total Amount Due
+Opening
+Purchases Other Debits Payments Other
+Total
+r 8,824.11 CR
+Balance Credits Amount Due
+Minimum Amount Due
+r 2,145.01 CR r 410.90 r 0.00 r 7,090.00 r 0.00 r 8,824.11 CR
+Payment Due Date
+04/09/2023
+Credit Limit Available Credit Limit Cash Limit
+r 2,000 r 2,000
+YOUR TRANSACTIONS
+Transaction Date Transactional Details FX Transactions Amount ( r )
+Card Number: XXXX 0000
+16/07/2023 1984 Hosting Service USD, Reykjavik USD 5.00 410.90
+29/07/2023 BillDeskPayment 1,006.00 CR
+31/07/2023 BillDeskPayment 1,013.00 CR
+03/08/2023 BillDeskPayment 1,010.00 CR
+06/08/2023 BillDeskPayment 1,010.00 CR
+09/08/2023 BillDeskPayment 1,023.00 CR
+12/08/2023 BillDeskPayment 1,013.00 CR
+15/08/2023 BillDeskPayment 1,015.00 CR
+IMPORTANT INFORMATION

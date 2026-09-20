@@ -6,6 +6,7 @@ export type SessionFilters = {
   userId?: string;
   sessionHash?: string;
   refreshHash?: string;
+  previousRefreshHash?: string;
 };
 
 export type SessionSortColumn = "createdAt";
@@ -19,5 +20,10 @@ export interface SessionRepository {
     pagination?: Pagination
   ): Promise<Session[]>;
   save(session: Session): Promise<Session>;
+  /**
+   * Swaps in `next`'s tokens only while the session still holds `refreshHash` and is not
+   * revoked, in one statement. False when another request rotated or revoked it first.
+   */
+  rotate(refreshHash: string, next: Session): Promise<boolean>;
   delete(filters: SessionFilters): Promise<void>;
 }

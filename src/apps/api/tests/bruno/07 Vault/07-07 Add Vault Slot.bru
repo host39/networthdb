@@ -16,10 +16,12 @@ auth:bearer {
 
 body:json {
   {
-    "slot_type": "recovery_phrase",
+    "slotType": "recovery_phrase",
     "salt": "BQIDBAUGBwgJCgsMDQ4PEB",
-    "wrap_blob": "ghi.jkl",
-    "label": "backup phrase"
+    "wrapBlob": "ghi.jkl",
+    "label": "backup phrase",
+    "verifier": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+    "password": "{{vaultPassword}}"
   }
 }
 
@@ -29,11 +31,11 @@ script:post-response {
 
 assert {
   res.status: eq 201
-  res.body.data.slot_type: eq recovery_phrase
+  res.body.data.slotType: eq recovery_phrase
 }
 
 docs {
   **Endpoint:** `POST /api/v1/users/me/vault/slots`
 
-  **This test verifies:** User can add a recovery phrase slot.
+  **This test verifies:** User can add a recovery phrase slot with its verifier, after re-entering the login password.
 }

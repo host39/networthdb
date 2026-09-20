@@ -24,17 +24,17 @@
           "cssModules": true,
           "tailwindDirectives": true
         }
-      },
-      "linter": {
-        "rules": {
-          "suspicious": {
-            "noConsole": "error"
-          }
-        }
       }
     },
     {
-      "includes": ["src/apps/web/src/logging.ts"],
+      "includes": [
+        "src/apps/web/src/logging.ts",
+        "src/apps/api/src/server.ts",
+        "src/packages/statements/src/cards/validate.ts",
+        "src/packages/platform/src/cards/waivers.ts",
+        "src/packages/database/scripts/**",
+        "deploy/scripts/**"
+      ],
       "linter": {
         "rules": {
           "suspicious": {
@@ -52,6 +52,7 @@
         "noExcessiveCognitiveComplexity": "warn"
       },
       "suspicious": {
+        "noConsole": "error",
         "noExplicitAny": "error"
       },
       "style": {

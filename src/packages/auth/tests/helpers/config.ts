@@ -10,6 +10,7 @@ export const TEST_MFA_SECRET = Buffer.alloc(32, 7);
 export const TEST_TTL = {
   session: 15 * 60 * 1000,
   refresh: 7 * 24 * 60 * 60 * 1000,
+  sessionMax: 90 * 24 * 60 * 60 * 1000,
   challenge: 5 * 60 * 1000,
   lockout: 15 * 60 * 1000,
   webauthnSession: 5 * 60 * 1000,
@@ -35,8 +36,6 @@ export const TEST_WEBAUTHN_CONFIG: WebAuthnServiceConfig = {
   ttl: {
     session: TEST_TTL.webauthnSession,
   },
-  mfaRequiredRoles: [],
-  appEnv: "local",
 };
 
 export const TEST_RECOVERY_CONFIG: RecoveryServiceConfig = {
@@ -52,6 +51,7 @@ export const TEST_AUTH_SERVICE_CONFIG: AuthServiceConfig = {
   ttl: {
     session: TEST_TTL.session,
     refresh: TEST_TTL.refresh,
+    max: TEST_TTL.sessionMax,
   },
   appEnv: "local",
   multifactor: TEST_MULTIFACTOR_CONFIG,
