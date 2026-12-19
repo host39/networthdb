@@ -1,5 +1,7 @@
 # NetworthDB
 
+Before starting a substantial task, check the current [DotMCP development working agreement](https://github.com/atb00ker/dotmcp/blob/main/development/CLAUDE.md) and its linked rules and skills on the default branch. Follow the guidance relevant to the task alongside the user’s latest instructions and this repository’s instructions. If DotMCP is unavailable, use the owner’s reviewed brief and local guidance, and report the access limitation.
+
 Rules for AI assistants working in this repository. For human setup, see [docs/DEV.md](docs/DEV.md). For architectural decisions, see [docs/adr/](docs/adr/README.md).
 
 ## Documentation Map
