@@ -10,7 +10,7 @@ import { Options, PickField, Segmented } from "@web/components/Ui/Controls";
 import { Dialog } from "@web/components/Ui/Dialog";
 import { Failure } from "@web/components/Ui/Failure";
 import { accountName } from "@web/utils/accounts";
-import { count } from "@web/utils/count";
+import { count, countAll } from "@web/utils/count";
 import { type BulkEdit, effect, ownParty } from "@web/utils/ledger";
 import { type ReactNode, useState } from "react";
 
@@ -115,7 +115,7 @@ export function BulkEditDialog({
             className="btn btn-primary"
             disabled={busy || number === 0 || !(changes || counterpartId)}
           >
-            Apply to {count(number, "Transaction")}
+            Apply to {countAll(number, "Transaction")}
           </button>
         </>
       }
@@ -129,7 +129,7 @@ export function BulkEditDialog({
             label: count(selected.length, "Selected Row"),
             disabled: selected.length === 0,
           },
-          { value: "all", label: `All ${count(matching, "Matching Row")}` },
+          { value: "all", label: countAll(matching, "Matching Row") },
         ]}
         onChange={setScope}
       />

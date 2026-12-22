@@ -6,6 +6,7 @@ The Tauri 2 shell of the Linux app ([`apps/dap`](../../apps/dap/README.md)) and 
 | --- | --- |
 | Requests of the page | `src/api.rs`: the page has no network of its own. Each request is one `api` command, answered by [`packages/device`](../device), which sends it to the server or answers it on the device |
 | Saving files | `src/files.rs`: the `save_file` command asks with the system's dialog where to save. Web views ignore downloads |
+| Secrets | `src/secrets.rs`: the key of an encrypted account stays in the Secret Service or in Android's Keystore |
 | Links | `src/navigation.rs`: the window never leaves the app, web links open in the system's browser |
 
 The page calls both commands in [`apps/web/src/native.ts`](../../apps/web/src/native.ts). A command is raw bytes both ways, because the web view of Android drops the body of a request to a scheme of the app.
@@ -22,4 +23,10 @@ On Debian and Ubuntu it needs:
 
 ```bash
 sudo apt install libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libssl-dev file
+```
+
+The test of the Secret Service needs an unlocked one, so `make native-check` leaves it out:
+
+```bash
+cargo test --manifest-path packages/native/Cargo.toml -p networthdb-native -- --ignored
 ```

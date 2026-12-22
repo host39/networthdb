@@ -1,12 +1,13 @@
 import type { UserResponse } from "@rsauth/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { signOut } from "@web/api/auth";
-import { accountsQuery, jobsQuery, meQuery, queryClient } from "@web/api/queries";
+import { accountsQuery, encryptionQuery, jobsQuery, meQuery, queryClient } from "@web/api/queries";
 import logo from "@web/assets/images/logo.png";
 import { SearchDialog } from "@web/components/Search/SearchDialog";
 import { HelpDialog } from "@web/components/Shell/HelpDialog";
 import { Logo } from "@web/components/Shell/Logo";
 import { ShellContext, useSequence, useShell, useShortcut } from "@web/components/Shell/shell";
+import { ConfirmDialog } from "@web/components/Ui/ConfirmDialog";
 import { Dialog } from "@web/components/Ui/Dialog";
 import { Popover } from "@web/components/Ui/Popover";
 import { dismiss, useToasts } from "@web/components/Ui/toasts";
@@ -48,13 +49,17 @@ function isCurrent(to: string, location: string): boolean {
 
 /** The frame of every signed-in page. */
 export function Shell({ children }: { children: ReactNode }) {
-  const [opened, setOpened] = useState<"search" | "help" | null>(null);
+  const [opened, setOpened] = useState<"search" | "help" | "leave" | null>(null);
   const navigate = useNavigate();
   const { pathname } = useLocation();
   useLook();
 
   const shell = useMemo(
-    () => ({ openSearch: () => setOpened("search"), openHelp: () => setOpened("help") }),
+    () => ({
+      openSearch: () => setOpened("search"),
+      openHelp: () => setOpened("help"),
+      leave: async () => ((await hasUnsent()) ? setOpened("leave") : endSession()),
+    }),
     []
   );
   const places = useMemo(
@@ -104,6 +109,17 @@ export function Shell({ children }: { children: ReactNode }) {
       <BottomBar />
       <Toasts />
       {opened === "help" && <HelpDialog onClose={close} />}
+      {opened === "leave" && (
+        <ConfirmDialog
+          title="Sign Out Now?"
+          action="Sign Out"
+          onConfirm={endSession}
+          onClose={close}
+        >
+          The server does not have your last changes yet. Signing out deletes them with everything
+          else on this device.
+        </ConfirmDialog>
+      )}
       {opened === "search" && <SearchDialog onClose={close} />}
     </ShellContext>
   );
@@ -226,8 +242,18 @@ function PhoneMenu({ user }: { user?: UserResponse }) {
   );
 }
 
+/** An encrypted account keeps changes on the device until the server has them. */
+async function hasUnsent(): Promise<boolean> {
+  return (await queryClient.fetchQuery({ ...encryptionQuery, staleTime: 0 })).unsent > 0;
+}
+
+async function endSession(): Promise<void> {
+  await signOut();
+  queryClient.clear();
+}
+
 function MenuItems({ onChosen, phone }: { onChosen: () => void; phone?: boolean }) {
-  const { openHelp } = useShell();
+  const { openHelp, leave } = useShell();
   const { pathname } = useLocation();
   const links = [
     { to: path.settings, label: "Settings", icon: LuSettings },
@@ -274,7 +300,7 @@ function MenuItems({ onChosen, phone }: { onChosen: () => void; phone?: boolean 
         className="menu-item"
         onClick={() => {
           onChosen();
-          void signOut().then(() => queryClient.clear());
+          void leave();
         }}
       >
         <LuLogOut size={16} aria-hidden />

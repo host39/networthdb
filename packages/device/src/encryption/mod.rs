@@ -1,0 +1,925 @@
+//! End-to-end encryption of the signed-in person's account on this device
+//! (docs/adr/015-end-to-end-encryption.md).
+
+mod client;
+mod programs;
+mod ring;
+mod sync;
+
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::{Body, Bytes};
+use axum::extract::DefaultBodyLimit;
+use axum::http::{HeaderValue, Request, Response};
+use networthdb_contracts::{
+    DeviceEncryption, DeviceEncryptionState, DeviceProgram, EncryptionPhase, NewKeyRequest,
+    ProgramAccess, UnlockRequest, UnlockWay, UnlockWayKind,
+};
+use networthdb_core::domains::cards::services::CardService;
+use networthdb_core::{DomainError, DomainResult, UserId};
+use networthdb_mail::MailSources;
+use networthdb_middleware::{Caller, method_not_allowed, not_found};
+use networthdb_routes::{Books, MAX_BODY_BYTES, Services};
+use rsauth::base64url;
+use rsauth::vault::{
+    self, Envelope, Header, Keys, OsRandom, RecoveryKey, Secret, Slot, SlotKind, Standing,
+    VaultError, new_id, standing,
+};
+use serde::{Deserialize, Serialize};
+use tokio::sync::{Mutex, Notify, RwLock};
+use tokio::task::AbortHandle;
+use tower::ServiceExt;
+use url::Url;
+use uuid::Uuid;
+
+use crate::encryption::client::{Client, Vault};
+use crate::encryption::programs::{Listener, Pass};
+use crate::encryption::ring::Ring;
+use crate::encryption::sync::{Outcome, RemoteFiles, Sync, View, blocking};
+use crate::error::DeviceError;
+use crate::profile::JsonFile;
+use crate::remote::Remote;
+use crate::secrets::SecretStore;
+use crate::store::{Store, StoreKey, Task};
+
+/// The note with the answer to who is signed in.
+const PERSON: &str = "person";
+
+type Answer<T> = Result<T, DeviceError>;
+
+pub struct Encryption {
+    remote: Arc<Remote>,
+    secrets: Arc<dyn SecretStore>,
+    folder: PathBuf,
+    mail_folder: Option<PathBuf>,
+    cards: Arc<CardService>,
+    /// One change of the state at a time.
+    turn: Mutex<()>,
+    account: RwLock<Option<Arc<Account>>>,
+}
+
+/// The account of the person whose session the window uses.
+struct Account {
+    user: UserId,
+    client: Client,
+    state: RwLock<State>,
+}
+
+#[derive(Clone)]
+enum State {
+    /// Nobody could ask the server yet.
+    Unknown,
+    Off,
+    Locked,
+    Unproven,
+    Open(Arc<Open>),
+}
+
+/// An unlocked account.
+struct Open {
+    sync: Sync,
+    routes: Router,
+    is_remembered: bool,
+    tasks: Vec<AbortHandle>,
+    books: Books,
+    programs: Mutex<Option<Listener>>,
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        for task in &self.tasks {
+            task.abort();
+        }
+    }
+}
+
+/// What a device remembers of an account besides its key.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Memory {
+    /// The highest epoch of the vault that a key confirmed. A server that shows an older one is
+    /// not believed.
+    seen: i64,
+    /// The key was made here, and the server has not said yet that it knows it.
+    is_new: bool,
+    /// The key of the database, sealed with the key of the account.
+    store: Option<Envelope>,
+    /// The [`Pass`] of a program on this computer, sealed like that too.
+    program: Option<Envelope>,
+}
+
+/// Which account the last session belonged to, for a start without the server.
+#[derive(Deserialize, Serialize)]
+struct Remembered {
+    keys: String,
+    session: String,
+}
+
+impl Encryption {
+    pub fn new(
+        remote: Arc<Remote>,
+        secrets: Arc<dyn SecretStore>,
+        folder: PathBuf,
+        mail_folder: Option<PathBuf>,
+    ) -> DomainResult<Self> {
+        Ok(Self {
+            remote,
+            secrets,
+            folder,
+            mail_folder,
+            cards: Arc::new(networthdb_cards::load()?),
+            turn: Mutex::default(),
+            account: RwLock::default(),
+        })
+    }
+
+    fn memory(&self, user: UserId) -> JsonFile<Memory> {
+        JsonFile::new(self.folder.join(format!("{user}.json")))
+    }
+
+    fn database(&self, user: UserId) -> PathBuf {
+        self.folder.join(format!("{user}.db"))
+    }
+
+    fn remembered(&self, user: UserId) -> Option<Remembered> {
+        let value = self.secrets.read(&user.to_string())?;
+        serde_json::from_str(&value).ok()
+    }
+
+    /// The account of the session, which may be a new one.
+    async fn account(self: &Arc<Self>, server: &Url, token: &HeaderValue) -> Answer<Arc<Account>> {
+        let known = |account: &Option<Arc<Account>>| {
+            let account = account.as_ref()?;
+            let is_same = account.client.server == *server && account.client.token() == *token;
+            is_same.then(|| Arc::clone(account))
+        };
+        if let Some(account) = known(&*self.account.read().await) {
+            return Ok(account);
+        }
+        let _turn = self.turn.lock().await;
+        if let Some(account) = known(&*self.account.read().await) {
+            return Ok(account);
+        }
+        let client = Client::new(Arc::clone(&self.remote), server.clone(), token.clone());
+        let last: JsonFile<Uuid> = JsonFile::new(self.folder.join("last.json"));
+        let user = match client.who().await {
+            Ok(user) => user,
+            // Without the server, the last person goes on where they were.
+            Err(error @ DeviceError::Unreachable(_)) => {
+                let user = last.read().ok().filter(|user| !user.is_nil());
+                let remembered = user.and_then(|user| self.remembered(UserId::new(user)));
+                let is_same = |remembered: &Remembered| {
+                    Some(remembered.session.as_str()) == token.to_str().ok()
+                };
+                match user.filter(|_| remembered.as_ref().is_some_and(is_same)) {
+                    Some(user) => user,
+                    None => return Err(error),
+                }
+            }
+            Err(error) => return Err(error),
+        };
+        let user = UserId::new(user);
+        last.write(&user.uuid()).map_err(folder_failed)?;
+        let mut current = self.account.write().await;
+        if let Some(account) = current.as_ref().filter(|account| account.user == user) {
+            // The same person signed in again.
+            account.client.set_token(token.clone());
+            if let State::Open(open) = &*account.state.read().await {
+                self.remember(user, &open.sync.ring.current, token);
+                open.sync.kick.notify_one();
+            }
+            return Ok(Arc::clone(account));
+        }
+        let account = Arc::new(Account {
+            user,
+            client,
+            state: RwLock::new(State::Unknown),
+        });
+        let before = current.replace(Arc::clone(&account));
+        drop(current);
+        if let Some(before) = before {
+            self.set_state(&before, State::Unknown).await;
+        }
+        if let Err(error) = self.look(&account).await {
+            tracing::warn!(error = %error, "device.encryption.look.failed");
+        }
+        Ok(account)
+    }
+
+    fn remember(&self, user: UserId, keys: &Keys, token: &HeaderValue) -> bool {
+        let remembered = Remembered {
+            keys: keys.export().to_string(),
+            session: token.to_str().unwrap_or_default().to_owned(),
+        };
+        let value = serde_json::to_string(&remembered);
+        value.is_ok_and(|value| self.secrets.write(&user.to_string(), &value))
+    }
+
+    /// The key that this device holds.
+    async fn held(&self, account: &Account) -> Option<Keys> {
+        if let State::Open(open) = &*account.state.read().await {
+            return Some(open.sync.ring.current.clone());
+        }
+        let remembered = self.remembered(account.user)?;
+        Keys::import(&remembered.keys).ok()
+    }
+
+    /// Reads the vault and decides what the device may do. The caller has the turn.
+    async fn look(self: &Arc<Self>, account: &Arc<Account>) -> Answer<()> {
+        let mut held = self.held(account).await;
+        let mut memory = self.memory(account.user).read().map_err(folder_failed)?;
+        let read = async {
+            let vault = account.client.vault().await?;
+            let retired = account.client.retired().await?;
+            Ok((vault, retired))
+        };
+        let (vault, retired) = match read.await {
+            Ok(read) => read,
+            Err(error @ DeviceError::Unreachable(_)) => {
+                // What is here already can be read without the server.
+                let is_closed = !matches!(&*account.state.read().await, State::Open(_));
+                if let Some(keys) = held.filter(|_| is_closed && memory.store.is_some()) {
+                    return self.open(account, Ring::new(keys, &[]), memory).await;
+                }
+                return Err(error);
+            }
+            Err(error) => return Err(error),
+        };
+        let header = vault.as_ref().map(|vault| &vault.header);
+        if memory.is_new && header.is_none() {
+            // The server never got it.
+            self.forget(account.user);
+            (held, memory) = (None, Memory::default());
+        }
+        match standing(held.as_ref(), memory.seen, header, &retired) {
+            Ok(Standing::Off) => {
+                self.set_state(account, State::Off).await;
+                self.forget(account.user);
+            }
+            Ok(Standing::Locked) => self.set_state(account, State::Locked).await,
+            Ok(Standing::Unlocked) => {
+                let (Some(keys), Some(header)) = (held, header) else {
+                    return Ok(());
+                };
+                memory.seen = header.epoch;
+                let ring = Ring::new(keys, &retired);
+                self.open(account, ring, memory).await?;
+            }
+            Err(VaultError::Unproven) => self.set_state(account, State::Unproven).await,
+            Err(error) => {
+                self.set_state(account, State::Unknown).await;
+                return Err(refused(&error).into());
+            }
+        }
+        Ok(())
+    }
+
+    async fn set_state(&self, account: &Account, state: State) {
+        *account.state.write().await = state;
+    }
+
+    fn delete_database(&self, user: UserId) {
+        for file in Store::files(&self.database(user)) {
+            if let Err(error) = std::fs::remove_file(file)
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(error = %error, "device.store.delete.failed");
+            }
+        }
+    }
+
+    /// Opens the database with `ring`, starts to sync it and answers the window from it.
+    async fn open(
+        self: &Arc<Self>,
+        account: &Arc<Account>,
+        ring: Ring,
+        mut memory: Memory,
+    ) -> Answer<()> {
+        let user = account.user;
+        // The tasks of the one before end first.
+        self.set_state(account, State::Unknown).await;
+        let known = memory.store.as_ref();
+        let known = known.and_then(|sealed| ring.open_here::<String>(user.uuid(), sealed).ok());
+        let known = known.and_then(|key| StoreKey::try_from(base64url::decode(&key)?).ok());
+        let path = self.database(user);
+        let task = {
+            let path = path.clone();
+            move || {
+                Ok(known.and_then(|key| {
+                    let store = Store::open(&path, &key, user).inspect_err(|error| {
+                        tracing::warn!(error = %error, "device.store.open.failed");
+                    });
+                    Some((key, store.ok()?))
+                }))
+            }
+        };
+        let opened = blocking(task).await?;
+        let (key, store) = match opened {
+            Some(opened) => opened,
+            None => {
+                // Everything comes from the server again.
+                self.delete_database(user);
+                let key = random_key();
+                let store = Store::open(&path, &key, user);
+                let store = store.map_err(|error| error.domain("device.store.create.failed"))?;
+                (key, store)
+            }
+        };
+        let pass = memory.program.as_ref();
+        let pass = pass.and_then(|sealed| ring.open_here::<Pass>(user.uuid(), sealed).ok());
+        let program = pass.as_ref().map(|pass| ring.seal_here(user.uuid(), pass));
+        memory.program = program.transpose()?;
+        memory.is_new = false;
+        memory.store = Some(ring.seal_here(user.uuid(), &base64url::encode(&key))?);
+        self.memory(user).write(&memory).map_err(folder_failed)?;
+        store.use_key(&ring.kid()).await?;
+        let is_remembered = self.remember(user, &ring.current, &account.client.token());
+
+        store.set_source(Arc::new(RemoteFiles {
+            client: account.client.clone(),
+            ring: ring.clone(),
+        }));
+        let repositories = store.repositories();
+        let sources = Arc::clone(&repositories.sources);
+        let mail = Arc::new(MailSources::new(self.mail_folder.clone()));
+        let books = Books::new(Services::new(repositories, Arc::clone(&self.cards), mail));
+        let sync = Sync {
+            user,
+            client: account.client.clone(),
+            ring,
+            store,
+            books: books.clone(),
+            sources,
+            view: Arc::default(),
+            kick: Arc::new(Notify::new()),
+        };
+        let jobs = tokio::spawn(books.jobs.clone().run());
+        let watch = tokio::spawn({
+            // Weak, since the account holds this task.
+            let (encryption, account) = (Arc::downgrade(self), Arc::downgrade(account));
+            let sync = sync.clone();
+            async move {
+                let outcome = sync.run().await;
+                // On its own, since the new state ends this task.
+                let kept = (encryption.upgrade(), account.upgrade());
+                if let (Some(encryption), Some(account)) = kept {
+                    tokio::spawn(encryption.follow(account, outcome));
+                }
+            }
+        });
+        let open = Open {
+            sync,
+            routes: routes(books.clone()),
+            books,
+            programs: Mutex::default(),
+            is_remembered,
+            tasks: vec![jobs.abort_handle(), watch.abort_handle()],
+        };
+        if let Some(pass) = pass {
+            match Listener::start(pass, open.sync.clone(), open.books.clone()).await {
+                Ok(listener) => *open.programs.lock().await = Some(listener),
+                Err(error) => tracing::warn!(error = %error, "device.programs.start.failed"),
+            }
+        }
+        self.set_state(account, State::Open(Arc::new(open))).await;
+        Ok(())
+    }
+
+    /// Boxed, since looking may open the account, which follows it again.
+    fn follow(
+        self: Arc<Self>,
+        account: Arc<Account>,
+        outcome: Outcome,
+    ) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+        Box::pin(async move {
+            let _turn = self.turn.lock().await;
+            tracing::info!(?outcome, "device.encryption.changed");
+            if let Err(error) = self.look(&account).await {
+                tracing::warn!(error = %error, "device.encryption.look.failed");
+                self.set_state(&account, State::Unknown).await;
+            }
+        })
+    }
+
+    /// Answers a request for the books, or gives it back for the server.
+    pub async fn handle(
+        self: &Arc<Self>,
+        server: &Url,
+        request: Request<Bytes>,
+    ) -> Answer<Result<Response<Body>, Request<Bytes>>> {
+        let Some(token) = token(&request) else {
+            return Ok(Err(request));
+        };
+        let account = match self.account(server, &token).await {
+            Ok(account) => account,
+            // The server says itself what is wrong with the session.
+            Err(DeviceError::Refused(..)) => return Ok(Err(request)),
+            Err(error) => return Err(error),
+        };
+        let state = account.state.read().await.clone();
+        match state {
+            State::Off => Ok(Err(request)),
+            State::Open(open) if open.sync.is_ready().await? => {
+                let mut request = request.map(Body::from);
+                request.extensions_mut().insert(Caller(account.user));
+                let Ok(response) = open.routes.clone().oneshot(request).await;
+                Ok(Ok(response))
+            }
+            _ => Err(DomainError::business_rule(
+                "This account is encrypted. Unlock it first.",
+                "ENCRYPTION_REQUIRED",
+            )
+            .into()),
+        }
+    }
+
+    pub async fn status(
+        self: &Arc<Self>,
+        server: &Url,
+        token: &HeaderValue,
+    ) -> Answer<DeviceEncryption> {
+        let account = self.account(server, token).await?;
+        if matches!(&*account.state.read().await, State::Unknown) {
+            let _turn = self.turn.lock().await;
+            if matches!(&*account.state.read().await, State::Unknown) {
+                self.look(&account).await?;
+            }
+        }
+        let state = account.state.read().await.clone();
+        let mut status = DeviceEncryption {
+            state: DeviceEncryptionState::Off,
+            is_elsewhere: false,
+            problem: None,
+            unsent: 0,
+            is_remembered: false,
+            ways: Vec::new(),
+        };
+        match state {
+            State::Unknown | State::Off => {}
+            State::Unproven => status.state = DeviceEncryptionState::Unproven,
+            State::Locked => status.state = DeviceEncryptionState::Locked,
+            State::Open(open) => {
+                let View {
+                    phase,
+                    is_elsewhere,
+                    problem,
+                } = open.sync.view();
+                let task = open.sync.store.task().await?;
+                let is_ready = open.sync.is_ready().await?;
+                status.state = match (phase, task) {
+                    _ if is_ready => DeviceEncryptionState::On,
+                    (Some(EncryptionPhase::Opening | EncryptionPhase::Opened), _)
+                    | (_, Some(Task::TurnOff)) => DeviceEncryptionState::TurningOff,
+                    (Some(EncryptionPhase::Sealed), None) => DeviceEncryptionState::Loading,
+                    _ => DeviceEncryptionState::TurningOn,
+                };
+                let standing = open.sync.store.standing(&open.sync.ring.kid()).await?;
+                status.unsent = standing.changed;
+                status.is_remembered = open.is_remembered;
+                (status.is_elsewhere, status.problem) = (is_elsewhere, problem);
+            }
+        }
+        Ok(status)
+    }
+
+    /// The ways to unlock the account.
+    pub async fn ways(
+        self: &Arc<Self>,
+        server: &Url,
+        token: &HeaderValue,
+    ) -> Answer<Vec<UnlockWay>> {
+        let account = self.account(server, token).await?;
+        let vault = account.client.vault().await?;
+        Ok(vault.as_ref().map(list_ways).unwrap_or_default())
+    }
+
+    /// Makes a key and lets the sync turn encryption on with it.
+    pub async fn turn_on(
+        self: &Arc<Self>,
+        server: &Url,
+        token: &HeaderValue,
+        input: NewKeyRequest,
+    ) -> Answer<()> {
+        let account = self.account(server, token).await?;
+        let _turn = self.turn.lock().await;
+        if !matches!(&*account.state.read().await, State::Off) {
+            return Err(changed().into());
+        }
+        let mut memory = self.memory(account.user).read().map_err(folder_failed)?;
+        let epoch = account.client.next_epoch().await?.max(memory.seen + 1);
+        let (keys, slots) = new_keys(input).await?;
+        let vault = keys.create(slots, epoch).map_err(|error| refused(&error))?;
+        // Remembered first: the vault may exist although the answer gets lost.
+        memory.is_new = true;
+        self.memory(account.user)
+            .write(&memory)
+            .map_err(folder_failed)?;
+        self.remember(account.user, &keys, &account.client.token());
+        if let Err(error) = account.client.create(&vault).await {
+            self.set_state(&account, State::Unknown).await;
+            return Err(error);
+        }
+        memory.seen = epoch;
+        self.open(&account, Ring::new(keys, &[]), memory).await
+    }
+
+    pub async fn turn_off(self: &Arc<Self>, server: &Url, token: &HeaderValue) -> Answer<()> {
+        let (account, open) = self.opened(server, token).await?;
+        let _turn = self.turn.lock().await;
+        if open.sync.view().phase == Some(EncryptionPhase::Sealing) {
+            // The plaintext is still there.
+            account.client.cancel_seal().await?;
+        } else {
+            open.sync.store.set_task(Some(Task::TurnOff)).await?;
+        }
+        open.sync.kick.notify_one();
+        Ok(())
+    }
+
+    /// Goes on with what another device started, from here.
+    pub async fn take_over(self: &Arc<Self>, server: &Url, token: &HeaderValue) -> Answer<()> {
+        let (_, open) = self.opened(server, token).await?;
+        let task = match open.sync.view().phase {
+            Some(EncryptionPhase::Sealing) => Task::Start,
+            Some(EncryptionPhase::Opening) => Task::TurnOff,
+            _ => return Err(changed().into()),
+        };
+        open.sync.store.set_task(Some(task)).await?;
+        open.sync.kick.notify_one();
+        Ok(())
+    }
+
+    /// Keeps the account encrypted after all.
+    pub async fn stay_on(self: &Arc<Self>, server: &Url, token: &HeaderValue) -> Answer<()> {
+        let (account, open) = self.opened(server, token).await?;
+        open.sync.store.set_task(None).await?;
+        if open.sync.view().phase == Some(EncryptionPhase::Opening) {
+            account.client.cancel_open().await?;
+        }
+        open.sync.kick.notify_one();
+        Ok(())
+    }
+
+    pub async fn unlock(
+        self: &Arc<Self>,
+        server: &Url,
+        token: &HeaderValue,
+        input: UnlockRequest,
+    ) -> Answer<()> {
+        let account = self.account(server, token).await?;
+        let _turn = self.turn.lock().await;
+        let vault = account.client.vault().await?.ok_or_else(changed)?;
+        let retired = account.client.retired().await?;
+        let mut memory = self.memory(account.user).read().map_err(folder_failed)?;
+        let (header, seen) = (vault.header, memory.seen);
+        let task = move || unlock_with(&header, seen, &input).map(|unlocked| (unlocked, header));
+        let ((keys, way), header) = blocking(task).await?;
+        if let Err(error) = account.client.used(&way).await {
+            tracing::warn!(error = %error, "device.encryption.used.failed");
+        }
+        // A key that never followed the one of this device belongs to other records.
+        let ring = Ring::new(keys, &retired);
+        memory.seen = header.epoch;
+        self.open(&account, ring, memory).await
+    }
+
+    /// The person says that the server is right about encryption being off.
+    pub async fn believe_off(self: &Arc<Self>, server: &Url, token: &HeaderValue) -> Answer<()> {
+        let account = self.account(server, token).await?;
+        let _turn = self.turn.lock().await;
+        if !matches!(&*account.state.read().await, State::Unproven) {
+            return Err(changed().into());
+        }
+        self.forget(account.user);
+        self.look(&account).await
+    }
+
+    fn forget(&self, user: UserId) {
+        self.secrets.delete(&user.to_string());
+        self.delete_database(user);
+        let memory = self.memory(user).write(&Memory::default());
+        if let Err(error) = memory {
+            tracing::warn!(error = %error, "device.memory.write.failed");
+        }
+    }
+
+    /// Replaces the key. The sync seals everything again.
+    pub async fn replace_key(
+        self: &Arc<Self>,
+        server: &Url,
+        token: &HeaderValue,
+        input: NewKeyRequest,
+    ) -> Answer<()> {
+        let (account, open) = self.opened(server, token).await?;
+        let _turn = self.turn.lock().await;
+        if !open.sync.is_ready().await? {
+            return Err(changed().into());
+        }
+        let vault = account.client.vault().await?.ok_or_else(changed)?;
+        let mut memory = self.memory(account.user).read().map_err(folder_failed)?;
+        let (keys, slots) = new_keys(input).await?;
+        let old = &open.sync.ring.current;
+        let seen = Some(memory.seen);
+        let rotated = keys.rotate(&mut OsRandom, old, &vault.header, slots, seen);
+        let (rotation, header) = rotated.map_err(|error| refused(&error))?;
+        account.client.rotate(&rotation).await?;
+        let retired = account.client.retired().await?;
+        memory.seen = header.epoch;
+        drop(open);
+        self.open(&account, Ring::new(keys, &retired), memory).await
+    }
+
+    /// Adds a way to unlock, or puts it in the place of the one of its kind.
+    pub async fn add_way(
+        self: &Arc<Self>,
+        server: &Url,
+        token: &HeaderValue,
+        input: UnlockRequest,
+    ) -> Answer<()> {
+        let (account, open) = self.opened(server, token).await?;
+        let _turn = self.turn.lock().await;
+        let vault = account.client.vault().await?.ok_or_else(changed)?;
+        let keys = open.sync.ring.current.clone();
+        let mut memory = self.memory(account.user).read().map_err(folder_failed)?;
+        let seen = Some(memory.seen);
+        let task = move || {
+            let kind = slot_kind(input.kind);
+            let known = vault.header.slots.iter().find(|slot| slot.kind == kind);
+            let id = known.map_or_else(|| new_id(&mut OsRandom), |slot| slot.id.clone());
+            let slot = make_slot(&keys, &id, input.kind, &input.secret)?;
+            let change = keys.change(&vault.header, seen);
+            let change = if known.is_some() {
+                change.replace(slot)
+            } else {
+                change.insert(slot)
+            };
+            change.finish().map_err(|error| refused(&error))
+        };
+        let (change, header) = blocking(task).await?;
+        account.client.change(&change).await?;
+        memory.seen = header.epoch;
+        Ok(self
+            .memory(account.user)
+            .write(&memory)
+            .map_err(folder_failed)?)
+    }
+
+    pub async fn remove_way(
+        self: &Arc<Self>,
+        server: &Url,
+        token: &HeaderValue,
+        id: &str,
+    ) -> Answer<()> {
+        let (account, open) = self.opened(server, token).await?;
+        let _turn = self.turn.lock().await;
+        let vault = account.client.vault().await?.ok_or_else(changed)?;
+        let slots = &vault.header.slots;
+        let is_recovery = slots
+            .iter()
+            .any(|slot| slot.id == id && slot.kind == SlotKind::RecoveryKey);
+        if is_recovery {
+            return Err(DomainError::business_rule(
+                "An encrypted account needs its recovery key. Make a new one instead.",
+                "RECOVERY_KEY_NEEDED",
+            )
+            .into());
+        }
+        let mut memory = self.memory(account.user).read().map_err(folder_failed)?;
+        let keys = &open.sync.ring.current;
+        let change = keys.change(&vault.header, Some(memory.seen)).remove(id);
+        let (change, header) = change.finish().map_err(|error| refused(&error))?;
+        account.client.change(&change).await?;
+        memory.seen = header.epoch;
+        Ok(self
+            .memory(account.user)
+            .write(&memory)
+            .map_err(folder_failed)?)
+    }
+
+    /// Keeps the server's answer to who is signed in, for a start without the server.
+    pub async fn keep_person(&self, answer: Vec<u8>) {
+        if let Some(open) = self.current().await
+            && let Ok(answer) = String::from_utf8(answer)
+            && let Err(error) = open.sync.store.set_note(PERSON, answer).await
+        {
+            tracing::warn!(error = %error, "device.person.keep.failed");
+        }
+    }
+
+    pub async fn person(self: &Arc<Self>, server: &Url, token: &HeaderValue) -> Option<String> {
+        self.account(server, token).await.ok()?;
+        let open = self.current().await?;
+        open.sync.store.note(PERSON).await.ok()?
+    }
+
+    async fn current(&self) -> Option<Arc<Open>> {
+        let account = self.account.read().await.clone()?;
+        match &*account.state.read().await {
+            State::Open(open) => Some(Arc::clone(open)),
+            _ => None,
+        }
+    }
+
+    /// The access of a program on this computer.
+    pub async fn program(
+        self: &Arc<Self>,
+        server: &Url,
+        token: &HeaderValue,
+    ) -> Answer<Option<DeviceProgram>> {
+        let (account, open) = self.opened(server, token).await?;
+        let memory = self.memory(account.user).read().map_err(folder_failed)?;
+        let Some(sealed) = memory.program else {
+            return Ok(None);
+        };
+        let pass: Pass = open.sync.ring.open_here(account.user.uuid(), &sealed)?;
+        Ok(Some(DeviceProgram {
+            access: pass.access,
+            url: programs::url(),
+            token: pass.token,
+        }))
+    }
+
+    /// Lets a program in with a new token, or none any more.
+    pub async fn set_program(
+        self: &Arc<Self>,
+        server: &Url,
+        token: &HeaderValue,
+        access: Option<ProgramAccess>,
+    ) -> Answer<()> {
+        // Any app on a phone could reach the address, and none of them starts programs.
+        if cfg!(target_os = "android") && access.is_some() {
+            let reason = "only on a computer".to_owned();
+            return Err(DeviceError::ProgramsUnavailable(reason));
+        }
+        let (account, open) = self.opened(server, token).await?;
+        let _turn = self.turn.lock().await;
+        let mut programs = open.programs.lock().await;
+        *programs = None;
+        let pass = access.map(Pass::new);
+        if let Some(pass) = pass.clone() {
+            *programs = Some(Listener::start(pass, open.sync.clone(), open.books.clone()).await?);
+        }
+        let mut memory = self.memory(account.user).read().map_err(folder_failed)?;
+        let seal = |pass| open.sync.ring.seal_here(account.user.uuid(), &pass);
+        memory.program = pass.map(seal).transpose()?;
+        Ok(self
+            .memory(account.user)
+            .write(&memory)
+            .map_err(folder_failed)?)
+    }
+
+    async fn opened(
+        self: &Arc<Self>,
+        server: &Url,
+        token: &HeaderValue,
+    ) -> Answer<(Arc<Account>, Arc<Open>)> {
+        let account = self.account(server, token).await?;
+        let State::Open(open) = account.state.read().await.clone() else {
+            return Err(DomainError::business_rule(
+                "Unlock the account first.",
+                "ENCRYPTION_LOCKED",
+            )
+            .into());
+        };
+        Ok((account, open))
+    }
+
+    /// Deletes what this device has of the account: the person signed out.
+    pub async fn sign_out(self: &Arc<Self>) {
+        let _turn = self.turn.lock().await;
+        let Some(account) = self.account.write().await.take() else {
+            return;
+        };
+        self.set_state(&account, State::Unknown).await;
+        self.forget(account.user);
+    }
+}
+
+pub fn token(request: &Request<Bytes>) -> Option<HeaderValue> {
+    let token = request.headers().get(axum::http::header::AUTHORIZATION);
+    token.cloned()
+}
+
+/// The books of the device under the paths of the server.
+fn routes(books: Books) -> Router {
+    let (shared, _) = networthdb_routes::shared()
+        .merge(networthdb_routes::personal())
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .split_for_parts();
+    let (backup, _) = networthdb_routes::backup().split_for_parts();
+    Router::new()
+        .nest("/api/v1/backup", backup)
+        .nest("/api/v1", shared)
+        .method_not_allowed_fallback(method_not_allowed)
+        .fallback(not_found)
+        .with_state(books)
+}
+
+fn random_key() -> StoreKey {
+    // The generator of the vault, which has the size of the key.
+    *RecoveryKey::generate(&mut OsRandom).bytes()
+}
+
+/// A new key with its ways to unlock. The recovery key is always one of them.
+async fn new_keys(input: NewKeyRequest) -> DomainResult<(Keys, Vec<Slot>)> {
+    blocking(move || {
+        let keys = Keys::generate(&mut OsRandom);
+        let ways = [
+            (UnlockWayKind::RecoveryKey, Some(input.recovery_key)),
+            (UnlockWayKind::Password, input.export_key),
+            (UnlockWayKind::Passphrase, input.passphrase),
+        ];
+        let mut slots = Vec::new();
+        for (kind, secret) in ways {
+            if let Some(secret) = secret {
+                let id = new_id(&mut OsRandom);
+                slots.push(make_slot(&keys, &id, kind, &secret)?);
+            }
+        }
+        Ok((keys, slots))
+    })
+    .await
+}
+
+fn make_slot(keys: &Keys, id: &str, kind: UnlockWayKind, secret: &str) -> DomainResult<Slot> {
+    let random = &mut OsRandom;
+    let slot = match kind {
+        UnlockWayKind::RecoveryKey => RecoveryKey::parse(secret)
+            .and_then(|secret| keys.recovery(random, id, "Recovery Key", &secret)),
+        UnlockWayKind::Password => {
+            let secret = base64url::decode(secret).unwrap_or_default();
+            keys.password(random, id, "Sign-In Password", &secret)
+        }
+        UnlockWayKind::Passphrase => keys.passphrase(random, id, "Passphrase", secret),
+    };
+    slot.map_err(|error| refused(&error))
+}
+
+fn unlock_with(header: &Header, seen: i64, input: &UnlockRequest) -> DomainResult<(Keys, String)> {
+    let kind = slot_kind(input.kind);
+    let slot = header.slots.iter().find(|slot| slot.kind == kind);
+    let slot = slot.ok_or_else(|| {
+        DomainError::business_rule(
+            "The account cannot be unlocked this way.",
+            "UNLOCK_WAY_MISSING",
+        )
+    })?;
+    let open = |secret: &Secret<'_>| vault::unlock(header, &slot.id, secret, Some(seen));
+    let keys = match input.kind {
+        UnlockWayKind::RecoveryKey => {
+            RecoveryKey::parse(&input.secret).and_then(|key| open(&Secret::RecoveryKey(&key)))
+        }
+        UnlockWayKind::Password => {
+            let secret = base64url::decode(&input.secret).unwrap_or_default();
+            open(&Secret::Password(&secret))
+        }
+        UnlockWayKind::Passphrase => open(&Secret::Passphrase(&input.secret)),
+    };
+    let keys = keys.map_err(|error| refused(&error))?;
+    Ok((keys, slot.id.clone()))
+}
+
+fn slot_kind(kind: UnlockWayKind) -> SlotKind {
+    match kind {
+        UnlockWayKind::Password => SlotKind::Password,
+        UnlockWayKind::Passphrase => SlotKind::Passphrase,
+        UnlockWayKind::RecoveryKey => SlotKind::RecoveryKey,
+    }
+}
+
+fn list_ways(vault: &Vault) -> Vec<UnlockWay> {
+    let ways = vault.header.slots.iter().filter_map(|slot| {
+        let kind = match slot.kind {
+            SlotKind::Password => UnlockWayKind::Password,
+            SlotKind::Passphrase => UnlockWayKind::Passphrase,
+            SlotKind::RecoveryKey => UnlockWayKind::RecoveryKey,
+            // No app can use the others yet.
+            _ => return None,
+        };
+        Some(UnlockWay {
+            id: slot.id.clone(),
+            kind,
+            label: slot.label.clone(),
+            is_stale: vault.stale.contains(&slot.id),
+        })
+    });
+    ways.collect()
+}
+
+fn refused(error: &VaultError) -> DomainError {
+    DomainError::business_rule(error.to_string(), "VAULT_REFUSED")
+}
+
+fn changed() -> DomainError {
+    DomainError::business_rule(
+        "Encryption changed in the meantime. Load it again.",
+        "ENCRYPTION_PHASE",
+    )
+}
+
+fn folder_failed(error: std::io::Error) -> DomainError {
+    DomainError::internal("device.folder.failed", error)
+}

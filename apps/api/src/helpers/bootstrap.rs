@@ -1,5 +1,6 @@
 //! The composition root prepares the schema before building the HTTP app.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
@@ -39,10 +40,12 @@ impl ApiContext {
             .config(config.auth.clone())
             .build()
             .await?;
+        let vault = auth.vault().ok_or("api.config.vault.missing")?;
         let (app, jobs) = create_app(AppDependencies {
             config: config.clone(),
             db: db.clone(),
             auth: auth.clone(),
+            vault: Arc::clone(vault),
             cards: networthdb_cards::load()?,
         });
         purge_hourly(auth, jobs.clone());

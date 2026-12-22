@@ -17,10 +17,15 @@ use crate::error::{DeviceError, StartError};
 
 /// Longer than the server gives itself for an answer.
 const TIMEOUT: Duration = Duration::from_secs(70);
-/// A backup or a restore.
+/// A backup, a restore, or encryption on or off.
 const LONG_TIMEOUT: Duration = Duration::from_secs(16 * 60);
 /// What the window may tell the server.
-const HEADERS: [HeaderName; 3] = [ACCEPT, AUTHORIZATION, CONTENT_TYPE];
+const HEADERS: [HeaderName; 4] = [
+    ACCEPT,
+    AUTHORIZATION,
+    CONTENT_TYPE,
+    HeaderName::from_static("x-key-id"),
+];
 
 pub struct Remote {
     http: Client<HttpsConnector<HttpConnector>, Full<Bytes>>,
@@ -58,11 +63,14 @@ impl Remote {
         };
         let (parts, body) = request.into_parts();
         let path = parts.uri.path_and_query().map_or("/", |path| path.as_str());
-        let limit = if path.starts_with("/api/v1/backup/") {
-            LONG_TIMEOUT
-        } else {
-            TIMEOUT
-        };
+        let is_long = [
+            "/api/v1/backup/",
+            "/api/v1/encryption/seal",
+            "/api/v1/encryption/open",
+        ]
+        .iter()
+        .any(|start| path.starts_with(start));
+        let limit = if is_long { LONG_TIMEOUT } else { TIMEOUT };
         let mut remote = Request::builder()
             .method(parts.method)
             .uri(format!("{}{path}", server.as_str().trim_end_matches('/')))
@@ -80,10 +88,14 @@ impl Remote {
             let response = self.http.request(remote).await;
             let (parts, body) = response.map_err(|error| unreachable(&error))?.into_parts();
             let body = body.collect().await.map_err(|error| unreachable(&error))?;
-            Ok(Response::from_parts(parts, Body::from(body.to_bytes())))
+            Ok::<_, DeviceError>(Response::from_parts(parts, Body::from(body.to_bytes())))
         };
-        tokio::time::timeout(limit, answer)
-            .await
-            .map_err(|error| unreachable(&error))?
+        let answer = tokio::time::timeout(limit, answer).await;
+        let answer = answer.map_err(|error| unreachable(&error))??;
+        if matches!(answer.status().as_u16(), 502..=504) {
+            // The proxy in front of the server.
+            return Err(DeviceError::Unreachable(answer.status().to_string()));
+        }
+        Ok(answer)
     }
 }

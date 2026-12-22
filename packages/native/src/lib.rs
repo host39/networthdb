@@ -8,9 +8,24 @@
 mod api;
 mod files;
 mod navigation;
+mod secrets;
+
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use networthdb_device::{Device, Options};
 use tauri::Manager;
+
+use crate::secrets::SystemSecrets;
+
+/// Where Thunderbird keeps its mails. Android apps cannot read each other's.
+fn mail_folder(app: &tauri::App) -> Option<PathBuf> {
+    let home = app.path().home_dir().ok()?;
+    ["snap/thunderbird/common/.thunderbird", ".thunderbird"]
+        .map(|folder| home.join(folder))
+        .into_iter()
+        .find(|folder| cfg!(target_os = "linux") && folder.is_dir())
+}
 
 /// Adds what both apps share. `name` is how the app shows in the list of sessions.
 pub fn configure(
@@ -25,8 +40,13 @@ pub fn configure(
         .setup(move |app| {
             let folder = app.path().app_local_data_dir()?;
             // Its tasks run on the runtime of the app.
-            let device =
-                tauri::async_runtime::block_on(async { Device::open(Options { folder, name }) })?;
+            let options = Options {
+                folder,
+                name,
+                secrets: Arc::new(SystemSecrets::new()),
+                mail_folder: mail_folder(app),
+            };
+            let device = tauri::async_runtime::block_on(async { Device::open(options) })?;
             app.manage(device);
             Ok(())
         })

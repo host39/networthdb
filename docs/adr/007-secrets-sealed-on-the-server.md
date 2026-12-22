@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. [ADR-015](./015-end-to-end-encryption.md) replaces it for accounts with end-to-end encryption.
 
 ## Context
 
@@ -32,7 +32,7 @@ Account numbers, the passwords of statement files and the statement files themse
 
 | Alternative | Why rejected |
 | --- | --- |
-| End-to-end encryption in the browser | The server could not read statements or match mails, which are the reason to store them |
+| End-to-end encryption for everyone | It needs an app on each device, and a lost key loses the books. It is a choice of each person (ADR-015) |
 | A data key per person, sealed by the server key | The same server key opens all of them, so it protects nothing more |
 | Files in a folder | A second place to back up, and no transaction spans it and the database |
 

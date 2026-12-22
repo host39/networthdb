@@ -1,5 +1,6 @@
 import {
   MutationCache,
+  QueryCache,
   QueryClient,
   queryOptions,
   useMutation,
@@ -7,8 +8,9 @@ import {
 } from "@tanstack/react-query";
 import * as auth from "@web/api/auth";
 import * as books from "@web/api/books";
-import { ApiError, describe } from "@web/api/client";
+import { ApiError, describe, hasCode } from "@web/api/client";
 import * as device from "@web/api/device";
+import * as encryption from "@web/api/encryption";
 import { toast } from "@web/components/Ui/toasts";
 import type { Range } from "@web/utils/period";
 
@@ -19,12 +21,33 @@ export const queryClient = new QueryClient({
       retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 2,
     },
   },
+  queryCache: new QueryCache({ onError: (error) => noticeEncryption(error) }),
   mutationCache: new MutationCache({
     onError: (error, _variables, _context, mutation) => {
+      noticeEncryption(error);
       // Forms show their own failure beside the button.
       if (!mutation.meta?.quiet) toast(describe(error), "bad");
     },
   }),
+});
+
+/** Encryption was turned on or locked since the page asked: its own page takes over. */
+function noticeEncryption(error: unknown): void {
+  if (hasCode(error, "ENCRYPTION_REQUIRED")) {
+    void queryClient.invalidateQueries({ queryKey: encryptionQuery.queryKey });
+  }
+}
+
+/** Where encryption stands, from the server for the web and from the device in the apps. */
+export const encryptionQuery = queryOptions({
+  queryKey: ["encryption"],
+  queryFn: encryption.getEncryption,
+  refetchInterval: (query) => (encryption.isMoving(query.state.data) ? 1000 : 30_000),
+});
+
+export const programQuery = queryOptions({
+  queryKey: ["program"],
+  queryFn: encryption.getProgram,
 });
 
 export const accountsQuery = queryOptions({ queryKey: ["accounts"], queryFn: books.listAccounts });

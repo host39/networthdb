@@ -67,6 +67,12 @@ impl AppConfig {
                 .entry(name.to_owned())
                 .or_insert_with(|| "NetworthDB".to_owned());
         }
+        // Each person decides for their own account. Without the vault, the server could not tell
+        // who is encrypted and would take their plaintext.
+        let vault = auth_vars.insert("AUTH_VAULT".to_owned(), "true".to_owned());
+        if vault.is_some_and(|value| value != "true") {
+            parser.reject("AUTH_VAULT");
+        }
         let auth = AuthConfig::parse(&auth_vars);
         if let Err(error) = &auth {
             for field in &error.fields {
@@ -177,6 +183,15 @@ mod tests {
     fn the_sample_key_is_the_one_in_the_sample() {
         let sample = include_str!("../../.env.sample");
         assert!(sample.contains(&format!("SECRET_KEY={SAMPLE_SECRET_KEY}\n")));
+    }
+
+    #[test]
+    fn encryption_cannot_be_turned_off() {
+        let env = env(&[("ENVIRONMENT", "local"), ("AUTH_VAULT", "false")]);
+        assert_eq!(
+            AppConfig::parse(&env).expect_err("invalid").fields,
+            ["AUTH_VAULT"]
+        );
     }
 
     #[test]

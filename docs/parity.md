@@ -69,7 +69,7 @@ What the Node app did and what the Rust service does with it. Its data is not ta
 | `mutated` counts only transactions that a rule really changed | The old count included rules that matched and changed nothing |
 | Replacing a transaction is a `PUT` with every field | The old `PATCH` needed every field too |
 | Categories, tags and rules are returned whole, without paging | A person has a few dozen |
-| The web app has no encryption or unlock screens | The server seals the secrets, so there is nothing to unlock |
+| Encryption covers the whole account and works in the apps only | A browser cannot hold the books, and the server reads nothing of them ([encryption](./encryption.md)) |
 | A forgotten password is replaced with a link that an administrator makes | The server sends no mail |
 | The web app has no assistant of its own | The MCP server brings your books to the assistant you use |
 | Period, look and home sections are stored with the person, not in the browser | They are the same on every device |

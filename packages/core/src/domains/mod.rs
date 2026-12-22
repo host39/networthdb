@@ -4,6 +4,7 @@ pub mod accounts;
 pub mod backup;
 pub mod cards;
 pub mod dashboard;
+pub mod encryption;
 pub mod ledger;
 pub mod mail;
 pub mod rules;

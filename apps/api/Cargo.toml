@@ -27,6 +27,7 @@ networthdb-middleware = { workspace = true }
 networthdb-routes = { workspace = true }
 networthdb-security = { workspace = true }
 rsauth = { workspace = true, features = ["axum", "password", "postgres", "webauthn"] }
+serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 # `ServiceExt::map_request`: the peer address on each request (`helpers::serve`).
@@ -35,14 +36,17 @@ tracing = { workspace = true }
 utoipa = { workspace = true, features = ["axum_extras", "jiff_0_2", "uuid"] }
 utoipa-axum = { workspace = true }
 utoipa-swagger-ui = { workspace = true, optional = true }
+uuid = { workspace = true }
 
 [dev-dependencies]
 networthdb-backup = { workspace = true }
 base64 = { workspace = true }
 http-body-util = { workspace = true }
 networthdb-database = { workspace = true, features = ["testing"] }
+networthdb-device = { workspace = true }
 networthdb-mcp = { path = "../mcp" }
-rsauth = { workspace = true, features = ["testing"] }
+rsauth = { workspace = true, features = ["testing", "vault", "vault-os"] }
+sqlx = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]

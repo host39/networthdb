@@ -16,7 +16,7 @@ import { LedgerCards, LedgerTable, type RowsProps } from "@web/components/Transa
 import { TransactionDialog } from "@web/components/Transactions/TransactionDialog";
 import { ConfirmDialog } from "@web/components/Ui/ConfirmDialog";
 import { Loaded } from "@web/components/Ui/Page";
-import { count } from "@web/utils/count";
+import { count, countAll } from "@web/utils/count";
 import { applyEdit, type BulkEdit, effect, ownParty, runningBalances } from "@web/utils/ledger";
 import { signedMoney } from "@web/utils/money";
 import type { Range } from "@web/utils/period";
@@ -148,7 +148,7 @@ export function Ledger({ accountId, range }: { accountId?: string; range: Range 
           change(patch);
         }}
       >
-        {found.data && `${count(total, "Transaction")} in Period`}
+        {found.data && `${countAll(total, "Transaction")} in Period`}
         {total > 0 && filtered && (
           <button type="button" className="btn btn-small ml-2" onClick={() => setDialog("edit")}>
             Edit All

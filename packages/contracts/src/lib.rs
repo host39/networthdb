@@ -12,6 +12,7 @@ pub mod backup;
 pub mod cards;
 pub mod dashboard;
 pub mod device;
+pub mod encryption;
 pub mod envelopes;
 pub mod error;
 pub mod health;
@@ -33,7 +34,15 @@ pub use crate::cards::{
 pub use crate::dashboard::{
     AccountAmount, Bucket, Cashflow, Dashboard, NamedAmount, NetWorth, SeriesPoint, TypeAmount,
 };
-pub use crate::device::{ConnectRequest, DeviceStatus};
+pub use crate::device::{
+    ConnectRequest, DeviceEncryption, DeviceEncryptionState, DeviceProgram, DeviceStatus,
+    NewKeyRequest, ProgramAccess, RecoveryKeyResponse, SetProgramRequest, UnlockRequest, UnlockWay,
+    UnlockWayKind,
+};
+pub use crate::encryption::{
+    EncryptionPhase, EncryptionStatus, PlainSources, SealedChange, SealedRecord,
+    WriteSealedRequest, WrittenSealed,
+};
 pub use crate::envelopes::{DetailsResponse, ListResponse};
 pub use crate::error::ErrorResponse;
 pub use crate::health::{HealthResponse, ReadyResponse, RootResponse};

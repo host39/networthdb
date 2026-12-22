@@ -23,3 +23,4 @@ To add a new ADR:
 - [012 - Backup Archive](./012-backup-archive.md)
 - [013 - MCP Server](./013-mcp-server.md)
 - [014 - Linux and Android Apps](./014-linux-and-android-apps.md)
+- [015 - End-to-End Encryption](./015-end-to-end-encryption.md)

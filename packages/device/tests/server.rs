@@ -1,6 +1,7 @@
 //! What the app does with the requests of its window, against a small server.
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use axum::Router;
 use axum::body::{Body, Bytes};
@@ -9,7 +10,7 @@ use axum::http::{Method, Request, StatusCode, header};
 use axum::response::Response;
 use axum::routing::get;
 use http_body_util::BodyExt;
-use networthdb_device::{Device, Options};
+use networthdb_device::{Device, MemoryStore, Options};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::net::TcpListener;
@@ -47,6 +48,8 @@ fn open(folder: &TempDir) -> Device {
     Device::open(Options {
         folder: folder.path().join("app"),
         name: "NetworthDB for Tests",
+        secrets: Arc::new(MemoryStore::default()),
+        mail_folder: None,
     })
     .expect("the app opens")
 }
@@ -94,7 +97,7 @@ async fn sends_requests_to_the_connected_server() {
     let (_, body) = ask(&device, Method::GET, "/device", Value::Null).await;
     assert_eq!(body["data"]["server"], server);
 
-    let path = "/api/v1/accounts?search=a%20b";
+    let path = "/api/auth/sessions?search=a%20b";
     let (status, body) = ask(&device, Method::POST, path, json!({ "name": "Savings" })).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(

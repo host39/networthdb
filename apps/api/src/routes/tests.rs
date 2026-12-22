@@ -10,6 +10,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use networthdb_backup::EncryptedZip;
 use networthdb_core::ports::archive::ArchiveFormat;
+use rsauth::vault;
 use serde_json::{Value, json};
 
 use crate::config::AppConfig;
@@ -17,20 +18,21 @@ use crate::helpers::testing::{Client, Server, TestResponse, config};
 
 const MISSING: &str = "0190a0a0-0000-7000-8000-000000000000";
 
-struct Owner {
-    client: Client,
-    bank: String,
+#[derive(Clone)]
+pub struct Owner {
+    pub client: Client,
+    pub bank: String,
     other_bank: String,
     unknown: String,
     revenue: String,
-    expense: String,
+    pub expense: String,
 }
 
 fn file_field(name: &str) -> String {
     format!("--edge\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\r\n")
 }
 
-fn id(value: &Value) -> String {
+pub fn id(value: &Value) -> String {
     value["id"].as_str().expect("id").to_owned()
 }
 
@@ -44,7 +46,7 @@ fn bank(name: &str) -> Value {
 }
 
 impl Owner {
-    async fn new(server: &Server, username: &str) -> Self {
+    pub async fn new(server: &Server, username: &str) -> Self {
         let client = server.sign_up(username).await;
         let first = client.post("/api/v1/accounts", bank("HDFC")).await.ok();
         let second = client.post("/api/v1/accounts", bank("ICICI")).await.ok();
@@ -68,12 +70,12 @@ impl Owner {
         format!("/api/v1/accounts/{}/{rest}", self.bank)
     }
 
-    async fn category(&self, name: &str, parent: Option<&str>) -> String {
+    pub async fn category(&self, name: &str, parent: Option<&str>) -> String {
         let body = json!({ "name": name, "parentId": parent });
         id(&self.client.post("/api/v1/categories", body).await.ok())
     }
 
-    fn payment(&self, date: &str, amount: i64, target: &str) -> Value {
+    pub fn payment(&self, date: &str, amount: i64, target: &str) -> Value {
         json!({
             "date": date,
             "amount": amount,
@@ -83,7 +85,7 @@ impl Owner {
         })
     }
 
-    async fn add(&self, body: Value) -> Value {
+    pub async fn add(&self, body: Value) -> Value {
         self.client
             .post(&self.path("transactions"), body)
             .await
@@ -100,7 +102,7 @@ impl Owner {
             .await
     }
 
-    async fn upload_to(
+    pub async fn upload_to(
         &self,
         account: &str,
         name: &str,
@@ -714,7 +716,7 @@ fn profile_with_mails() -> tempfile::TempDir {
 }
 
 impl Owner {
-    async fn card(&self, password: &str) -> String {
+    pub async fn card(&self, password: &str) -> String {
         let mut card = bank("OneCard");
         card["accountType"] = json!("credit_card");
         card["passwords"] = json!([password]);
@@ -882,7 +884,7 @@ async fn restore(client: &Client, file: &[u8], password: &str, replace: bool) ->
     client.call("POST", uri, kind, Body::from(body)).await
 }
 
-async fn export(client: &Client) -> Vec<u8> {
+pub async fn export(client: &Client) -> Vec<u8> {
     let body = json!({ "password": BACKUP_PASSWORD });
     let response = client.post("/api/v1/backup/export", body).await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.body);
@@ -891,7 +893,7 @@ async fn export(client: &Client) -> Vec<u8> {
 
 impl Owner {
     /// All that the API says about the owner's records.
-    async fn everything(&self) -> Vec<Value> {
+    pub async fn everything(&self) -> Vec<Value> {
         let accounts = self.client.get("/api/v1/accounts").await.ok();
         let accounts = accounts["items"].as_array().expect("items").iter();
         let mut uris: Vec<String> = accounts
@@ -1061,7 +1063,7 @@ async fn access_tokens_reach_what_their_scopes_say() {
 }
 
 /// The MCP server, connected to the API over a socket.
-struct Assistant(networthdb_mcp::Server);
+pub struct Assistant(networthdb_mcp::Server);
 
 impl Assistant {
     async fn new(server: &Server, token: &str) -> Self {
@@ -1070,11 +1072,15 @@ impl Assistant {
         let address = format!("http://{}", listener.local_addr().expect("address"));
         let app = server.app.clone();
         tokio::spawn(async move { axum::serve(listener, app).await });
-        let client = networthdb_mcp::Client::new(&address, token).expect("client");
+        Self::at(&address, token)
+    }
+
+    pub fn at(address: &str, token: &str) -> Self {
+        let client = networthdb_mcp::Client::new(address, token).expect("client");
         Self(networthdb_mcp::Server::new(client))
     }
 
-    async fn call(&self, name: &str, arguments: Value) -> Result<Value, String> {
+    pub async fn call(&self, name: &str, arguments: Value) -> Result<Value, String> {
         let params = json!({ "name": name, "arguments": arguments });
         let message = json!({ "id": 1, "method": "tools/call", "params": params });
         let answer = self.0.handle(&message).await.expect("answer");
@@ -1092,7 +1098,7 @@ impl Assistant {
         answer.unwrap_or_else(|reason| panic!("{name}: {reason}"))["data"].take()
     }
 
-    async fn total(&self, name: &str, arguments: Value) -> Value {
+    pub async fn total(&self, name: &str, arguments: Value) -> Value {
         let answer = self.call(name, arguments).await;
         answer.unwrap_or_else(|reason| panic!("{name}: {reason}"))["total"].take()
     }
@@ -1273,5 +1279,195 @@ async fn the_mcp_tools_follow_jobs_and_scopes() {
     let refused = revoked.call("tags_list", json!({})).await;
     let refused = refused.expect_err("no account");
     assert!(refused.contains("access token"), "{refused}");
+    server.database.drop().await;
+}
+
+/// Turns the vault of a client on as an app does.
+async fn create_vault(client: &Client) -> (vault::Keys, vault::Header) {
+    let random = &mut vault::OsRandom;
+    let keys = vault::Keys::generate(random);
+    let recovery = vault::RecoveryKey::generate(random);
+    let id = vault::new_id(random);
+    let slot = keys.recovery(random, &id, "", &recovery).expect("slot");
+    let next = client.get("/api/auth/vault/next").await.ok();
+    let epoch = next["epoch"].as_i64().expect("epoch");
+    let created = keys.create(vec![slot], epoch).expect("vault");
+    let body = serde_json::to_value(&created).expect("json");
+    client.post("/api/auth/vault", body).await.ok();
+    (keys, created.header())
+}
+
+fn sealed(keys: &vault::Keys, base: i64, kind: i16, id: &str) -> Value {
+    let kind_name = kind.to_string();
+    let random = &mut vault::OsRandom;
+    let envelope = keys
+        .seal_json(random, "test", &kind_name, id, "{}")
+        .expect("sealed");
+    json!({ "base": base, "kind": kind, "id": id, "kid": envelope.kid, "sealed": envelope.sealed })
+}
+
+pub async fn count(server: &Server, table: &str) -> i64 {
+    let sql = format!("SELECT count(*) FROM {table}");
+    let count = sqlx::query_scalar(sqlx::AssertSqlSafe(sql));
+    count.fetch_one(&server.database.pool).await.expect("count")
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn an_encrypted_account_leaves_no_plaintext() {
+    const RECORDS: &str = "/api/v1/encryption/records";
+    let unprocessable = StatusCode::UNPROCESSABLE_ENTITY;
+    let server = Server::start().await;
+    let owner = Owner::new(&server, "owner").await;
+    let other = Owner::new(&server, "other").await;
+    other
+        .add(other.payment("2024-06-01", 700, &other.expense))
+        .await;
+    let client = &owner.client;
+    let payment = owner.payment("2024-06-01", 500, &owner.expense);
+    let payment = id(&owner.add(payment).await);
+    let source = json!({ "label": "Mail", "settings": {
+        "kind": "imap", "host": "mail.example.com", "port": 993,
+        "username": "me", "password": "mail password", "folder": "INBOX" } });
+    let source = id(&client.post("/api/v1/sources", source).await.ok());
+    let before = owner.everything().await;
+
+    // Without a key there is nothing to seal with.
+    let refused = client.post("/api/v1/encryption/seal", json!({})).await;
+    refused.refused(unprocessable, "ENCRYPTION_OFF");
+    let status = client.get("/api/v1/encryption").await.ok();
+    let off = json!({ "kid": null, "phase": null, "version": 0 });
+    assert_eq!(status, off);
+
+    let (keys, header) = create_vault(client).await;
+    for uri in ["accounts", "dashboard", "settings", "sources"] {
+        let refused = client.get(&format!("/api/v1/{uri}")).await;
+        refused.refused(unprocessable, "ENCRYPTION_REQUIRED");
+    }
+    let refused = client.post("/api/v1/tags", json!({ "name": "secret" }));
+    refused.await.refused(unprocessable, "ENCRYPTION_REQUIRED");
+    let started = client.post("/api/v1/encryption/seal", json!({})).await.ok();
+    assert_eq!(
+        started["sources"][0]["settings"]["password"],
+        "mail password"
+    );
+    // The way in which an app fetches what it seals. Below it brings everything back.
+    let backup = export(client).await;
+
+    // Changing one's mind costs nothing.
+    client.delete("/api/v1/encryption/seal").await.ok();
+    let disable = keys.disable(&header, None).expect("disable");
+    let disable = serde_json::to_value(&disable).expect("json");
+    let refused = client
+        .post("/api/auth/vault/disable", disable.clone())
+        .await;
+    refused.refused(unprocessable, "ENCRYPTION_IN_USE");
+    client
+        .post("/api/v1/encryption/disable", disable)
+        .await
+        .ok();
+    assert_eq!(client.get("/api/v1/encryption").await.ok(), off);
+    assert_eq!(owner.everything().await, before);
+
+    let (keys, header) = create_vault(client).await;
+    client.post("/api/v1/encryption/seal", json!({})).await.ok();
+    let refused = client.post("/api/v1/encryption/seal/finish", json!({}));
+    refused.await.refused(unprocessable, "RECORDS_MISSING");
+
+    let rows = "SELECT id, kind FROM (
+          SELECT user_id, id, 1 AS kind FROM accounts
+          UNION ALL SELECT user_id, id, 2 FROM categories
+          UNION ALL SELECT user_id, id, 5 FROM transactions
+          UNION ALL SELECT user_id, id, 9 FROM mail_sources
+        ) AS records WHERE user_id = (SELECT user_id FROM accounts WHERE id = $1)";
+    let rows: Vec<(uuid::Uuid, i32)> = sqlx::query_as(rows)
+        .bind(owner.bank.parse::<uuid::Uuid>().expect("id"))
+        .fetch_all(&server.database.pool)
+        .await
+        .expect("rows");
+    let changes = rows.iter().map(|(id, kind)| {
+        let kind = i16::try_from(*kind).expect("small");
+        sealed(&keys, 0, kind, &id.to_string())
+    });
+    let changes: Vec<Value> = changes.collect();
+    let written = client.post(RECORDS, json!({ "changes": changes })).await;
+    let written = written.ok();
+    let versions: Vec<i64> = written["versions"]
+        .as_array()
+        .expect("versions")
+        .iter()
+        .map(|version| version.as_i64().expect("accepted"))
+        .collect();
+    let finish = client.post("/api/v1/encryption/seal/finish", json!({}));
+    finish.await.ok();
+    assert_eq!(count(&server, "transactions").await, 1);
+    assert_eq!(count(&server, "mail_sources").await, 0);
+    assert_eq!(other.transactions(&other.bank).await, 1);
+
+    // Another device was faster.
+    let position = rows.iter().position(|(id, _)| id.to_string() == source);
+    let known = versions[position.expect("the source")];
+    let last = *versions.iter().max().expect("a version");
+    let change = |base| json!({ "changes": [sealed(&keys, base, 9, &source)] });
+    let written = client.post(RECORDS, change(known)).await.ok();
+    assert_eq!(written["versions"], json!([last + 1]));
+    let written = client.post(RECORDS, change(known)).await.ok();
+    assert_eq!(written["versions"], json!([null]));
+    let page = client.get(&format!("{RECORDS}?after={last}")).await.ok();
+    assert_eq!(page["total"], 1);
+    assert_eq!(page["items"][0]["id"], json!(source));
+
+    let stranger = vault::Keys::generate(&mut vault::OsRandom);
+    let foreign = json!({ "changes": [sealed(&stranger, 0, 5, &payment)] });
+    let refused = client.post(RECORDS, foreign.clone()).await;
+    refused.refused(unprocessable, "ENCRYPTION_KEY_REPLACED");
+    let refused = other.client.post(RECORDS, foreign).await;
+    refused.refused(unprocessable, "ENCRYPTION_OFF");
+    let page = other.client.get(&format!("{RECORDS}?after=0")).await.ok();
+    assert_eq!(page["total"], 0);
+
+    // The key stays while records need it.
+    let disable = keys.disable(&header, None).expect("disable");
+    let disable = serde_json::to_value(&disable).expect("json");
+    let refused = client.post("/api/v1/encryption/disable", disable.clone());
+    refused.await.refused(unprocessable, "ENCRYPTION_PHASE");
+
+    let open = async |version: i64, password: &str| {
+        let sources = json!({ "sources": started["sources"] });
+        let head = format!(
+            "--edge\r\nContent-Disposition: form-data; name=\"version\"\r\n\r\n{version}\r\n\
+             --edge\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\n{password}\r\n\
+             --edge\r\nContent-Disposition: form-data; name=\"sources\"\r\n\r\n{sources}\r\n"
+        );
+        let file = file_field("backup.zip");
+        let parts = [
+            head.as_bytes(),
+            file.as_bytes(),
+            &backup,
+            b"\r\n--edge--\r\n",
+        ];
+        let kind = "multipart/form-data; boundary=edge";
+        let body = Body::from(parts.concat());
+        let uri = "/api/v1/encryption/open";
+        client.call("POST", uri, kind, body).await
+    };
+    let status = client.get("/api/v1/encryption").await.ok();
+    let version = status["version"].as_i64().expect("version");
+    let refused = open(version - 1, BACKUP_PASSWORD).await;
+    refused.refused(unprocessable, "ENCRYPTION_PHASE");
+    let refused = open(version, "another password").await;
+    assert_eq!(refused.body["field"], "password");
+    let status = client.get("/api/v1/encryption").await.ok();
+    assert_eq!(status["phase"], "sealed");
+    open(version, BACKUP_PASSWORD).await.ok();
+    assert_eq!(count(&server, "sealed_records").await, 0);
+    client
+        .post("/api/v1/encryption/disable", disable)
+        .await
+        .ok();
+    assert_eq!(client.get("/api/v1/encryption").await.ok(), off);
+    assert_eq!(owner.everything().await, before);
+    let sources = client.get("/api/v1/sources").await.ok();
+    assert_eq!(sources["items"][0]["label"], "Mail");
     server.database.drop().await;
 }

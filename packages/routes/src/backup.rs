@@ -8,7 +8,8 @@ use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::middleware::from_fn_with_state;
 use futures_util::stream::try_unfold;
 use networthdb_contracts::{DetailsResponse, ErrorResponse, ExportBackupRequest, RestoredBackup};
-use networthdb_core::{Clock, DomainError, SystemClock};
+use networthdb_core::domains::backup::services::Restored;
+use networthdb_core::{Clock, DomainError, DomainResult, SystemClock, UserId};
 use networthdb_middleware::{Caller, FormBody, HttpError, JsonBody, deadline};
 use tokio::sync::Semaphore;
 use utoipa::ToSchema;
@@ -18,9 +19,9 @@ use utoipa_axum::routes;
 use crate::details;
 use crate::state::Books;
 
-const MAX_BACKUP_BYTES: usize = 512 * 1024 * 1024;
+pub const MAX_BACKUP_BYTES: usize = 512 * 1024 * 1024;
 /// For the upload and the restore together.
-const RESTORE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+pub const RESTORE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// A backup is in memory while it is restored, so only one is at a time.
 static RESTORES: Semaphore = Semaphore::const_new(1);
 
@@ -94,12 +95,6 @@ async fn restore_backup(
     Caller(user): Caller,
     FormBody(mut form): FormBody,
 ) -> Result<Json<DetailsResponse<RestoredBackup>>, HttpError> {
-    let _turn = RESTORES.try_acquire().map_err(|_| {
-        DomainError::business_rule(
-            "Another restore is running. Try again later.",
-            "RESTORE_BUSY",
-        )
-    })?;
     let mut file = None;
     let mut password = String::new();
     let mut replace = false;
@@ -113,14 +108,28 @@ async fn restore_backup(
     }
     let file =
         file.ok_or_else(|| DomainError::validation("A field is missing.").with_field("file"))?;
-    let backup = &state.services.backup;
-    let restored = backup
-        .restore(user, &password, file.into(), replace)
-        .await?;
+    let restored = restore(&state, user, &password, file.into(), replace).await?;
     Ok(details(RestoredBackup {
         accounts: restored.accounts as u64,
         transactions: restored.transactions as u64,
         statements: restored.statements as u64,
         files: restored.files as u64,
     }))
+}
+
+pub async fn restore(
+    state: &Books,
+    user: UserId,
+    password: &str,
+    file: Vec<u8>,
+    replace: bool,
+) -> DomainResult<Restored> {
+    let _turn = RESTORES.try_acquire().map_err(|_| {
+        DomainError::business_rule(
+            "Another restore is running. Try again later.",
+            "RESTORE_BUSY",
+        )
+    })?;
+    let backup = &state.services.backup;
+    backup.restore(user, password, file, replace).await
 }

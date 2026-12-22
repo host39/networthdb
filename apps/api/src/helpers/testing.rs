@@ -1,6 +1,7 @@
 //! Helpers for colocated route tests.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
@@ -59,6 +60,7 @@ fn auth_vars(opaque_setup: &str) -> HashMap<String, String> {
         ("AUTH_SETUP_TOKEN", SETUP_TOKEN),
         ("AUTH_REGISTRATION", "open"),
         ("AUTH_ACCESS_TOKENS", "true"),
+        ("AUTH_VAULT", "true"),
     ]
     .map(|(name, value)| (name.to_owned(), value.to_owned()))
     .into()
@@ -76,6 +78,7 @@ pub async fn app_with(config: AppConfig) -> Router {
     create_app(AppDependencies {
         config,
         db,
+        vault: Arc::clone(auth.vault().expect("a vault")),
         auth,
         cards: networthdb_cards::load().expect("valid catalogs"),
     })
@@ -109,6 +112,7 @@ impl Server {
         let dependencies = AppDependencies {
             config,
             db: database.pool.clone(),
+            vault: Arc::clone(auth.vault().expect("a vault")),
             auth,
             cards: networthdb_cards::load().expect("valid catalogs"),
         };
@@ -156,6 +160,7 @@ impl Server {
 }
 
 /// A signed-in caller.
+#[derive(Clone)]
 pub struct Client {
     app: Router,
     token: String,
@@ -166,6 +171,14 @@ impl Client {
         Self {
             app: self.app.clone(),
             token,
+        }
+    }
+
+    /// The same person at another door.
+    pub fn at(&self, app: Router) -> Self {
+        Self {
+            app,
+            token: self.token.clone(),
         }
     }
 

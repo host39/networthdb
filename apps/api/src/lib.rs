@@ -13,11 +13,12 @@ use axum::Router;
 use axum::middleware::from_fn;
 use networthdb_core::SecretBox;
 use networthdb_core::domains::cards::services::CardService;
+use networthdb_core::domains::encryption::services::EncryptionService;
 use networthdb_database::DbPool;
 use networthdb_database::repositories::{
     SqlxAccountRepository, SqlxBackupRepository, SqlxDashboardRepository, SqlxLedgerRepository,
-    SqlxMailSourceRepository, SqlxRuleRepository, SqlxSettingsRepository, SqlxStatementRepository,
-    SqlxSyncJobRepository, SqlxTaxonomyRepository,
+    SqlxMailSourceRepository, SqlxRuleRepository, SqlxSealedRepository, SqlxSettingsRepository,
+    SqlxStatementRepository, SqlxSyncJobRepository, SqlxTaxonomyRepository,
 };
 use networthdb_mail::MailSources;
 use networthdb_middleware::{
@@ -25,15 +26,18 @@ use networthdb_middleware::{
     security_headers,
 };
 use networthdb_routes::{Books, JobRunner, Repositories, Services};
-use rsauth::RsAuth;
+use rsauth::{RsAuth, VaultService};
 
 pub use crate::config::AppConfig;
+use crate::routes::encryption::{Encryption, Turns};
 
 pub struct AppDependencies {
     pub config: AppConfig,
     pub db: DbPool,
     /// Its routes are mounted under `/api` and its guard stands in front of `/api/v1`.
     pub auth: RsAuth,
+    /// The keys of encrypted accounts. [`AppConfig`] always turns it on.
+    pub vault: Arc<VaultService>,
     pub cards: CardService,
 }
 
@@ -43,6 +47,7 @@ pub fn create_app(dependencies: AppDependencies) -> (Router, JobRunner) {
         config,
         db,
         auth,
+        vault,
         cards,
     } = dependencies;
 
@@ -50,15 +55,26 @@ pub fn create_app(dependencies: AppDependencies) -> (Router, JobRunner) {
         allow_localhost: config.environment.is_local(),
         allowed_origins: config.cors_allowed_origins,
     };
+    let repositories = repositories(&db, Arc::new(config.secrets));
+    let sealed = EncryptionService::new(
+        Arc::new(SqlxSealedRepository::new(db.clone())),
+        Arc::clone(&repositories.sources),
+    );
     let services = Services::new(
-        repositories(&db, Arc::new(config.secrets)),
+        repositories,
         Arc::new(cards),
         Arc::new(MailSources::new(config.thunderbird)),
     );
     let books = Books::new(services);
     let jobs = books.jobs.clone();
 
-    let (router, openapi) = routes::router(&auth, books).split_for_parts();
+    let encryption = Encryption {
+        books,
+        service: sealed,
+        vault,
+        turns: Turns::default(),
+    };
+    let (router, openapi) = routes::router(&auth, encryption).split_for_parts();
     #[cfg(feature = "docs")]
     let router = if config.environment.is_local() {
         router.merge(routes::docs::router(openapi))

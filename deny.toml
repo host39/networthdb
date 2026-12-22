@@ -27,6 +27,8 @@ allow = [
     "Unicode-3.0",
     "Zlib",
 ]
+# SQLite's own dedication to the public, and a license of libtomcrypt that asks for nothing.
+exceptions = [{ allow = ["blessing", "WTFPL"], crate = "sqlcipher-src" }]
 
 # The workspace crates are unpublished and carry the project's own license.
 [licenses.private]

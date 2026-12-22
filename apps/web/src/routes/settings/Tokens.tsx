@@ -2,7 +2,8 @@ import type { AccessTokenScope } from "@rsauth/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { createToken, deleteToken } from "@web/api/auth";
 import { ApiError, describe } from "@web/api/client";
-import { tokensQuery, useWrite } from "@web/api/queries";
+import { setProgram } from "@web/api/encryption";
+import { encryptionQuery, programQuery, tokensQuery, useWrite } from "@web/api/queries";
 import { ConfirmDialog } from "@web/components/Ui/ConfirmDialog";
 import { Segmented, SelectField, TextField } from "@web/components/Ui/Controls";
 import { CopyField } from "@web/components/Ui/CopyField";
@@ -15,8 +16,70 @@ import { LuPlus } from "react-icons/lu";
 
 const DAYS = [30, 90, 180, 365];
 
-/** Tokens for programs such as the MCP server, which lets an AI client read the books. */
 export function Tokens() {
+  const { data } = useQuery(encryptionQuery);
+  return data?.state === "on" ? <ProgramToken /> : <ServerTokens />;
+}
+
+const ACCESS = [
+  { value: "none", label: "None" },
+  { value: "read", label: "Read Only" },
+  { value: "write", label: "Read and Change" },
+] as const;
+
+/** The server cannot read an encrypted account, so the app on this computer answers instead. */
+function ProgramToken() {
+  // An app on a phone cannot start programs, and other apps could reach the address.
+  return /Android/.test(navigator.userAgent) ? <NoPrograms /> : <Programs />;
+}
+
+function NoPrograms() {
+  return (
+    <section className="card card-body">
+      <h2 className="card-heading mb-2.5">Programs</h2>
+      <p>
+        Your account is encrypted, so a program such as an AI client uses it through NetworthDB for
+        Linux.
+      </p>
+    </section>
+  );
+}
+
+function Programs() {
+  const program = useQuery(programQuery);
+  const change = useWrite(setProgram);
+  return (
+    <section className="card card-body">
+      <h2 className="card-heading mb-2.5">Programs on This Computer</h2>
+      <p className="mb-3 text-muted">
+        Your account is encrypted, so a program such as the MCP server for an AI client uses it
+        through this app, while the app runs. It cannot change your sign-in, mail sources or
+        backups. What an AI client reads goes to the company that runs its model.
+      </p>
+      <Loaded queries={[program]}>
+        {() => (
+          <div className="flex flex-col gap-3">
+            <Segmented
+              label="Access"
+              value={program.data?.access ?? "none"}
+              options={[...ACCESS]}
+              onChange={(access) => change.mutate(access === "none" ? null : access)}
+            />
+            {program.data && (
+              <>
+                <CopyField label="NETWORTHDB_URL" value={program.data.url} />
+                <CopyField label="NETWORTHDB_TOKEN" value={program.data.token} />
+              </>
+            )}
+          </div>
+        )}
+      </Loaded>
+    </section>
+  );
+}
+
+/** Tokens for programs such as the MCP server, which lets an AI client read the books. */
+function ServerTokens() {
   const tokens = useQuery(tokensQuery);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);

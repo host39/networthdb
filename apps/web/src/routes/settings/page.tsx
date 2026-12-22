@@ -4,6 +4,7 @@ import { Page } from "@web/components/Ui/Page";
 import { settingsPath } from "@web/routes/path";
 import { Appearance } from "@web/routes/settings/Appearance";
 import { Backup } from "@web/routes/settings/Backup";
+import { Encryption } from "@web/routes/settings/Encryption";
 import { Profile } from "@web/routes/settings/Profile";
 import { Security } from "@web/routes/settings/Security";
 import { Sources } from "@web/routes/settings/Sources";
@@ -11,7 +12,16 @@ import { Tokens } from "@web/routes/settings/Tokens";
 import { Users } from "@web/routes/settings/Users";
 import { type ComponentType, useEffect, useRef } from "react";
 import type { IconType } from "react-icons";
-import { LuEye, LuKeyRound, LuMail, LuPackage, LuShield, LuUser, LuUsers } from "react-icons/lu";
+import {
+  LuEye,
+  LuKeyRound,
+  LuLock,
+  LuMail,
+  LuPackage,
+  LuShield,
+  LuUser,
+  LuUsers,
+} from "react-icons/lu";
 import { Link, Navigate, useParams } from "react-router-dom";
 
 type Section = {
@@ -26,6 +36,7 @@ const SECTIONS: Section[] = [
   { id: "profile", label: "Profile", icon: LuUser, content: Profile },
   { id: "appearance", label: "Appearance", icon: LuEye, content: Appearance },
   { id: "security", label: "Security", icon: LuShield, content: Security },
+  { id: "encryption", label: "Encryption", icon: LuLock, content: Encryption },
   { id: "tokens", label: "Access Tokens", icon: LuKeyRound, content: Tokens },
   { id: "sources", label: "Statement Sources", icon: LuMail, content: Sources },
   { id: "backup", label: "Backup & Restore", icon: LuPackage, content: Backup },

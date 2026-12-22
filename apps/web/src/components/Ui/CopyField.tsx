@@ -7,12 +7,10 @@ export function CopyField({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-end gap-2">
       <Field label={label} className="flex-1">
-        <input
-          className="input font-mono text-xs"
-          readOnly
-          value={value}
-          onFocus={(event) => event.target.select()}
-        />
+        {/* It wraps, since people write some of these down. */}
+        <output className="block min-h-[34px] select-all rounded-[3px] border border-line-strong bg-surface-2 px-2.5 py-2 font-mono text-[13px] text-ink wrap-anywhere">
+          {value}
+        </output>
       </Field>
       <button
         type="button"
