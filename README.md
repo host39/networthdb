@@ -3,7 +3,7 @@
 One place for bank accounts, statements and other personal finance information. A Rust API and a React web app, built from the shared [Rust template](https://github.com/atb00ker/template-rust-init).
 
 > [!NOTE]
-> The app is being rebuilt in Rust. The complete Node app is on the [`v1` branch](https://github.com/host39/networthdb/tree/v1). [Workflow inventory](./docs/parity.md) lists what has moved, what differs and what follows.
+> The app is being rebuilt in Rust. The complete Node app is on the [`v1` branch](https://github.com/host39/networthdb/tree/v1). [Workflow inventory](./docs/parity.md) lists what has moved and what differs.
 
 ---
 
@@ -26,7 +26,7 @@ make dev            # Postgres, API on :3000 + web on :4000
 
 The API applies pending PostgreSQL migrations before listening. For manual deployment, see [migration settings](./docs/deployment-container.md#migrations).
 
-Open <http://localhost:4000>. The web app is still the template's page, which calls the API's `/health` endpoint and shows its status. In `local`, the OpenAPI document is at <http://localhost:3000/doc> and Swagger UI at <http://localhost:3000/ui>.
+Open <http://localhost:4000>. The first person to create an account, with the setup token from `apps/api/.env.local`, becomes the administrator. In `local`, the OpenAPI document is at <http://localhost:3000/doc> and Swagger UI at <http://localhost:3000/ui>.
 
 For a single app:
 
@@ -74,7 +74,7 @@ See [local checks](CLAUDE.md#local-checks) for Postgres and Bruno integration te
 | `apps/api` | `networthdb-api` | axum HTTP server, composition root, OpenAPI routes and manual migration command |
 | `apps/import` | `networthdb-import` | Copies the data of the Node app, once ([how](./docs/import.md)) |
 | `apps/mcp` | `networthdb-mcp` | MCP server on the user's device, a client of the API for AI assistants ([how](./docs/mcp.md)) |
-| `apps/web` | `@networthdb/web` | Rsbuild and React Router SPA |
+| `apps/web` | `@networthdb/web` | Web app for desktop and phone: Rsbuild, React Router and TanStack Query. It talks only to the API and bundles its fonts |
 | `packages/core` | `networthdb-core` | Domain entities, services, ports, shared errors and types |
 | `packages/database` | `networthdb-database` | Postgres pool, env, migrations, seed, sqlx repositories |
 | `packages/middleware` | `networthdb-middleware` | CORS, the rsauth adapter ([ADR-005](./docs/adr/005-authentication-with-rsauth.md)), error handler, request id, request logger |

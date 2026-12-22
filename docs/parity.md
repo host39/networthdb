@@ -10,11 +10,11 @@ What the Node app did, what the Rust service does with it, and which records pro
 | Existing financial information stays available and recognizable | [Import](./import.md) and its reconciliation report |
 | Accounts, statements, calculations and summaries match the current app | Parity tests with the figures of the Node app's own tests; a check against the real data before the switch ([#6](https://github.com/host39/networthdb/issues/6)) |
 | Intentional behavior changes are product decisions | [Intentional Differences](#intentional-differences) |
-| RSAuth protects the app, and signing in reaches the owner's information | Service, web app ([#6](https://github.com/host39/networthdb/issues/6)) |
+| RSAuth protects the app, and signing in reaches the owner's information | Service and web app |
 | Financial information stays private during the check | The import only reads its source and prints counts and differences; tests use made-up data |
 | No temporary compatibility layer | None is built; the Rust service replaces the Node app |
 | No new budget, reporting or bank integration roadmap | Out of scope; new ideas need their own issue |
-| A returning user signs in and sees the same figures | [#6](https://github.com/host39/networthdb/issues/6), because it needs the web app and the real data |
+| A returning user signs in and sees the same figures | [#6](https://github.com/host39/networthdb/issues/6), because it needs the real data |
 
 ## Workflows
 
@@ -37,7 +37,7 @@ What the Node app did, what the Rust service does with it, and which records pro
 | Backup archive | `core/src/domains/account/backup` | Done |
 | MCP server | `mcp/src` | Done ([tools](./mcp.md)) |
 | Credit card benefit catalogs | `platform/data/credit-cards`, `platform/src/cards` | Done |
-| Web app | `apps/web` | [#6](https://github.com/host39/networthdb/issues/6) |
+| Web app: home, accounts, ledgers, statements, rules, categories and tags, card benefits, jobs, search and settings | `apps/web` | Done; the check against the real data is left ([#6](https://github.com/host39/networthdb/issues/6)) |
 
 ## Representative Records
 
@@ -90,4 +90,9 @@ The import and the parity tests use made-up records with these shapes. A check o
 | `mutated` counts only transactions that a rule really changed | The old count included rules that matched and changed nothing |
 | Replacing a transaction is a `PUT` with every field | The old `PATCH` needed every field too |
 | Categories, tags and rules are returned whole, without paging | A person has a few dozen |
+| The web app has no encryption or unlock screens | The server seals the secrets, so there is nothing to unlock |
+| A forgotten password is replaced with a link that an administrator makes | The server sends no mail |
+| The web app has no assistant of its own | The MCP server brings your books to the assistant you use |
+| Period, look and home sections are stored with the person, not in the browser | They are the same on every device |
+| Dragging a rule or a home section also works with the arrow keys | Not everyone uses a pointer |
 | A name that is taken answers `422`, not `409` | One status for every business rule |
