@@ -23,3 +23,4 @@ To add a new ADR:
 - [011 - Statements From Mail](./011-statements-from-mail.md)
 - [012 - Backup Archive](./012-backup-archive.md)
 - [013 - MCP Server](./013-mcp-server.md)
+- [014 - Linux and Android Apps](./014-linux-and-android-apps.md)

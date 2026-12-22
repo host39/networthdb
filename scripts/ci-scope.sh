@@ -18,13 +18,15 @@ classify() (
   while IFS= read -r -d '' path; do
     case "$path" in
       *.md) markdown=true ;;
+      # The Apps workflow builds these; here only the formatting of their JSON is checked.
+      apps/apk/*|apps/dap/*|packages/native/*|native.mk|.github/workflows/native.yml) web=true ;;
       apps/api/Dockerfile|.dockerignore|apps/api/src/bin/*|packages/database/migrations/*|packages/database/build.rs|\
       Cargo.lock|Cargo.toml|rust-toolchain.toml|.cargo/*|apps/*/Cargo.toml|packages/*/Cargo.toml)
         rust=true image=true
         [[ "$path" != packages/contracts/* ]] || web=true ;;
       apps/web/*) web=true ;;
-      apps/api/*|apps/import/*|apps/mcp/*|packages/backup/*|packages/cards/*|packages/core/*|packages/database/*|packages/logger/*|packages/mail/*|packages/middleware/*|\
-      packages/security/*|packages/statements/*)
+      apps/api/*|apps/import/*|apps/mcp/*|packages/backup/*|packages/cards/*|packages/core/*|packages/database/*|packages/device/*|packages/logger/*|packages/mail/*|packages/middleware/*|\
+      packages/routes/*|packages/security/*|packages/statements/*)
         rust=true ;;
       rustfmt.toml) rust=true ;;
       packages/contracts/*) rust=true web=true ;;

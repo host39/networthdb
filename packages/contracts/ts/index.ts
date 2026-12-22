@@ -29,6 +29,7 @@ import type { CoverageGap } from "@contracts/generated/CoverageGap";
 import type { CoverageSegment } from "@contracts/generated/CoverageSegment";
 import type { Dashboard } from "@contracts/generated/Dashboard";
 import type { DeletedTransactions } from "@contracts/generated/DeletedTransactions";
+import type { DeviceStatus } from "@contracts/generated/DeviceStatus";
 import type { ErrorResponse } from "@contracts/generated/ErrorResponse";
 import type { HealthResponse } from "@contracts/generated/HealthResponse";
 import type { JobStatus } from "@contracts/generated/JobStatus";
@@ -90,6 +91,7 @@ export type { CatalogKind } from "@contracts/generated/CatalogKind";
 export type { Category } from "@contracts/generated/Category";
 export type { ComparedBenefit } from "@contracts/generated/ComparedBenefit";
 export type { ConditionKind } from "@contracts/generated/ConditionKind";
+export type { ConnectRequest } from "@contracts/generated/ConnectRequest";
 export type { CoverageGap } from "@contracts/generated/CoverageGap";
 export type { CoverageSegment } from "@contracts/generated/CoverageSegment";
 export type { CreateAccountRequest } from "@contracts/generated/CreateAccountRequest";
@@ -101,6 +103,7 @@ export type { Dashboard } from "@contracts/generated/Dashboard";
 export type { DeletedTransactions } from "@contracts/generated/DeletedTransactions";
 export type { DeleteTransactionsRequest } from "@contracts/generated/DeleteTransactionsRequest";
 export type { DetailsResponse } from "@contracts/generated/DetailsResponse";
+export type { DeviceStatus } from "@contracts/generated/DeviceStatus";
 export type { ErrorResponse } from "@contracts/generated/ErrorResponse";
 export type { ExportBackupRequest } from "@contracts/generated/ExportBackupRequest";
 export type { HealthResponse } from "@contracts/generated/HealthResponse";
@@ -601,6 +604,11 @@ export const restoredBackupSchema = z.object({
   statements: z.number().int(),
   files: z.number().int(),
 }) satisfies z.ZodType<RestoredBackup>;
+
+/** Only the apps answer this, never the server. */
+export const deviceStatusSchema = z.object({
+  server: z.string().nullable(),
+}) satisfies z.ZodType<DeviceStatus>;
 
 /** `{ items, total }` list envelope around `item`. */
 export function listResponseSchema<T extends z.ZodType>(item: T) {

@@ -4,12 +4,11 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use networthdb_contracts::{HealthResponse, ReadyResponse, RootResponse};
+use networthdb_database::DbPool;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::config::AppState;
-
-pub fn router() -> OpenApiRouter<AppState> {
+pub fn router() -> OpenApiRouter<DbPool> {
     OpenApiRouter::new()
         .routes(routes!(root))
         .routes(routes!(health))
@@ -49,8 +48,8 @@ pub async fn health() -> Json<HealthResponse> {
         (status = SERVICE_UNAVAILABLE, description = "Service unavailable", body = ReadyResponse)
     )
 )]
-pub async fn ready(State(state): State<AppState>) -> (StatusCode, Json<ReadyResponse>) {
-    if networthdb_database::ping(&state.db).await {
+pub async fn ready(State(db): State<DbPool>) -> (StatusCode, Json<ReadyResponse>) {
+    if networthdb_database::ping(&db).await {
         let body = ReadyResponse {
             status: "healthy".to_owned(),
             database: "up".to_owned(),

@@ -1,6 +1,12 @@
+import { useQuery } from "@tanstack/react-query";
+import { describe } from "@web/api/client";
+import { deviceQuery } from "@web/api/queries";
 import { Shell } from "@web/components/Shell/Shell";
 import { AppLoading } from "@web/components/Suspense/AppLoading";
+import { Failure } from "@web/components/Ui/Failure";
 import { Loading } from "@web/components/Ui/Page";
+import { isNative } from "@web/native";
+import ConnectPage from "@web/routes/connect/page";
 import HomePage from "@web/routes/home/page";
 import NotFoundPage from "@web/routes/not-found/page";
 import path from "@web/routes/path";
@@ -24,6 +30,12 @@ const EnrollPage = lazy(() => import("@web/routes/enroll/page"));
 
 export function AppRouter() {
   const session = useSession();
+  const device = useQuery({ ...deviceQuery, enabled: isNative() });
+  if (isNative()) {
+    if (device.error) return <Failure text={describe(device.error)} />;
+    if (!device.data) return <AppLoading />;
+    if (!device.data.server) return <ConnectPage />;
+  }
   return (
     <Suspense fallback={<AppLoading />}>
       <Routes>

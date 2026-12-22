@@ -1,5 +1,5 @@
 import type { SetupStatusResponse } from "@rsauth/contracts";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   beginTotp,
   confirmFirstTotp,
@@ -11,12 +11,14 @@ import {
   verifyKey,
 } from "@web/api/auth";
 import { describe } from "@web/api/client";
-import { setupQuery } from "@web/api/queries";
+import { disconnect } from "@web/api/device";
+import { deviceQuery, setupQuery } from "@web/api/queries";
 import { TotpSecret } from "@web/components/Forms/TotpSecret";
 import { PageTitle } from "@web/components/Layout/PageTitle";
 import { SignedOut } from "@web/components/Layout/SignedOut";
 import { TextField } from "@web/components/Ui/Controls";
 import { Failure } from "@web/components/Ui/Failure";
+import { isNative } from "@web/native";
 import { useState } from "react";
 import { LuKeyRound } from "react-icons/lu";
 
@@ -118,7 +120,27 @@ function PasswordForm({
           Ask an administrator for a new password link. They make one in Settings, under Users.
         </p>
       )}
+      {isNative() && <Server />}
     </SignedOut>
+  );
+}
+
+/** The server the app is connected to. */
+function Server() {
+  const { data: device } = useQuery(deviceQuery);
+  const change = useMutation({ mutationFn: disconnect });
+  return (
+    <p className="border-line border-t pt-3 text-muted">
+      <span className="break-all">{device?.server}</span>{" "}
+      <button
+        type="button"
+        className="text-accent underline"
+        disabled={change.isPending}
+        onClick={() => change.mutate()}
+      >
+        Change Server
+      </button>
+    </p>
   );
 }
 

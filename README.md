@@ -57,6 +57,9 @@ make dev-web        # web only on :4000
 | `make check` | Format, lint, type-check, run unit tests, and check dependency boundaries |
 | `make audit` | Dependency advisories, licenses, and sources by `deny.toml`, plus `pnpm audit --prod` (needs [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) and the network; the Security workflow runs the same) |
 | `make build` | Release binaries + production web bundle |
+| `make desktop` / `make apk` | Linux app (`.deb`, AppImage) or Android app (APK) |
+| `make dev-desktop` | Run the Linux app against the web dev server |
+| `make native-check` | Formatting, Clippy and tests of the apps (needs WebKitGTK) |
 | `make clean` | Wipe build output, dependencies, and the database volume |
 
 Use `make help` to list targets available in this checkout, including optional native builds when present. The individual app READMEs cover their build prerequisites.
@@ -71,11 +74,16 @@ See [local checks](CLAUDE.md#local-checks) for Postgres and Bruno integration te
 
 | Path | Package | Responsibility |
 | --- | --- | --- |
-| `apps/api` | `networthdb-api` | axum HTTP server, composition root, OpenAPI routes and manual migration command |
+| `apps/api` | `networthdb-api` | axum HTTP server, composition root, OpenAPI document and manual migration command |
 | `apps/import` | `networthdb-import` | Copies the data of the Node app, once ([how](./docs/import.md)) |
 | `apps/mcp` | `networthdb-mcp` | MCP server on the user's device, a client of the API for AI assistants ([how](./docs/mcp.md)) |
+| `apps/dap` | `networthdb-dap` | Linux app, a Tauri window around the web app ([README](./apps/dap/README.md)) |
+| `apps/apk` | `networthdb-apk` | Android app, the same window on a phone ([README](./apps/apk/README.md)) |
 | `apps/web` | `@networthdb/web` | Web app for desktop and phone: Rsbuild, React Router and TanStack Query. It talks only to the API and bundles its fonts |
 | `packages/core` | `networthdb-core` | Domain entities, services, ports, shared errors and types |
+| `packages/routes` | `networthdb-routes` | The `/api/v1` routes over the services of the core, for any storage |
+| `packages/device` | `networthdb-device` | What the apps do outside their window: the server they talk to |
+| `packages/native` | `networthdb-native` | Tauri shell of both apps, in its own Cargo workspace ([README](./packages/native/README.md)) |
 | `packages/database` | `networthdb-database` | Postgres pool, env, migrations, seed, sqlx repositories |
 | `packages/middleware` | `networthdb-middleware` | CORS, the rsauth adapter ([ADR-005](./docs/adr/005-authentication-with-rsauth.md)), error handler, request id, request logger |
 | `packages/security` | `networthdb-security` | Seals secrets and statement files with the server key |

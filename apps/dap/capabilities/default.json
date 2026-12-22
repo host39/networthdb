@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The window: API calls through the app itself, downloads through the system's save dialog, links in the system browser, and Android's back button.",
+  "windows": ["main"],
+  "permissions": [
+    "core:app:default",
+    "core:app:allow-exit",
+    "allow-api",
+    "allow-save-file",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://*" }]
+    }
+  ]
+}

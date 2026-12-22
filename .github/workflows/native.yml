@@ -1,0 +1,175 @@
+name: Apps
+
+# The Tauri apps (`apps/dap`, `apps/apk`, sharing `packages/native`) need WebKitGTK or the Android
+# NDK and a longer build, so they run only when an app, something it is built from, or this
+# workflow changes. The packages are kept as workflow artifacts, and a published release gets them
+# attached.
+on:
+  pull_request:
+    paths:
+      - "Cargo.toml"
+      - "apps/apk/**"
+      - "apps/dap/**"
+      - "apps/web/**"
+      - "packages/**"
+      - "native.mk"
+      - "pnpm-lock.yaml"
+      - "rust-toolchain.toml"
+      - ".github/workflows/native.yml"
+  push:
+    branches: ["main"]
+    paths:
+      - "Cargo.toml"
+      - "apps/apk/**"
+      - "apps/dap/**"
+      - "apps/web/**"
+      - "packages/**"
+      - "native.mk"
+      - "pnpm-lock.yaml"
+      - "rust-toolchain.toml"
+      - ".github/workflows/native.yml"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Linux desktop
+    # The oldest supported Ubuntu: an AppImage runs on systems with this glibc or newer.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libssl-dev file
+
+      # rustup ships with the runner, so no third-party action sets up Rust.
+      - name: Setup Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update --component clippy,rustfmt
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: desktop
+          workspaces: packages/native -> target
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check the apps (rustfmt, Clippy, tests)
+        run: make native-check
+
+      - name: Build the .deb and the AppImage
+        if: github.event_name != 'pull_request'
+        run: make desktop
+
+      - name: Keep the packages
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: |
+            packages/native/target/release/bundle/deb/*.deb
+            packages/native/target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+          retention-days: 14
+
+  # Signed with the debug key, so it installs by hand; the runner image has the Android SDK and NDK.
+  android:
+    name: Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # rustup ships with the runner, so no third-party action sets up Rust.
+      - name: Setup Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update --target aarch64-linux-android
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: android
+          workspaces: packages/native -> target
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the APK
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          make apk
+
+      - name: Keep the APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android
+          path: apps/apk/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Attach to the release
+    if: github.event_name == 'release'
+    needs: [desktop, android]
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: packages
+
+      - name: Attach them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          find packages -type f -print0 |
+            xargs -0 gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber

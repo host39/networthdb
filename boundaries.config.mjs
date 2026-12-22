@@ -12,9 +12,9 @@ export default {
       name: "native-no-apps",
       severity: "error",
       comment:
-        "packages/native is shared by the Tauri apps: it must not depend on an app (apps/dap, apps/apk, apps/ios, apps/api)",
+        "packages/native is shared by the Tauri apps: it must not depend on an app (apps/dap, apps/apk, apps/api)",
       from: "networthdb-native",
-      to: ["networthdb-dap", "networthdb-apk", "networthdb-ios", "networthdb-api"],
+      to: ["networthdb-dap", "networthdb-apk", "networthdb-api", "networthdb-database"],
       optional: true,
     },
     {
@@ -44,6 +44,20 @@ export default {
         "tracing-subscriber",
         "utoipa",
       ],
+    },
+    {
+      name: "routes-no-database",
+      severity: "error",
+      comment: "packages/routes runs on the server and in the apps: it must not know the storage",
+      from: "networthdb-routes",
+      to: ["networthdb-api", "networthdb-database", "networthdb-device", "sqlx"],
+    },
+    {
+      name: "device-no-server",
+      severity: "error",
+      comment: "packages/device runs in the apps: it must not depend on the server or its database",
+      from: "networthdb-device",
+      to: ["networthdb-api", "networthdb-database", "networthdb-native", "sqlx"],
     },
     {
       name: "database-no-apps",

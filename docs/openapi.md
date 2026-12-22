@@ -51,7 +51,7 @@ Swagger UI is compiled into the server by [`utoipa-swagger-ui`](https://docs.rs/
    }
    ```
 
-3. Merge the router in `apps/api/src/routes/mod.rs` (`.merge(widgets::router())`) and add a tag to `ApiDoc` in the same file.
+3. Merge the router in `packages/routes/src/lib.rs` (`.merge(widgets::router())`) and add a tag to `ApiDoc` in `apps/api/src/routes/mod.rs`.
 4. Restart the API and refresh `/ui` to see the new operation.
 
 Routes registered with `routes!` share one handler function per path and method, and `split_for_parts` turns the collected router into the axum `Router` plus the OpenAPI document.

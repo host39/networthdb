@@ -27,9 +27,10 @@ function Export() {
   const [password, setPassword] = useState("");
   const run = useMutation({
     meta: { quiet: true },
-    mutationFn: () => exportBackup(password),
-    onSuccess: (blob) => {
-      saveFile(blob, `networthdb-backup-${today()}.zip`);
+    mutationFn: async () =>
+      saveFile(await exportBackup(password), `networthdb-backup-${today()}.zip`),
+    onSuccess: (saved) => {
+      if (!saved) return;
       setPassword("");
       toast("Backup saved");
     },

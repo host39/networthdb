@@ -11,6 +11,7 @@ pub mod accounts;
 pub mod backup;
 pub mod cards;
 pub mod dashboard;
+pub mod device;
 pub mod envelopes;
 pub mod error;
 pub mod health;
@@ -32,6 +33,7 @@ pub use crate::cards::{
 pub use crate::dashboard::{
     AccountAmount, Bucket, Cashflow, Dashboard, NamedAmount, NetWorth, SeriesPoint, TypeAmount,
 };
+pub use crate::device::{ConnectRequest, DeviceStatus};
 pub use crate::envelopes::{DetailsResponse, ListResponse};
 pub use crate::error::ErrorResponse;
 pub use crate::health::{HealthResponse, ReadyResponse, RootResponse};

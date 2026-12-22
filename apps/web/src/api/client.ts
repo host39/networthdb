@@ -1,6 +1,7 @@
 import { type ErrorResponse, errorResponseSchema, REQUEST_ID_HEADER } from "@networthdb/contracts";
 import { API_URL } from "@web/config";
 import { log } from "@web/logging";
+import { isNative, nativeFetch, nativeSave } from "@web/native";
 import { getSession, setSession } from "@web/session";
 import type { z } from "zod";
 
@@ -70,11 +71,15 @@ export async function send(path: string, options: Options = {}): Promise<Respons
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
-  const response = await fetch(`${API_URL}${path}${search(options.query)}`, {
+  const target = `${path}${search(options.query)}`;
+  const init = {
     method: options.method ?? "GET",
     headers,
     body: options.form ?? (options.body === undefined ? undefined : JSON.stringify(options.body)),
-  });
+  };
+  const response = await (isNative()
+    ? nativeFetch(target, init)
+    : fetch(`${API_URL}${target}`, init));
   if (response.ok) return response;
   const error = await failure(path, response);
   // The session ended: back to the sign-in page.
@@ -93,12 +98,14 @@ export async function request<T extends z.ZodType>(
   return schema.parse(await response.json());
 }
 
-/** Saves a file the server answers with. */
-export function saveFile(blob: Blob, name: string): void {
+/** Saves a file the server answers with. `false` when the person changed their mind. */
+export async function saveFile(blob: Blob, name: string): Promise<boolean> {
+  if (isNative()) return nativeSave(blob, name);
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return true;
 }

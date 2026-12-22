@@ -31,6 +31,7 @@ import {
 } from "@rsauth/contracts";
 import { hasCode, request, send } from "@web/api/client";
 import { log } from "@web/logging";
+import { isNative } from "@web/native";
 import { getSession, setSession } from "@web/session";
 import { z } from "zod";
 
@@ -278,7 +279,8 @@ export type Proof = { code: string } | { credential: unknown };
 export type Ask = (again: boolean) => Promise<Proof>;
 
 export function keysSupported(): boolean {
-  return typeof PublicKeyCredential === "function" && !!navigator.credentials;
+  // The apps do not run at the address the keys belong to.
+  return !isNative() && typeof PublicKeyCredential === "function" && !!navigator.credentials;
 }
 
 type RequestOptions = z.output<typeof webauthnRequestBodySchema>["data"];

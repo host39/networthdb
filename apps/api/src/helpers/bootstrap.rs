@@ -7,10 +7,10 @@ use networthdb_core::BoxError;
 use networthdb_database::operations::migrate;
 use networthdb_database::{DbPool, Env};
 use networthdb_logger::LoggerOptions;
+use networthdb_routes::JobRunner;
 use rsauth::RsAuth;
 
 use crate::config::AppConfig;
-use crate::helpers::jobs::JobRunner;
 use crate::{AppDependencies, create_app};
 
 /// How often expired sessions, old sign-in failures and old jobs are deleted.
