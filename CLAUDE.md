@@ -13,6 +13,7 @@ Start with the [DotMCP development working agreement](https://github.com/atb00ke
 | HTTP and shared types | [API response patterns](.claude/skills/api-response-patterns/SKILL.md), [contract generation](docs/adr/004-contracts-and-type-sharing.md) and [Bruno tests](.claude/skills/bruno-tests/SKILL.md) |
 | Authentication | [RSAuth integration](.claude/rules/rsauth.md) in `packages/middleware` |
 | Database and runtime | [SQLx migrations](.claude/rules/migrations.md), [container deployment](docs/deployment-container.md) and [environment variables](docs/env.md) |
+| Linux and Android apps | [Shell](packages/native/README.md), [Linux](apps/dap/README.md), [Android](apps/apk/README.md) and what answers their requests, `packages/device` |
 | Data of the Node app | [Import](docs/import.md) in `apps/import` and [parity](docs/parity.md). Tests use made-up data only |
 | Logs and errors | [Structured logging](.claude/rules/structured-logging.md) and [error messages](.claude/skills/dotted-error-messages/SKILL.md) |
 | Web and assets | [Page titles](.claude/rules/document-titles.md), [shared styles](.claude/rules/shared-css-styles.md), [illustrations](.claude/skills/undraw-illustrations/SKILL.md) and [brand assets](.claude/skills/brand-kit/SKILL.md) |
@@ -31,6 +32,7 @@ Select checks using [DotMCP's verification guidance](https://github.com/atb00ker
 | Web | `pnpm check:all`, `pnpm type-check`, `pnpm test`, `pnpm --filter @networthdb/web build` |
 | Contracts | `make contracts` regenerates `packages/contracts/ts/generated/`. Review new files, update the Zod validators and check API and web consumers. |
 | Database or API behavior | `bash scripts/with-env.sh apps/api/.env.local cargo test --workspace -- --ignored` runs PostgreSQL tests. `bash scripts/test-bruno.sh` runs API tests and can start the server. Verify that both use isolated fixtures first. |
+| Linux and Android apps | `make native-check` (needs WebKitGTK, [packages/native/README.md](packages/native/README.md)) |
 | Integrated workspace or dependency changes | `make check` formats files, runs lint, type checks, tests and boundaries. CI regenerates TypeScript bindings to check for drift. After a dependency change, `make audit` checks advisories, licenses and sources against [`deny.toml`](deny.toml); the Security workflow runs it too. |
 
 Use `make help` to discover optional targets in this checkout. When included, the Tauri shells use a separate Cargo workspace with platform-specific prerequisites. Consult [platform scope](https://github.com/atb00ker/dotmcp/blob/main/development/rules/PLATFORMS.md) before starting platform work.

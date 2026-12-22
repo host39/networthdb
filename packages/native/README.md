@@ -1,0 +1,25 @@
+# NetworthDB: Native
+
+The Tauri 2 shell of the Linux app ([`apps/dap`](../../apps/dap/README.md)) and the Android app ([`apps/apk`](../../apps/apk/README.md)): one window with the web app of [`apps/web`](../../apps/web).
+
+| Part | Where |
+| --- | --- |
+| Requests of the page | `src/api.rs`: the page has no network of its own. Each request is one `api` command, answered by [`packages/device`](../device), which sends it to the server or answers it on the device |
+| Saving files | `src/files.rs`: the `save_file` command asks with the system's dialog where to save. Web views ignore downloads |
+| Links | `src/navigation.rs`: the window never leaves the app, web links open in the system's browser |
+
+The page calls both commands in [`apps/web/src/native.ts`](../../apps/web/src/native.ts). A command is raw bytes both ways, because the web view of Android drops the body of a request to a scheme of the app.
+
+## What the Page May Do
+
+Each app grants its window only the two commands, opening `https://` links and the parts of Tauri its back button needs (`capabilities/default.json`). The content security policy (`tauri.conf.json`) allows no script from elsewhere and no connection but the one to the shell.
+
+## Cargo Workspace
+
+`Cargo.toml` here is also the workspace of both apps. It is separate from the root workspace because Tauri needs WebKitGTK or the Android NDK. `make native-check` checks it, the root `make check` does not.
+
+On Debian and Ubuntu it needs:
+
+```bash
+sudo apt install libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libssl-dev file
+```

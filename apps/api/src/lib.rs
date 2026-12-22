@@ -11,17 +11,23 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::middleware::from_fn;
+use networthdb_core::SecretBox;
 use networthdb_core::domains::cards::services::CardService;
 use networthdb_database::DbPool;
+use networthdb_database::repositories::{
+    SqlxAccountRepository, SqlxBackupRepository, SqlxDashboardRepository, SqlxLedgerRepository,
+    SqlxMailSourceRepository, SqlxRuleRepository, SqlxSettingsRepository, SqlxStatementRepository,
+    SqlxSyncJobRepository, SqlxTaxonomyRepository,
+};
 use networthdb_mail::MailSources;
 use networthdb_middleware::{
     CorsOptions, catch_panics, cors, method_not_allowed, not_found, request_id, request_logger,
     security_headers,
 };
+use networthdb_routes::{Books, JobRunner, Repositories, Services};
 use rsauth::RsAuth;
 
-pub use crate::config::{AppConfig, AppState, Services};
-use crate::helpers::jobs::JobRunner;
+pub use crate::config::AppConfig;
 
 pub struct AppDependencies {
     pub config: AppConfig,
@@ -45,19 +51,14 @@ pub fn create_app(dependencies: AppDependencies) -> (Router, JobRunner) {
         allowed_origins: config.cors_allowed_origins,
     };
     let services = Services::new(
-        &db,
-        Arc::new(config.secrets),
+        repositories(&db, Arc::new(config.secrets)),
         Arc::new(cards),
         Arc::new(MailSources::new(config.thunderbird)),
     );
-    let jobs = JobRunner::new(services.sync.clone());
-    let state = AppState {
-        db,
-        services: Arc::new(services),
-        jobs: jobs.clone(),
-    };
+    let books = Books::new(services);
+    let jobs = books.jobs.clone();
 
-    let (router, openapi) = routes::router(&auth).split_for_parts();
+    let (router, openapi) = routes::router(&auth, books).split_for_parts();
     #[cfg(feature = "docs")]
     let router = if config.environment.is_local() {
         router.merge(routes::docs::router(openapi))
@@ -76,6 +77,24 @@ pub fn create_app(dependencies: AppDependencies) -> (Router, JobRunner) {
         .layer(from_fn(request_id))
         .layer(from_fn(security_headers))
         .layer(cors(cors_options))
-        .with_state(state);
+        .with_state(db);
     (app, jobs)
+}
+
+fn repositories(db: &DbPool, secrets: Arc<dyn SecretBox>) -> Repositories {
+    Repositories {
+        accounts: Arc::new(SqlxAccountRepository::new(db.clone(), Arc::clone(&secrets))),
+        backup: Arc::new(SqlxBackupRepository::new(db.clone(), Arc::clone(&secrets))),
+        dashboard: Arc::new(SqlxDashboardRepository::new(db.clone())),
+        jobs: Arc::new(SqlxSyncJobRepository::new(db.clone())),
+        ledger: Arc::new(SqlxLedgerRepository::new(db.clone())),
+        rules: Arc::new(SqlxRuleRepository::new(db.clone())),
+        settings: Arc::new(SqlxSettingsRepository::new(db.clone())),
+        sources: Arc::new(SqlxMailSourceRepository::new(
+            db.clone(),
+            Arc::clone(&secrets),
+        )),
+        statements: Arc::new(SqlxStatementRepository::new(db.clone(), secrets)),
+        taxonomy: Arc::new(SqlxTaxonomyRepository::new(db.clone())),
+    }
 }

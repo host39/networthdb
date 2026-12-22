@@ -90,9 +90,9 @@ Core must **not** depend on contracts; map between entity and DTO in the API.
 
 ### 8. API Route
 
-`apps/api/src/routes/<name>s.rs` (or a folder with `mod.rs` and `serializer.rs` once it grows)
+`packages/routes/src/<name>s.rs` (or a folder with `mod.rs` and `serializer.rs` once it grows)
 
-- Annotate each handler with `#[utoipa::path(...)]` using contract types for `body`, register with `OpenApiRouter::new().routes(routes!(list, create))`, and merge it in `apps/api/src/routes/mod.rs`.
+- Annotate each handler with `#[utoipa::path(...)]` using contract types for `body`, register with `OpenApiRouter::new().routes(routes!(list, create))`, and merge it in `packages/routes/src/lib.rs`.
 - Read bodies with `networthdb_middleware::JsonBody<T>` (not `axum::Json`), path parameters with `PathParams<T>` and query strings with `QueryParams<T>` (not axum's `Path` and `Query`), so malformed input gets the shared `400` body.
 - Return `Result<Json<DetailsResponse<WidgetDto>>, HttpError>`; `?` converts `DomainError`. Deletes return `StatusCode::NO_CONTENT`.
 - Take the `Caller` extractor for the signed-in person. Routes under `/api/v1` are behind the guard. Follow the [RSAuth integration boundary](../../rules/rsauth.md) for the caller and guard.

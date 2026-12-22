@@ -3,6 +3,7 @@ import { reimportStatement, statementFile } from "@web/api/books";
 import { describe, saveFile } from "@web/api/client";
 import { useWrite } from "@web/api/queries";
 import { toast } from "@web/components/Ui/toasts";
+import { isNative } from "@web/native";
 import { longDate, longMonth, monthEnd, monthStart } from "@web/utils/dates";
 import { money } from "@web/utils/money";
 import { isAnnual, type MonthState, periodName, statementOf } from "@web/utils/statements";
@@ -185,7 +186,8 @@ function FileButton({
   period: string;
   file: StatementFile;
 }) {
-  const readable = format === "pdf";
+  // The apps have one window and no reader in it.
+  const readable = format === "pdf" && !isNative();
   const open = async () => {
     // Opened with the press itself, or the browser takes it for a pop-up.
     const tab = readable ? window.open("", "_blank") : null;
@@ -196,7 +198,7 @@ function FileButton({
         tab.location.href = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
       } else {
         const name = format === "transactions" ? `${period}-transactions` : period;
-        saveFile(blob, `${name}.${EXTENSIONS[format] ?? format}`);
+        await saveFile(blob, `${name}.${EXTENSIONS[format] ?? format}`);
       }
     } catch (error) {
       tab?.close();

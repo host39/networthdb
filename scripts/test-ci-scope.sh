@@ -52,6 +52,10 @@ expect push "$(git rev-parse HEAD^)" 'false false true false'
 touch Cargo.lock
 commit
 expect push "$(git rev-parse HEAD^)" 'true false false true'
+mkdir -p packages/native
+touch packages/native/Cargo.toml
+commit
+expect push "$(git rev-parse HEAD^)" 'false true false false'
 touch unknown
 commit
 expect push "$(git rev-parse HEAD^)" "$full"

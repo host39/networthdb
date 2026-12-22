@@ -1,0 +1,28 @@
+[package]
+name = "networthdb-apk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+workspace = "../../packages/native"
+description = "NetworthDB for Android: the shared Tauri shell (packages/native) around the web app"
+
+# The activity loads the app as a library.
+[lib]
+name = "networthdb_apk_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { workspace = true }
+
+[dependencies]
+networthdb-native = { workspace = true }
+# `generate_context!` writes the configuration of the plugins as `serde_json` values.
+serde_json = { workspace = true }
+tauri = { workspace = true }
+# Its permissions are in the capability, which Tauri only allows for direct dependencies.
+tauri-plugin-opener = { workspace = true }
+
+[lints]
+workspace = true

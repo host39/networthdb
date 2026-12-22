@@ -6,10 +6,9 @@ use axum::http::HeaderValue;
 use axum::http::header::CONTENT_SECURITY_POLICY;
 use axum::middleware::map_response;
 use axum::response::Response;
+use networthdb_database::DbPool;
 use utoipa::openapi::OpenApi as OpenApiDocument;
 use utoipa_swagger_ui::{Config, SwaggerUi};
-
-use crate::config::AppState;
 
 /// Swagger UI runs its own scripts and styles and calls the API; nothing comes from another host.
 /// It sets one inline style, which a browser blocks without `'unsafe-inline'`.
@@ -19,7 +18,7 @@ const SWAGGER_UI_POLICY: &str = "default-src 'none'; script-src 'self'; \
 
 /// Swagger UI is compiled into the binary, so the page makes no third-party request.
 /// `validator_url("none")` keeps it from sending the spec address to validator.swagger.io.
-pub fn router(openapi: OpenApiDocument) -> Router<AppState> {
+pub fn router(openapi: OpenApiDocument) -> Router<DbPool> {
     let swagger = SwaggerUi::new("/ui")
         .url("/doc", openapi)
         .config(Config::from("/doc").validator_url("none"));

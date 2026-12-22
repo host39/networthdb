@@ -62,7 +62,7 @@ Suppose you are adding a `Widget` domain (the `/add-domain` skill has the detail
 5. **Migration**. Follow the [SQLx migration rule](../../.claude/rules/migrations.md) and verify the schema on an isolated PostgreSQL instance.
 6. **Repository implementation**: `packages/database/src/repositories/widgets/sqlx_widget_repository.rs`, re-exported from `repositories/mod.rs`.
 7. **Contract**: `packages/contracts/src/widget.rs` DTOs, `make contracts`, and Zod schemas in `packages/contracts/ts/index.ts`.
-8. **API route**: `apps/api/src/routes/widgets.rs` with `#[utoipa::path]` handlers, merged in `routes/mod.rs`; the service is built in the composition root and stored in `AppState`.
+8. **API route**: `packages/routes/src/widgets.rs` with `#[utoipa::path]` handlers, merged in `lib.rs`; the service is part of `Services`, over the repositories the composition root gives it.
 9. **Web**: `apps/web/src/api/routes/widgets.ts` for the typed client and a page under `apps/web/src/routes/widgets/`.
 
 ## Consequences
