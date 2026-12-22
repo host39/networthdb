@@ -3,7 +3,7 @@ use jiff_sqlx::{Timestamp, ToSqlx};
 use networthdb_core::domains::taxonomy::entities::{Category, Tag};
 use networthdb_core::domains::taxonomy::repositories::TaxonomyRepository;
 use networthdb_core::{DomainError, DomainResult, UserId};
-use sqlx::FromRow;
+use sqlx::{FromRow, PgConnection, PgExecutor};
 use uuid::Uuid;
 
 use crate::DbPool;
@@ -15,7 +15,7 @@ pub struct SqlxTaxonomyRepository {
 }
 
 #[derive(FromRow)]
-struct CategoryRow {
+pub(super) struct CategoryRow {
     created_at: Timestamp,
     updated_at: Timestamp,
     id: Uuid,
@@ -24,11 +24,36 @@ struct CategoryRow {
 }
 
 #[derive(FromRow)]
-struct TagRow {
+pub(super) struct TagRow {
     created_at: Timestamp,
     updated_at: Timestamp,
     id: Uuid,
     name: String,
+}
+
+impl CategoryRow {
+    pub(super) fn category(self, user: UserId) -> Category {
+        Category {
+            id: self.id,
+            user_id: user,
+            parent_id: self.parent_id,
+            name: self.name,
+            created_at: self.created_at.to_jiff(),
+            updated_at: self.updated_at.to_jiff(),
+        }
+    }
+}
+
+impl TagRow {
+    pub(super) fn tag(self, user: UserId) -> Tag {
+        Tag {
+            id: self.id,
+            user_id: user,
+            name: self.name,
+            created_at: self.created_at.to_jiff(),
+            updated_at: self.updated_at.to_jiff(),
+        }
+    }
 }
 
 impl SqlxTaxonomyRepository {
@@ -46,36 +71,16 @@ impl TaxonomyRepository for SqlxTaxonomyRepository {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(failed("database.categories.list.failed"))?;
-        Ok(rows
-            .into_iter()
-            .map(|row| Category {
-                id: row.id,
-                user_id: user,
-                parent_id: row.parent_id,
-                name: row.name,
-                created_at: row.created_at.to_jiff(),
-                updated_at: row.updated_at.to_jiff(),
-            })
-            .collect())
+        Ok(rows.into_iter().map(|row| row.category(user)).collect())
     }
 
     async fn insert_categories(&self, categories: &[Category]) -> DomainResult<()> {
         let key = "database.categories.insert.failed";
         let mut transaction = self.pool.begin().await.map_err(failed(key))?;
         for category in categories {
-            sqlx::query(
-                "INSERT INTO categories (created_at, updated_at, id, user_id, parent_id, name)
-                 VALUES ($1, $2, $3, $4, $5, $6)",
-            )
-            .bind(category.created_at.to_sqlx())
-            .bind(category.updated_at.to_sqlx())
-            .bind(category.id)
-            .bind(category.user_id.uuid())
-            .bind(category.parent_id)
-            .bind(&category.name)
-            .execute(&mut *transaction)
-            .await
-            .map_err(name_failed(key))?;
+            insert_category(&mut transaction, category)
+                .await
+                .map_err(name_failed(key))?;
         }
         transaction.commit().await.map_err(failed(key))
     }
@@ -124,32 +129,13 @@ impl TaxonomyRepository for SqlxTaxonomyRepository {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(failed("database.tags.list.failed"))?;
-        Ok(rows
-            .into_iter()
-            .map(|row| Tag {
-                id: row.id,
-                user_id: user,
-                name: row.name,
-                created_at: row.created_at.to_jiff(),
-                updated_at: row.updated_at.to_jiff(),
-            })
-            .collect())
+        Ok(rows.into_iter().map(|row| row.tag(user)).collect())
     }
 
     async fn insert_tag(&self, tag: &Tag) -> DomainResult<()> {
-        sqlx::query(
-            "INSERT INTO tags (created_at, updated_at, id, user_id, name)
-             VALUES ($1, $2, $3, $4, $5)",
-        )
-        .bind(tag.created_at.to_sqlx())
-        .bind(tag.updated_at.to_sqlx())
-        .bind(tag.id)
-        .bind(tag.user_id.uuid())
-        .bind(&tag.name)
-        .execute(&self.pool)
-        .await
-        .map_err(name_failed("database.tags.insert.failed"))?;
-        Ok(())
+        insert_tag(&self.pool, tag)
+            .await
+            .map_err(name_failed("database.tags.insert.failed"))
     }
 
     async fn update_tag(&self, tag: &Tag) -> DomainResult<()> {
@@ -173,6 +159,40 @@ impl TaxonomyRepository for SqlxTaxonomyRepository {
             .map_err(failed("database.tags.delete.failed"))?;
         Ok(result.rows_affected() > 0)
     }
+}
+
+pub(super) async fn insert_category(
+    connection: &mut PgConnection,
+    category: &Category,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO categories (created_at, updated_at, id, user_id, parent_id, name)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(category.created_at.to_sqlx())
+    .bind(category.updated_at.to_sqlx())
+    .bind(category.id)
+    .bind(category.user_id.uuid())
+    .bind(category.parent_id)
+    .bind(&category.name)
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn insert_tag(executor: impl PgExecutor<'_>, tag: &Tag) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO tags (created_at, updated_at, id, user_id, name)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(tag.created_at.to_sqlx())
+    .bind(tag.updated_at.to_sqlx())
+    .bind(tag.id)
+    .bind(tag.user_id.uuid())
+    .bind(&tag.name)
+    .execute(executor)
+    .await?;
+    Ok(())
 }
 
 fn name_failed(key: &'static str) -> impl Fn(sqlx::Error) -> DomainError {

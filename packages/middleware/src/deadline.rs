@@ -1,12 +1,12 @@
-//! Request deadline: a request whose handler, including reading its body, takes longer than
-//! [`REQUEST_TIMEOUT`] gets `408 Request Timeout` and its work is dropped.
+//! Request deadline: a request whose handler, including reading its body, takes longer than the
+//! limit of its route, usually [`REQUEST_TIMEOUT`], gets `408 Request Timeout` and its work is dropped.
 //!
 //! The deadline ends when the response head is ready, so a streamed response body is not cut off.
 //! The server bounds the time to send headers itself (`apps/api` `helpers::serve`).
 
 use std::time::Duration;
 
-use axum::extract::Request;
+use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -16,8 +16,9 @@ use crate::error_handler::HttpError;
 
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
-pub async fn deadline(request: Request, next: Next) -> Response {
-    match tokio::time::timeout(REQUEST_TIMEOUT, next.run(request)).await {
+/// Layer it with `from_fn_with_state(limit, deadline)`.
+pub async fn deadline(State(limit): State<Duration>, request: Request, next: Next) -> Response {
+    match tokio::time::timeout(limit, next.run(request)).await {
         Ok(response) => response,
         Err(_) => HttpError::Status {
             status: StatusCode::REQUEST_TIMEOUT,
@@ -49,7 +50,10 @@ mod tests {
                     "late"
                 }),
             )
-            .layer(axum::middleware::from_fn(deadline))
+            .layer(axum::middleware::from_fn_with_state(
+                REQUEST_TIMEOUT,
+                deadline,
+            ))
     }
 
     async fn status(path: &str) -> StatusCode {

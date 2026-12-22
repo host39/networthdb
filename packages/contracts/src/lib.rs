@@ -8,6 +8,7 @@
 //! HTTP framework crates.
 
 pub mod accounts;
+pub mod backup;
 pub mod cards;
 pub mod dashboard;
 pub mod envelopes;
@@ -23,6 +24,7 @@ pub use crate::accounts::{
     Account, AccountDetails, AccountListItem, AccountType, CreateAccountRequest, MailRules,
     SystemAccount, TextRules, UpdateAccountRequest,
 };
+pub use crate::backup::{ExportBackupRequest, RestoredBackup};
 pub use crate::cards::{
     BenefitCondition, BenefitConfidence, BenefitStatus, CardBenefit, CardCatalog, CardSource,
     CardSummary, CatalogKind, ComparedBenefit, ConditionKind, RewardKind,

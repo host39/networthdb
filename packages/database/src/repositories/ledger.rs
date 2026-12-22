@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::DbPool;
 use crate::repositories::{failed, stale};
 
-const SELECT: &str = "SELECT transactions.*, ARRAY(
+pub(super) const SELECT: &str = "SELECT transactions.*, ARRAY(
       SELECT tag_id FROM transaction_tags WHERE transaction_id = transactions.id ORDER BY tag_id
     ) AS tag_ids
     FROM transactions WHERE user_id = ";
@@ -27,7 +27,7 @@ pub struct SqlxLedgerRepository {
 }
 
 #[derive(FromRow)]
-struct TransactionRow {
+pub(super) struct TransactionRow {
     created_at: Timestamp,
     updated_at: Timestamp,
     amount: i64,
@@ -326,7 +326,7 @@ impl LedgerRepository for SqlxLedgerRepository {
     }
 }
 
-async fn insert_import(
+pub(super) async fn insert_import(
     connection: &mut PgConnection,
     import: &TransactionImport,
 ) -> sqlx::Result<()> {
@@ -368,7 +368,10 @@ macro_rules! bind_columns {
     }};
 }
 
-async fn insert(connection: &mut PgConnection, items: &[Transaction]) -> sqlx::Result<()> {
+pub(super) async fn insert(
+    connection: &mut PgConnection,
+    items: &[Transaction],
+) -> sqlx::Result<()> {
     let user = items[0].user_id;
     let query = sqlx::query(
         "INSERT INTO transactions (created_at, updated_at, amount, date, id, source_account_id,

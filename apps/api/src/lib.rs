@@ -15,7 +15,7 @@ use networthdb_core::domains::cards::services::CardService;
 use networthdb_database::DbPool;
 use networthdb_mail::MailSources;
 use networthdb_middleware::{
-    CorsOptions, cors, deadline, not_found, request_id, request_logger, security_headers,
+    CorsOptions, cors, not_found, request_id, request_logger, security_headers,
 };
 use rsauth::RsAuth;
 
@@ -69,7 +69,6 @@ pub fn create_app(dependencies: AppDependencies) -> (Router, JobRunner) {
     // `layer` wraps everything added before it, so the last layer is the outermost.
     let app = router
         .fallback(not_found)
-        .layer(from_fn(deadline))
         .layer(from_fn(request_logger))
         .layer(from_fn(request_id))
         .layer(from_fn(security_headers))

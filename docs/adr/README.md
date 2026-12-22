@@ -21,3 +21,4 @@ To add a new ADR:
 - [009 - Reading Bank Statements](./009-reading-bank-statements.md)
 - [010 - Card Benefit Catalogs](./010-card-benefit-catalogs.md)
 - [011 - Statements From Mail](./011-statements-from-mail.md)
+- [012 - Backup Archive](./012-backup-archive.md)

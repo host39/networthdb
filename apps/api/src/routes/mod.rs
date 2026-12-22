@@ -1,6 +1,7 @@
 //! Route modules. Each exposes `router()` with its OpenAPI-documented handlers; mount it here.
 
 pub mod accounts;
+pub mod backup;
 pub mod cards;
 pub mod dashboard;
 #[cfg(feature = "docs")]
@@ -16,7 +17,9 @@ mod tests;
 pub mod transactions;
 
 use axum::extract::DefaultBodyLimit;
+use axum::middleware::from_fn_with_state;
 use networthdb_contracts::{DetailsResponse, ErrorResponse, ListResponse};
+use networthdb_middleware::{REQUEST_TIMEOUT, deadline};
 use rsauth::RsAuth;
 use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
@@ -40,6 +43,7 @@ const MAX_BODY_BYTES: usize = 20 * 1024 * 1024;
         (name = "transactions", description = "The ledger of an account"),
         (name = "statements", description = "Statement files and the periods they cover"),
         (name = "mail", description = "Mailboxes with statements, and the jobs that read them"),
+        (name = "backup", description = "Everything the caller has, in one file and back"),
         (name = "taxonomy", description = "Categories and tags"),
         (name = "rules", description = "Rules that change transactions"),
         (name = "dashboard", description = "Cashflow and net worth"),
@@ -66,11 +70,14 @@ pub fn router(auth: &RsAuth) -> OpenApiRouter<AppState> {
         .merge(transactions::router())
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .route_layer(auth.guard());
-    // utoipa fills `info.license` from the workspace `license` in Cargo.toml.
-    OpenApiRouter::with_openapi(ApiDoc::openapi())
+    let usual = OpenApiRouter::with_openapi(ApiDoc::openapi())
         .merge(health::router())
         .nest("/api", auth.router())
         .nest("/api/v1", v1)
+        .layer(from_fn_with_state(REQUEST_TIMEOUT, deadline));
+    let backup = backup::router().route_layer(auth.guard());
+    // utoipa fills `info.license` from the workspace `license` in Cargo.toml.
+    usual.nest("/api/v1/backup", backup)
 }
 
 fn details<T>(data: T) -> axum::Json<DetailsResponse<T>> {

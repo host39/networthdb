@@ -25,6 +25,7 @@ export default {
       from: "networthdb-core",
       to: [
         "networthdb-api",
+        "networthdb-backup",
         "networthdb-cards",
         "networthdb-contracts",
         "networthdb-database",
@@ -64,6 +65,13 @@ export default {
       comment: "packages/security only seals bytes: no HTTP, database, or apps",
       from: "networthdb-security",
       to: ["networthdb-api", "networthdb-database", "axum", "sqlx"],
+    },
+    {
+      name: "backup-no-infrastructure",
+      severity: "error",
+      comment: "packages/backup only packs files: no HTTP, database, or apps",
+      from: "networthdb-backup",
+      to: ["networthdb-api", "networthdb-database", "axum", "hyper", "sqlx"],
     },
     {
       name: "cards-no-infrastructure",

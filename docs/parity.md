@@ -34,7 +34,7 @@ What the Node app did, what the Rust service does with it, and which records pro
 | Sign-in, sessions, second factors, recovery, user administration | `core/src/domains/auth`, `user` | Done, by RSAuth |
 | Reading the PDF, CSV, Excel and ZIP statements of ten banks | `statements/src/banks` | Done |
 | Statements from mail, background jobs | `core/src/domains/sources`, `jobs` | Done |
-| Backup archive | `core/src/domains/account/backup` | Follow-up [#12](https://github.com/host39/networthdb/issues/12) |
+| Backup archive | `core/src/domains/account/backup` | Done |
 | MCP server | `mcp/src` | Follow-up [#13](https://github.com/host39/networthdb/issues/13) |
 | Credit card benefit catalogs | `platform/data/credit-cards`, `platform/src/cards` | Done |
 | Web app | `apps/web` | [#6](https://github.com/host39/networthdb/issues/6) |
@@ -76,6 +76,9 @@ The import and the parity tests use made-up records with these shapes. A check o
 | Thunderbird profiles come from one folder that the operator names (`THUNDERBIRD_DIR`) | The old app took any path on the server |
 | A sync has no options. It reads what is new since the last complete one, and everything again after the account or a mail source changed | The options worked around mails that an earlier rule had missed |
 | A sync that a restart cuts off runs again by itself | It was marked as failed |
+| A backup is one download, and a restore answers when it is done. No finished archive waits on the server | Nothing private is kept, and there is nothing to expire |
+| A restore replaces all records instead of merging them, and asks first when there are any | What is in the backup is what you get, balances included |
+| Backups hold the statement files, but neither the mail sources nor their passwords | Banks do not keep statements for ever, and a mail password must not leave the server |
 | A protected PDF is stored as it came, and its text is not stored | Fewer copies of private data; the passwords are sealed beside it |
 | An Excel workbook is stored as a workbook, not as text named `.csv` | The download is the file the bank sent |
 | Card catalogs answer with a list of benefits instead of nested groups, and their fields are camelCase | One shape for every benefit, and the same names as the rest of the API |

@@ -60,9 +60,11 @@ pub struct AccountDraft {
     pub secrets: AccountSecrets,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Account {
     pub id: Uuid,
+    #[serde(skip, default = "UserId::missing")]
     pub user_id: UserId,
     pub account_type: AccountType,
     pub bank: String,

@@ -6,7 +6,7 @@ use networthdb_core::domains::rules::entities::{
 use networthdb_core::domains::rules::repositories::RuleRepository;
 use networthdb_core::{DomainError, DomainResult, UserId};
 use serde_json::{Value, json};
-use sqlx::FromRow;
+use sqlx::{FromRow, PgExecutor};
 use uuid::Uuid;
 
 use crate::DbPool;
@@ -18,7 +18,7 @@ pub struct SqlxRuleRepository {
 }
 
 #[derive(FromRow)]
-struct GroupRow {
+pub(super) struct GroupRow {
     created_at: Timestamp,
     updated_at: Timestamp,
     sort_order: i32,
@@ -29,7 +29,7 @@ struct GroupRow {
 }
 
 #[derive(FromRow)]
-struct RuleRow {
+pub(super) struct RuleRow {
     created_at: Timestamp,
     updated_at: Timestamp,
     sort_order: i32,
@@ -44,8 +44,25 @@ struct RuleRow {
     actions: Value,
 }
 
+impl GroupRow {
+    pub(super) fn group(self, user: UserId) -> RuleGroup {
+        RuleGroup {
+            id: self.id,
+            user_id: user,
+            values: RuleGroupInput {
+                title: self.title,
+                description: self.description,
+                sort_order: self.sort_order,
+                active: self.active,
+            },
+            created_at: self.created_at.to_jiff(),
+            updated_at: self.updated_at.to_jiff(),
+        }
+    }
+}
+
 impl RuleRow {
-    fn rule(self, user: UserId) -> DomainResult<Rule> {
+    pub(super) fn rule(self, user: UserId) -> DomainResult<Rule> {
         let unreadable = |error| DomainError::internal("database.rules.read.failed", error);
         Ok(Rule {
             id: self.id,
@@ -83,41 +100,13 @@ impl RuleRepository for SqlxRuleRepository {
         .fetch_all(&self.pool)
         .await
         .map_err(failed("database.rule-groups.list.failed"))?;
-        Ok(rows
-            .into_iter()
-            .map(|row| RuleGroup {
-                id: row.id,
-                user_id: user,
-                values: RuleGroupInput {
-                    title: row.title,
-                    description: row.description,
-                    sort_order: row.sort_order,
-                    active: row.active,
-                },
-                created_at: row.created_at.to_jiff(),
-                updated_at: row.updated_at.to_jiff(),
-            })
-            .collect())
+        Ok(rows.into_iter().map(|row| row.group(user)).collect())
     }
 
     async fn insert_group(&self, group: &RuleGroup) -> DomainResult<()> {
-        sqlx::query(
-            "INSERT INTO rule_groups (created_at, updated_at, sort_order, id, user_id, active,
-               title, description)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-        )
-        .bind(group.created_at.to_sqlx())
-        .bind(group.updated_at.to_sqlx())
-        .bind(group.values.sort_order)
-        .bind(group.id)
-        .bind(group.user_id.uuid())
-        .bind(group.values.active)
-        .bind(&group.values.title)
-        .bind(&group.values.description)
-        .execute(&self.pool)
-        .await
-        .map_err(failed("database.rule-groups.insert.failed"))?;
-        Ok(())
+        insert_group(&self.pool, group)
+            .await
+            .map_err(failed("database.rule-groups.insert.failed"))
     }
 
     async fn update_group(&self, group: &RuleGroup) -> DomainResult<()> {
@@ -161,29 +150,9 @@ impl RuleRepository for SqlxRuleRepository {
     }
 
     async fn insert_rule(&self, rule: &Rule) -> DomainResult<()> {
-        let values = &rule.values;
-        sqlx::query(
-            "INSERT INTO rules (created_at, updated_at, sort_order, id, user_id, group_id, active,
-               stop_processing, run_on_create, title, description, condition, actions)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
-        )
-        .bind(rule.created_at.to_sqlx())
-        .bind(rule.updated_at.to_sqlx())
-        .bind(values.sort_order)
-        .bind(rule.id)
-        .bind(rule.user_id.uuid())
-        .bind(rule.group_id)
-        .bind(values.active)
-        .bind(values.stop_processing)
-        .bind(values.run_on_create)
-        .bind(&values.title)
-        .bind(&values.description)
-        .bind(values.when.to_json())
-        .bind(json!(values.actions))
-        .execute(&self.pool)
-        .await
-        .map_err(failed("database.rules.insert.failed"))?;
-        Ok(())
+        insert_rule(&self.pool, rule)
+            .await
+            .map_err(failed("database.rules.insert.failed"))
     }
 
     async fn update_rule(&self, rule: &Rule) -> DomainResult<()> {
@@ -219,4 +188,51 @@ impl RuleRepository for SqlxRuleRepository {
             .map_err(failed("database.rules.delete.failed"))?;
         Ok(result.rows_affected() > 0)
     }
+}
+
+pub(super) async fn insert_group(
+    executor: impl PgExecutor<'_>,
+    group: &RuleGroup,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO rule_groups (created_at, updated_at, sort_order, id, user_id, active,
+           title, description)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+    )
+    .bind(group.created_at.to_sqlx())
+    .bind(group.updated_at.to_sqlx())
+    .bind(group.values.sort_order)
+    .bind(group.id)
+    .bind(group.user_id.uuid())
+    .bind(group.values.active)
+    .bind(&group.values.title)
+    .bind(&group.values.description)
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn insert_rule(executor: impl PgExecutor<'_>, rule: &Rule) -> sqlx::Result<()> {
+    let values = &rule.values;
+    sqlx::query(
+        "INSERT INTO rules (created_at, updated_at, sort_order, id, user_id, group_id, active,
+           stop_processing, run_on_create, title, description, condition, actions)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+    )
+    .bind(rule.created_at.to_sqlx())
+    .bind(rule.updated_at.to_sqlx())
+    .bind(values.sort_order)
+    .bind(rule.id)
+    .bind(rule.user_id.uuid())
+    .bind(rule.group_id)
+    .bind(values.active)
+    .bind(values.stop_processing)
+    .bind(values.run_on_create)
+    .bind(&values.title)
+    .bind(&values.description)
+    .bind(values.when.to_json())
+    .bind(json!(values.actions))
+    .execute(executor)
+    .await?;
+    Ok(())
 }

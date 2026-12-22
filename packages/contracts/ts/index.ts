@@ -39,6 +39,7 @@ import type { NamedAmount } from "@contracts/generated/NamedAmount";
 import type { NetWorth } from "@contracts/generated/NetWorth";
 import type { RangeSummary } from "@contracts/generated/RangeSummary";
 import type { ReadyResponse } from "@contracts/generated/ReadyResponse";
+import type { RestoredBackup } from "@contracts/generated/RestoredBackup";
 import type { RewardKind } from "@contracts/generated/RewardKind";
 import type { RootResponse } from "@contracts/generated/RootResponse";
 import type { Rule } from "@contracts/generated/Rule";
@@ -101,6 +102,7 @@ export type { DeletedTransactions } from "@contracts/generated/DeletedTransactio
 export type { DeleteTransactionsRequest } from "@contracts/generated/DeleteTransactionsRequest";
 export type { DetailsResponse } from "@contracts/generated/DetailsResponse";
 export type { ErrorResponse } from "@contracts/generated/ErrorResponse";
+export type { ExportBackupRequest } from "@contracts/generated/ExportBackupRequest";
 export type { HealthResponse } from "@contracts/generated/HealthResponse";
 export type { JobStatus } from "@contracts/generated/JobStatus";
 export type { ListResponse } from "@contracts/generated/ListResponse";
@@ -113,6 +115,7 @@ export type { NetWorth } from "@contracts/generated/NetWorth";
 export type { RangeSummary } from "@contracts/generated/RangeSummary";
 export type { ReadyResponse } from "@contracts/generated/ReadyResponse";
 export type { RenameRequest } from "@contracts/generated/RenameRequest";
+export type { RestoredBackup } from "@contracts/generated/RestoredBackup";
 export type { RewardKind } from "@contracts/generated/RewardKind";
 export type { RootResponse } from "@contracts/generated/RootResponse";
 export type { Rule } from "@contracts/generated/Rule";
@@ -590,6 +593,13 @@ export const syncJobSchema = z.object({
   createdAt: z.string(),
   finishedAt: z.string().nullable(),
 }) satisfies z.ZodType<SyncJob>;
+
+export const restoredBackupSchema = z.object({
+  accounts: z.number().int(),
+  transactions: z.number().int(),
+  statements: z.number().int(),
+  files: z.number().int(),
+}) satisfies z.ZodType<RestoredBackup>;
 
 /** `{ items, total }` list envelope around `item`. */
 export function listResponseSchema<T extends z.ZodType>(item: T) {

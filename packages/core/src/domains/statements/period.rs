@@ -3,13 +3,15 @@ use std::str::FromStr;
 
 use jiff::ToSpan;
 use jiff::civil::{Date, date};
+use serde::{Deserialize, Serialize};
 
 use crate::shared::dates::{DateRange, day_before};
 
 const FISCAL_YEAR_START: i8 = 4;
 
 /// What one statement is for. Fiscal years run from April to March.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(try_from = "String", into = "String")]
 pub enum Period {
     /// The first day of the month.
     Month(Date),
@@ -85,6 +87,20 @@ impl fmt::Display for Period {
             Self::CalendarYear(year) => write!(formatter, "{year:04}"),
             Self::FiscalYear(end) => write!(formatter, "FY{:02}-{end:04}", (end - 1) % 100),
         }
+    }
+}
+
+impl From<Period> for String {
+    fn from(period: Period) -> Self {
+        period.to_string()
+    }
+}
+
+impl TryFrom<String> for Period {
+    type Error = String;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.parse()
     }
 }
 

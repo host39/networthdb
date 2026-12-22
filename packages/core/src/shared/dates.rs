@@ -1,10 +1,11 @@
 use jiff::ToSpan;
 use jiff::civil::Date;
+use serde::{Deserialize, Serialize};
 
 use crate::shared::errors::{DomainError, DomainResult};
 
 /// An inclusive range of days.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct DateRange {
     pub from: Date,
     pub to: Date,

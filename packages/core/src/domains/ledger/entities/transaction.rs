@@ -1,5 +1,6 @@
 use jiff::Timestamp;
 use jiff::civil::Date;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::shared::errors::{DomainError, DomainResult};
@@ -12,7 +13,8 @@ const MAX_DESCRIPTION: usize = 16_384;
 const MAX_REFERENCE: usize = 4096;
 
 /// The values of a transaction that its owner and the rules can change.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransactionInput {
     pub date: Date,
     /// Minor units, always positive: the money goes from the source to the destination.
@@ -27,10 +29,13 @@ pub struct TransactionInput {
     pub tag_ids: Vec<Uuid>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Transaction {
     pub id: Uuid,
+    #[serde(skip, default = "UserId::missing")]
     pub user_id: UserId,
+    #[serde(flatten)]
     pub values: TransactionInput,
     pub import_id: Option<Uuid>,
     pub created_at: Timestamp,
@@ -38,9 +43,11 @@ pub struct Transaction {
 }
 
 /// A batch of transactions that is replaced or deleted as one.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransactionImport {
     pub id: Uuid,
+    #[serde(skip, default = "UserId::missing")]
     pub user_id: UserId,
     pub account_id: Uuid,
     pub created_at: Timestamp,

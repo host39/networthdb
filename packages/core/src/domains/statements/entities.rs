@@ -2,6 +2,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::domains::statements::period::Period;
@@ -10,7 +11,8 @@ use crate::shared::dates::DateRange;
 use crate::shared::errors::DomainError;
 use crate::shared::types::UserId;
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FileFormat {
     Pdf,
     Csv,
@@ -30,16 +32,19 @@ pub const SOURCES: [FileFormat; 4] = [
     FileFormat::Csv,
 ];
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct StatementFileInfo {
     pub format: FileFormat,
     pub size: u64,
 }
 
 /// One period of an account, with the files that the owner has for it.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Statement {
     pub id: Uuid,
+    #[serde(skip, default = "UserId::missing")]
     pub user_id: UserId,
     pub account_id: Uuid,
     pub period: Period,

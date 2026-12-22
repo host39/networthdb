@@ -1751,10 +1751,12 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
+ "futures-util",
  "http-body-util",
  "hyper",
  "hyper-util",
  "jiff",
+ "networthdb-backup",
  "networthdb-cards",
  "networthdb-contracts",
  "networthdb-core",
@@ -1775,6 +1777,16 @@ dependencies = [
  "utoipa-axum",
  "utoipa-swagger-ui",
  "uuid",
+]
+
+[[package]]
+name = "networthdb-backup"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "networthdb-core",
+ "tokio",
+ "zip",
 ]
 
 [[package]]

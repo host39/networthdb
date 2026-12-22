@@ -1,4 +1,5 @@
 use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::domains::rules::entities::{Action, Condition};
@@ -9,7 +10,8 @@ use crate::shared::types::UserId;
 const MAX_TITLE: usize = 128;
 const MAX_DESCRIPTION: usize = 2048;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RuleGroupInput {
     pub title: String,
     pub description: Option<String>,
@@ -18,16 +20,20 @@ pub struct RuleGroupInput {
     pub active: bool,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RuleGroup {
     pub id: Uuid,
+    #[serde(skip, default = "UserId::missing")]
     pub user_id: UserId,
+    #[serde(flatten)]
     pub values: RuleGroupInput,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RuleInput {
     pub title: String,
     pub description: Option<String>,
@@ -41,11 +47,14 @@ pub struct RuleInput {
     pub actions: Vec<Action>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Rule {
     pub id: Uuid,
+    #[serde(skip, default = "UserId::missing")]
     pub user_id: UserId,
     pub group_id: Uuid,
+    #[serde(flatten)]
     pub values: RuleInput,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

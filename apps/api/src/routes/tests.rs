@@ -8,10 +8,12 @@ use axum::http::StatusCode;
 use axum::http::header::CONTENT_DISPOSITION;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use networthdb_backup::EncryptedZip;
+use networthdb_core::ports::archive::ArchiveFormat;
 use serde_json::{Value, json};
 
 use crate::config::AppConfig;
-use crate::helpers::testing::{Client, Server, config};
+use crate::helpers::testing::{Client, Server, TestResponse, config};
 
 const MISSING: &str = "0190a0a0-0000-7000-8000-000000000000";
 
@@ -22,6 +24,10 @@ struct Owner {
     unknown: String,
     revenue: String,
     expense: String,
+}
+
+fn file_field(name: &str) -> String {
+    format!("--edge\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\r\n")
 }
 
 fn id(value: &Value) -> String {
@@ -101,9 +107,7 @@ impl Owner {
         period: &str,
         content: &[u8],
     ) -> (StatusCode, Value) {
-        let head = format!(
-            "--edge\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\r\n"
-        );
+        let head = file_field(name);
         let tail = format!(
             "\r\n--edge\r\nContent-Disposition: form-data; name=\"period\"\r\n\r\n\
              {period}\r\n--edge\r\nContent-Disposition: form-data; name=\"openingBalance\"\r\n\r\n\
@@ -815,4 +819,148 @@ async fn statements_arrive_from_mail_once() {
     refused.refused(StatusCode::NOT_FOUND, "ENTITY_NOT_FOUND");
     assert_eq!(owner.client.get("/api/v1/jobs").await.ok()["total"], 4);
     server.database.drop().await;
+}
+
+const BACKUP_PASSWORD: &str = "a long password";
+
+async fn restore(client: &Client, file: &[u8], password: &str, replace: bool) -> TestResponse {
+    let tail = format!(
+        "\r\n--edge\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\n{password}\
+         \r\n--edge\r\nContent-Disposition: form-data; name=\"replace\"\r\n\r\n{replace}\
+         \r\n--edge--\r\n"
+    );
+    let body = [file_field("backup.zip").as_bytes(), file, tail.as_bytes()].concat();
+    let kind = "multipart/form-data; boundary=edge";
+    let uri = "/api/v1/backup/restore";
+    client.call("POST", uri, kind, Body::from(body)).await
+}
+
+async fn export(client: &Client) -> Vec<u8> {
+    let body = json!({ "password": BACKUP_PASSWORD });
+    let response = client.post("/api/v1/backup/export", body).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+    response.bytes
+}
+
+impl Owner {
+    /// All that the API says about the owner's records.
+    async fn everything(&self) -> Vec<Value> {
+        let accounts = self.client.get("/api/v1/accounts").await.ok();
+        let accounts = accounts["items"].as_array().expect("items").iter();
+        let mut uris: Vec<String> = accounts
+            .flat_map(|account| {
+                let account = format!("/api/v1/accounts/{}", id(account));
+                ["", "/transactions", "/statements"].map(|rest| format!("{account}{rest}"))
+            })
+            .collect();
+        uris.extend(
+            [
+                "accounts",
+                "accounts/system",
+                "categories",
+                "tags",
+                "rule-groups",
+                "settings",
+            ]
+            .map(|rest| format!("/api/v1/{rest}")),
+        );
+        let groups = self.client.get("/api/v1/rule-groups").await.ok();
+        let groups = groups["items"].as_array().expect("items").iter();
+        uris.extend(groups.map(|group| format!("/api/v1/rules?groupId={}", id(group))));
+        let mut everything = Vec::new();
+        for uri in uris {
+            everything.push(self.client.get(&uri).await.ok());
+        }
+        everything
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn a_backup_brings_everything_back() {
+    let server = Server::start().await;
+    let owner = Owner::new(&server, "owner").await;
+    let food = owner.category("Eating", None).await;
+    let lunch = owner.category("Lunch", Some(&food)).await;
+    let tag = owner.client.post("/api/v1/tags", json!({ "name": "trip" }));
+    let tag = id(&tag.await.ok());
+    let mut payment = owner.payment("2024-06-01", 500, &owner.expense);
+    payment["categoryId"] = json!(food);
+    payment["subcategoryId"] = json!(lunch);
+    payment["tagIds"] = json!([tag]);
+    let payment = owner.add(payment).await;
+    let group = json!({ "title": "All" });
+    let group = owner.client.post("/api/v1/rule-groups", group).await.ok();
+    let rule = json!({
+        "groupId": group["id"],
+        "title": "Food",
+        "when": { "op": "and", "items": [{ "type": "description_contains", "value": "PAY" }] },
+        "actions": [{ "type": "set_category", "categoryId": food }],
+    });
+    owner.client.post("/api/v1/rules", rule).await.ok();
+    let settings = json!({ "settings": { "period": "2024" } });
+    owner
+        .client
+        .json("PUT", "/api/v1/settings", settings)
+        .await
+        .ok();
+    let card = owner.card("example").await;
+    let pdf = include_bytes!("../../../../packages/statements/tests/fixtures/files/onecard.pdf");
+    owner.upload_to(&card, "a.pdf", "", pdf).await;
+    let before = owner.everything().await;
+
+    let short = json!({ "password": "short" });
+    let refused = owner.client.post("/api/v1/backup/export", short).await;
+    assert_eq!(refused.body["field"], "password");
+    let backup = export(&owner.client).await;
+
+    let transaction = owner.path(&format!("transactions/{}", id(&payment)));
+    owner.client.delete(&transaction).await.ok();
+    owner.category("Travel", None).await;
+    let changed = owner.everything().await;
+    assert_ne!(before, changed);
+    let refused = restore(&owner.client, &backup, BACKUP_PASSWORD, false).await;
+    refused.refused(StatusCode::UNPROCESSABLE_ENTITY, "RESTORE_REPLACES_RECORDS");
+    let refused = restore(&owner.client, &backup, "another password", true).await;
+    assert_eq!(refused.body["field"], "password");
+    let cut = &backup[..backup.len() / 2];
+    let refused = restore(&owner.client, cut, BACKUP_PASSWORD, true).await;
+    assert_eq!(refused.body["error"], "This file is not a backup.");
+    let partial = without_files(&backup).await;
+    let refused = restore(&owner.client, &partial, BACKUP_PASSWORD, true).await;
+    assert_eq!(refused.body["error"], "This backup is damaged.");
+    assert_eq!(owner.everything().await, changed);
+
+    let stranger = server.sign_up("stranger").await;
+    let refused = restore(&stranger, &backup, BACKUP_PASSWORD, false).await;
+    refused.refused(StatusCode::UNPROCESSABLE_ENTITY, "RECORDS_TAKEN");
+    assert_eq!(owner.everything().await, changed);
+
+    let restored = restore(&owner.client, &backup, BACKUP_PASSWORD, true).await;
+    assert_eq!(
+        restored.ok(),
+        json!({ "accounts": 3, "transactions": 6, "statements": 1, "files": 1 })
+    );
+    assert_eq!(owner.everything().await, before);
+    let statements = format!("/api/v1/accounts/{card}/statements");
+    let overview = owner.client.get(&statements).await.ok();
+    let file = format!("{statements}/{}/files/pdf", id(&overview["statements"][0]));
+    assert_eq!(owner.client.get(&file).await.bytes, pdf);
+    server.database.drop().await;
+}
+
+/// A backup whose records name a file that is not there.
+async fn without_files(backup: &[u8]) -> Vec<u8> {
+    let mut whole = EncryptedZip
+        .open(BACKUP_PASSWORD, backup.to_vec())
+        .await
+        .expect("opens");
+    let mut writer = EncryptedZip.create(BACKUP_PASSWORD);
+    let mut partial = Vec::new();
+    for name in ["manifest.json", "books.json"] {
+        let content = whole.read(name).await.expect("read").expect("a file");
+        partial.extend(writer.add(name.to_owned(), content).await.expect("added"));
+    }
+    partial.extend(writer.finish().await.expect("finished"));
+    partial
 }

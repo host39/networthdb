@@ -11,7 +11,7 @@ license.workspace = true
 async-imap = { version = "0.12.0", default-features = false, features = ["runtime-tokio"] }
 async-trait = { workspace = true }
 base64 = { workspace = true }
-futures-util = { version = "0.3.31", default-features = false }
+futures-util = { workspace = true }
 jiff = { workspace = true }
 # 1.0 needs a newer Rust than this workspace.
 mail-parser = { version = "0.11.1", features = ["full_encoding"] }

@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
+use networthdb_backup::EncryptedZip;
 use networthdb_core::domains::accounts::services::AccountService;
+use networthdb_core::domains::backup::services::BackupService;
 use networthdb_core::domains::cards::services::CardService;
 use networthdb_core::domains::dashboard::services::DashboardService;
 use networthdb_core::domains::ledger::services::LedgerService;
@@ -13,9 +15,9 @@ use networthdb_core::ports::mail_reader::MailReader;
 use networthdb_core::{Clock, SecretBox, SystemClock};
 use networthdb_database::DbPool;
 use networthdb_database::repositories::{
-    SqlxAccountRepository, SqlxDashboardRepository, SqlxLedgerRepository, SqlxMailSourceRepository,
-    SqlxRuleRepository, SqlxSettingsRepository, SqlxStatementRepository, SqlxSyncJobRepository,
-    SqlxTaxonomyRepository,
+    SqlxAccountRepository, SqlxBackupRepository, SqlxDashboardRepository, SqlxLedgerRepository,
+    SqlxMailSourceRepository, SqlxRuleRepository, SqlxSettingsRepository, SqlxStatementRepository,
+    SqlxSyncJobRepository, SqlxTaxonomyRepository,
 };
 use networthdb_statements::BankStatementReader;
 
@@ -31,6 +33,7 @@ pub struct AppState {
 
 pub struct Services {
     pub accounts: AccountService,
+    pub backup: BackupService,
     pub cards: Arc<CardService>,
     pub dashboard: DashboardService,
     pub ledger: LedgerService,
@@ -69,11 +72,18 @@ impl Services {
             taxonomy.clone(),
             Arc::clone(&clock),
         );
+        let statement_repository = Arc::new(SqlxStatementRepository::new(
+            db.clone(),
+            Arc::clone(&secrets),
+        ));
+        let backup = BackupService::new(
+            Arc::new(SqlxBackupRepository::new(db.clone(), Arc::clone(&secrets))),
+            statement_repository.clone(),
+            Arc::new(EncryptedZip),
+            Arc::clone(&clock),
+        );
         let statements = StatementService::new(
-            Arc::new(SqlxStatementRepository::new(
-                db.clone(),
-                Arc::clone(&secrets),
-            )),
+            statement_repository,
             Arc::new(BankStatementReader),
             accounts.clone(),
             ledger.clone(),
@@ -108,6 +118,7 @@ impl Services {
                 clock,
             ),
             accounts,
+            backup,
             cards,
             ledger,
             sources,

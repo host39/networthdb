@@ -7,7 +7,7 @@ use networthdb_core::domains::statements::entities::{FileFormat, Statement, Stat
 use networthdb_core::domains::statements::repositories::StatementRepository;
 use networthdb_core::shared::dates::DateRange;
 use networthdb_core::{DomainError, DomainResult, SecretBox, UserId};
-use sqlx::FromRow;
+use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
 use crate::DbPool;
@@ -20,7 +20,7 @@ pub struct SqlxStatementRepository {
 }
 
 #[derive(FromRow)]
-struct StatementRow {
+pub(super) struct StatementRow {
     created_at: Timestamp,
     opening_balance: Option<i64>,
     closing_balance: Option<i64>,
@@ -63,6 +63,103 @@ impl SqlxStatementRepository {
     pub fn new(pool: DbPool, secrets: Arc<dyn SecretBox>) -> Self {
         Self { pool, secrets }
     }
+
+    pub(super) async fn insert_file(
+        &self,
+        connection: &mut PgConnection,
+        statement: &Statement,
+        format: FileFormat,
+        content: &[u8],
+    ) -> DomainResult<sqlx::Result<()>> {
+        let user = statement.user_id;
+        let context = context(user, statement.id, format);
+        let sealed = self.secrets.seal(content, &context)?;
+        let inserted = sqlx::query(
+            "INSERT INTO statement_files (size, user_id, statement_id, format, content)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(i64::try_from(content.len()).unwrap_or(i64::MAX))
+        .bind(user.uuid())
+        .bind(statement.id)
+        .bind(format.as_str())
+        .bind(sealed)
+        .execute(connection)
+        .await;
+        Ok(inserted.map(|_| ()))
+    }
+}
+
+/// Adds what is known about the files of each statement.
+pub(super) async fn with_files(
+    connection: &mut PgConnection,
+    user: UserId,
+    rows: Vec<StatementRow>,
+) -> DomainResult<Vec<Statement>> {
+    let key = "database.statements.list-files.failed";
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    let found: Vec<(Uuid, String, i64)> = sqlx::query_as(
+        "SELECT statement_id, format, size FROM statement_files
+         WHERE statement_id = ANY($1) ORDER BY format",
+    )
+    .bind(ids)
+    .fetch_all(connection)
+    .await
+    .map_err(failed(key))?;
+    let mut files: HashMap<Uuid, Vec<StatementFileInfo>> = HashMap::new();
+    for (statement, format, size) in found {
+        files.entry(statement).or_default().push(StatementFileInfo {
+            format: format.parse().map_err(|value| unreadable(key, value))?,
+            size: size.unsigned_abs(),
+        });
+    }
+    rows.into_iter()
+        .map(|row| {
+            let files = files.remove(&row.id).unwrap_or_default();
+            row.statement(user, files)
+        })
+        .collect()
+}
+
+macro_rules! insert_statement {
+    ($conflict:literal) => {
+        concat!(
+            "INSERT INTO statements (created_at, opening_balance, closing_balance, period_start,
+               period_end, id, user_id, account_id, import_id, approximate, transactions_synced,
+               period)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ",
+            $conflict
+        )
+    };
+}
+
+pub(super) const INSERT: &str = insert_statement!("");
+/// Changes what a new file can say about a statement that is there.
+const SAVE: &str = insert_statement!(
+    "ON CONFLICT (id) DO UPDATE SET opening_balance = $2, closing_balance = $3,
+       period_start = $4, period_end = $5, approximate = $10"
+);
+
+pub(super) async fn write_statement(
+    connection: &mut PgConnection,
+    sql: &'static str,
+    statement: &Statement,
+) -> sqlx::Result<()> {
+    sqlx::query(sql)
+        .bind(statement.created_at.to_sqlx())
+        .bind(statement.opening_balance)
+        .bind(statement.closing_balance)
+        .bind(statement.range.from.to_sqlx())
+        .bind(statement.range.to.to_sqlx())
+        .bind(statement.id)
+        .bind(statement.user_id.uuid())
+        .bind(statement.account_id)
+        .bind(statement.import_id)
+        .bind(statement.approximate)
+        .bind(statement.transactions_synced)
+        .bind(statement.period.to_string())
+        .execute(connection)
+        .await?;
+    Ok(())
 }
 
 fn context(user: UserId, statement: Uuid, format: FileFormat) -> String {
@@ -74,37 +171,17 @@ fn context(user: UserId, statement: Uuid, format: FileFormat) -> String {
 impl StatementRepository for SqlxStatementRepository {
     async fn list(&self, user: UserId, account: Uuid) -> DomainResult<Vec<Statement>> {
         let key = "database.statements.list.failed";
+        let mut connection = self.pool.acquire().await.map_err(failed(key))?;
         let rows: Vec<StatementRow> = sqlx::query_as(
             "SELECT * FROM statements WHERE user_id = $1 AND account_id = $2
              ORDER BY period_start, period",
         )
         .bind(user.uuid())
         .bind(account)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *connection)
         .await
         .map_err(failed(key))?;
-        let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
-        let found: Vec<(Uuid, String, i64)> = sqlx::query_as(
-            "SELECT statement_id, format, size FROM statement_files
-             WHERE statement_id = ANY($1) ORDER BY format",
-        )
-        .bind(ids)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(failed(key))?;
-        let mut files: HashMap<Uuid, Vec<StatementFileInfo>> = HashMap::new();
-        for (statement, format, size) in found {
-            files.entry(statement).or_default().push(StatementFileInfo {
-                format: format.parse().map_err(|value| unreadable(key, value))?,
-                size: size.unsigned_abs(),
-            });
-        }
-        rows.into_iter()
-            .map(|row| {
-                let files = files.remove(&row.id).unwrap_or_default();
-                row.statement(user, files)
-            })
-            .collect()
+        with_files(&mut connection, user, rows).await
     }
 
     async fn add_file(
@@ -114,46 +191,13 @@ impl StatementRepository for SqlxStatementRepository {
         content: &[u8],
     ) -> DomainResult<()> {
         let key = "database.statements.add-file.failed";
-        let user = statement.user_id;
-        let sealed = self
-            .secrets
-            .seal(content, &context(user, statement.id, format))?;
         let mut transaction = self.pool.begin().await.map_err(failed(key))?;
-        sqlx::query(
-            "INSERT INTO statements (created_at, opening_balance, closing_balance, period_start,
-               period_end, id, user_id, account_id, import_id, approximate, transactions_synced,
-               period)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-             ON CONFLICT (id) DO UPDATE SET opening_balance = $2, closing_balance = $3,
-               period_start = $4, period_end = $5, approximate = $10",
-        )
-        .bind(statement.created_at.to_sqlx())
-        .bind(statement.opening_balance)
-        .bind(statement.closing_balance)
-        .bind(statement.range.from.to_sqlx())
-        .bind(statement.range.to.to_sqlx())
-        .bind(statement.id)
-        .bind(user.uuid())
-        .bind(statement.account_id)
-        .bind(statement.import_id)
-        .bind(statement.approximate)
-        .bind(statement.transactions_synced)
-        .bind(statement.period.to_string())
-        .execute(&mut *transaction)
-        .await
-        .map_err(file_failed(key))?;
-        sqlx::query(
-            "INSERT INTO statement_files (size, user_id, statement_id, format, content)
-             VALUES ($1, $2, $3, $4, $5)",
-        )
-        .bind(i64::try_from(content.len()).unwrap_or(i64::MAX))
-        .bind(user.uuid())
-        .bind(statement.id)
-        .bind(format.as_str())
-        .bind(sealed)
-        .execute(&mut *transaction)
-        .await
-        .map_err(file_failed(key))?;
+        write_statement(&mut transaction, SAVE, statement)
+            .await
+            .map_err(file_failed(key))?;
+        self.insert_file(&mut transaction, statement, format, content)
+            .await?
+            .map_err(file_failed(key))?;
         transaction.commit().await.map_err(failed(key))
     }
 

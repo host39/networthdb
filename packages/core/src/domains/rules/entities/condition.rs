@@ -17,7 +17,8 @@ pub enum Operator {
 }
 
 /// When a rule applies: a trigger, or a group of conditions.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(try_from = "Value", into = "Value")]
 pub enum Condition {
     Group(Operator, Vec<Condition>),
     Trigger(Box<Trigger>),
@@ -187,6 +188,20 @@ pub enum Trigger {
     ImportIdIs {
         import_id: Uuid,
     },
+}
+
+impl From<Condition> for Value {
+    fn from(condition: Condition) -> Self {
+        condition.to_json()
+    }
+}
+
+impl TryFrom<Value> for Condition {
+    type Error = DomainError;
+
+    fn try_from(value: Value) -> Result<Self, Self::Error> {
+        Self::parse(&value)
+    }
 }
 
 impl Condition {

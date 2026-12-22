@@ -5,14 +5,17 @@ use jiff_sqlx::{Date, Timestamp, ToSqlx};
 use networthdb_core::domains::accounts::entities::Account;
 use networthdb_core::domains::accounts::repositories::AccountRepository;
 use networthdb_core::{DomainError, DomainResult, SecretBox, UserId};
-use sqlx::FromRow;
 use sqlx::postgres::PgQueryResult;
+use sqlx::{FromRow, PgConnection, PgExecutor};
 use uuid::Uuid;
 
 use crate::DbPool;
 use crate::repositories::{failed, seal_context, unreadable};
 
 const COLUMN: &str = "accounts.secrets";
+const INSERT: &str = "INSERT INTO accounts (created_at, updated_at, opening_date, closing_date, id,
+  user_id, account_type, bank, variant, label, secrets)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)";
 
 #[derive(Clone)]
 pub struct SqlxAccountRepository {
@@ -21,7 +24,7 @@ pub struct SqlxAccountRepository {
 }
 
 #[derive(FromRow)]
-struct AccountRow {
+pub(super) struct AccountRow {
     created_at: Timestamp,
     updated_at: Timestamp,
     opening_date: Date,
@@ -39,7 +42,7 @@ impl SqlxAccountRepository {
         Self { pool, secrets }
     }
 
-    fn account(&self, user: UserId, row: AccountRow) -> DomainResult<Account> {
+    pub(super) fn account(&self, user: UserId, row: AccountRow) -> DomainResult<Account> {
         let key = "database.accounts.read.failed";
         let context = seal_context(COLUMN, user, row.id);
         let secrets = self.secrets.open(&row.secrets, &context)?;
@@ -69,8 +72,17 @@ impl SqlxAccountRepository {
         self.secrets.seal(&secrets, &context)
     }
 
+    pub(super) async fn insert_into(
+        &self,
+        connection: &mut PgConnection,
+        account: &Account,
+    ) -> DomainResult<Result<PgQueryResult, sqlx::Error>> {
+        self.write(connection, INSERT, account).await
+    }
+
     async fn write(
         &self,
+        executor: impl PgExecutor<'_>,
         sql: &'static str,
         account: &Account,
     ) -> DomainResult<Result<PgQueryResult, sqlx::Error>> {
@@ -87,7 +99,7 @@ impl SqlxAccountRepository {
             .bind(&account.variant)
             .bind(&account.label)
             .bind(secrets)
-            .execute(&self.pool)
+            .execute(executor)
             .await)
     }
 }
@@ -118,20 +130,16 @@ impl AccountRepository for SqlxAccountRepository {
     }
 
     async fn insert(&self, account: &Account) -> DomainResult<()> {
-        self.write(
-            "INSERT INTO accounts (created_at, updated_at, opening_date, closing_date, id, user_id,
-               account_type, bank, variant, label, secrets)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
-            account,
-        )
-        .await?
-        .map_err(failed("database.accounts.insert.failed"))?;
+        self.write(&self.pool, INSERT, account)
+            .await?
+            .map_err(failed("database.accounts.insert.failed"))?;
         Ok(())
     }
 
     async fn insert_missing_system(&self, accounts: &[Account]) -> DomainResult<()> {
         for account in accounts {
             self.write(
+                &self.pool,
                 "INSERT INTO accounts (created_at, updated_at, opening_date, closing_date, id,
                    user_id, account_type, bank, variant, label, secrets)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
@@ -146,6 +154,7 @@ impl AccountRepository for SqlxAccountRepository {
 
     async fn update(&self, account: &Account) -> DomainResult<()> {
         self.write(
+            &self.pool,
             "UPDATE accounts SET created_at = $1, updated_at = $2, opening_date = $3,
                closing_date = $4, account_type = $7, bank = $8, variant = $9, label = $10,
                secrets = $11

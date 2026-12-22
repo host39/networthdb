@@ -21,7 +21,7 @@ regex = { workspace = true }
 sha2 = "0.11.3"
 tokio = { workspace = true }
 # 9.10 is younger than the seven-day cooldown (docs/dependency-updates.md).
-zip = { version = "9.9.0", default-features = false, features = ["aes-crypto", "deflate-flate2-zlib-rs"] }
+zip = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }

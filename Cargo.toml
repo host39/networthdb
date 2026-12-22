@@ -13,6 +13,7 @@ license = "AGPL-3.0-only"
 
 [workspace.dependencies]
 # Internal crates
+networthdb-backup = { path = "packages/backup" }
 networthdb-cards = { path = "packages/cards" }
 networthdb-contracts = { path = "packages/contracts" }
 networthdb-core = { path = "packages/core" }
@@ -28,6 +29,7 @@ aes-gcm = "0.11.1"
 async-trait = "0.1.89"
 axum = "0.8.9"
 base64 = "0.23.1"
+futures-util = { version = "0.3.31", default-features = false }
 getrandom = { version = "0.4.3", features = ["std"] }
 http-body-util = "0.1.3"
 # The server's own accept loop (`apps/api` `helpers::serve`), for deadlines `axum::serve` does not set.
@@ -54,6 +56,7 @@ utoipa = "6.0.0"
 utoipa-axum = "0.3.0"
 utoipa-swagger-ui = { version = "10.0.2", default-features = false, features = ["axum", "vendored"] }
 uuid = "1.18.1"
+zip = { version = "9.9.0", default-features = false, features = ["aes-crypto", "deflate-flate2-zlib-rs"] }
 zeroize = "1.9.2"
 
 [workspace.lints.rust]
