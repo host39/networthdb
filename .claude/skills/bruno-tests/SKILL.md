@@ -1,73 +1,79 @@
 ---
 name: bruno-tests
-description: Write NetworthDB Bruno API tests with assert-first checks. Use when adding or editing .bru files or API end-to-end tests under src/apps/api/tests/bruno.
+description: Write Bruno API tests with assert-first checks. Use when adding or editing .bru files or end-to-end API tests under apps/api/tests/bruno.
 paths:
-  - "src/apps/api/tests/bruno/**"
+  - "apps/api/tests/bruno/**"
 ---
 
 # Bruno Tests
 
-Collection: `src/apps/api/tests/bruno`. Environment **Development** uses the test API on port **8001** (see `src/apps/api/.env.tests` and `src/scripts/tests/bruno.sh`).
+Collection: `apps/api/tests/bruno`. The `development` environment points `{{baseUrl}}` at the local API on port **3000** (`apps/api/.env.local`).
 
 ## Prefer `assert` Over `tests`
 
-Use an `assert` block for status, codes, scalars, `isDefined`, `isArray`, `gte`/`eq`, and nested fields.
+Use an `assert` block for status, codes, scalars, `isDefined`, `isArray`, `gte` / `eq`, headers, and nested fields.
 
 Use `tests { }` only when JavaScript is required (`find`, `filter`, `every`, computed values). Keep an `assert` for `res.status` even when a `tests` block is required.
 
 ```bru
 assert {
   res.status: eq 200
+  res.body.status: eq healthy
 }
 ```
 
 ## Response Envelope Paths
 
-Follow `/api-response-patterns`.
+Follow `/api-response-patterns`:
 
 - List: `res.body.items`, `res.body.total`
 - Details: `res.body.data.*` (camelCase fields)
-- Error: `res.body.error`, `res.status`
+- Error: `res.body.error`, `res.body.code`, `res.body.requestId`, `res.status`
 
-## Hand-Written Request Shape
+## Request Shape
 
-Match existing numbered folders (`00 Health`, `02 Profile`, `09 Accounts`, `10 Sources`, …):
+Match the existing numbered folders (`00 Health`, `01 Errors`, ...):
 
-- Filename / `meta.name`: `NN-MM Short Title`
-- `docs` with `**Endpoint:**` and `**This test verifies:**` when helpful
-- `{{BASE_URL}}` from environment (localhost **8001** for tests)
-- Auth: Bearer session token or login flow vars from prior requests in the folder
-- New folders need `folder.bru` with `seq`
+- Folder: `NN Title` with a `folder.bru` that sets `seq`
+- File name and `meta.name`: `NN-MM Short Title`
+- `docs` block with `**Endpoint:**` and `**This test verifies:**`
+- `{{baseUrl}}` from the environment; never hard-code the host
+- Send `X-Request-Id` when asserting on `requestId`
 
 ## Reserved `res` Variable
 
-Bruno injects `res` as the **main request response** in `assert`, `script:post-response`, and `tests` blocks. **Never declare `const res`** in scripts that call `bru.sendRequest`.
-
-Use `prefetchRes`, `listRes`, `createRes`, etc.
+Bruno injects `res` as the main response in `assert`, `script:post-response`, and `tests`. **Never declare `const res`** in scripts that call `bru.sendRequest`; use `listRes`, `createRes`, and so on.
 
 ```javascript
-const prefetchRes = await bru.sendRequest({ method: "GET", url: getUrl, headers: auth });
+// Wrong: shadows Bruno's reserved res
+const res = await bru.sendRequest({ method: "GET", url: listUrl });
+
+// Correct
+const listRes = await bru.sendRequest({ method: "GET", url: listUrl });
 ```
 
-## Shared `lib/` Scripts
+Reading `res.body.data.id` in `script:post-response` is correct: that is Bruno's response object, not a local variable.
 
-Helpers live under `tests/bruno/lib/` (for example `bruno-totp`, `bruno-jobs`). In `script:pre-request` / `script:post-response`, require them from the **collection root** only:
+## Prefer Sequential Setup Requests Over Pre-Request Chains
 
-```javascript
-const { generateTotpCode } = require("./lib/bruno-totp/index.cjs");
-```
+When a test needs earlier HTTP steps (create a widget, then update it), add **named setup `.bru` files** that run earlier in the folder (`seq` order) and store state with `bru.setVar` in `script:post-response`. Keep the request under test thin: method, body, and `assert`.
 
-Do **not** use `../lib/...` — Bruno CLI blocks paths that escape the collection sandbox.
+- Prefer this over long `bru.sendRequest` chains in `script:pre-request`: failures point at the step that broke, and there is no URL coupling inside scripts.
+- `bru.runRequest("Request Name")` is fine for reusing an existing named request inside a script, but sequential setup files come first.
+- Never mutate shared seed data that other folders rely on. Create an isolated fixture in a setup request instead.
+- A single prefetch (for example reading the current version for an optimistic-concurrency `PATCH`) may stay in `script:pre-request`.
+
+## Shared Scripts
+
+Put helpers under `apps/api/tests/bruno/lib/` and require them from the collection root (`require("./lib/<name>/index.cjs")`). Do not use `../lib/...`; the Bruno CLI blocks paths that escape the collection.
 
 ## Running
 
-Run the collection yourself from the repo root:
-
 ```bash
-bash src/scripts/tests/bruno.sh
+bash scripts/test-bruno.sh
 ```
 
-It needs the test API on port **8001** (and its Postgres). If the run fails to connect, do not treat that as a test failure: tell the user the test API is down and ask them to start it (for example via `make check`, which runs `setup` first).
+`scripts/test-bruno.sh` reuses a listening API or starts one with `apps/api/.env.local` and stops it afterwards. Verify the target and database are isolated before running. Startup can apply migrations. For readiness failures check PostgreSQL connectivity and migration history, then rerun the affected requests.
 
 ## Related
 

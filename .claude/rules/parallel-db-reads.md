@@ -1,27 +1,33 @@
 ---
 paths:
-  - "src/packages/database/**/*.ts"
-  - "src/packages/core/**/services/**/*.ts"
+  - "packages/database/**/*.rs"
+  - "packages/core/**/services/**/*.rs"
 ---
+
 # Parallel Database Reads
 
-Independent `SELECT` queries outside a transaction may run concurrently via `Promise.all` on `this.db`. Follow the paginated-list pattern: `Promise.all([rowsQuery, countQuery])`.
+Independent `SELECT` queries outside a transaction may run concurrently on the pool with `tokio::try_join!`. Follow the paginated-list pattern:
 
-**Do not** use `Promise.all` inside `db.transaction(async (tx) => …)` — one connection, no parallel benefit.
+```rust
+let (rows, total) = tokio::try_join!(
+    rows_query.fetch_all(&self.pool),
+    count_query.fetch_one(&self.pool),
+)?;
+```
+
+**Do not** run queries concurrently inside a transaction: a `Transaction` is one connection, so there is no benefit (and sqlx needs `&mut` access for each query).
 
 **Do not** parallelize writes without a transaction.
-
-Cap fan-out to a reasonable number of concurrent queries (respect the connection pool size configured in `@ndb/database`). Batch large fan-outs instead of unbounded `Promise.all`.
 
 ## Reads Before Transactions
 
 ```text
-Good:  parallel reads on this.db  →  db.transaction(tx => writes only)
-Bad:   db.transaction(tx => parallel reads + writes)
+Good:  parallel reads on the pool  ->  transaction with writes only
+Bad:   transaction with parallel reads + writes
 ```
 
-Prefetch independent reads outside the transaction. Run a read inside `tx` only when it must share the same snapshot as the writes.
+Prefetch independent reads outside the transaction. Read inside the transaction only when the read must share the snapshot of the writes, or when a decision must be made under a lock: a check-then-write that two requests could race (a first-of-its-kind insert, a guard on the last remaining row of a kind) takes the lock (`pg_advisory_xact_lock` or `SELECT ... FOR UPDATE`) and reads inside the same transaction that writes.
 
 ## Pool Size
 
-Default `DB_POOL_MAX` is **10** in `@ndb/database/env` (Docker-sized). For fan-out above that, use `parallelize` in `src/packages/database/src/repositories/helpers.ts` with `DB_READ_CONCURRENCY` (also 10). Do not assume Lambda-style pool caps for this product.
+`DB_POOL_MAX` is **4** (`packages/database/src/env.rs`). Do not fan out more concurrent queries than the pool holds; for larger fan-outs, bound concurrency (for example `futures::stream::iter(...).buffer_unordered(4)`) instead of an unbounded join.

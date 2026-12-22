@@ -1,43 +1,36 @@
-# OS
-.DS_Store
-Thumbs.db
+# dependencies
+node_modules
 
-# Node
-node_modules/
+# build artifacts
+target
+dist
+out
 
-# Python (tooling scripts)
-__pycache__/
-
-# Build artifacts
-dist/
-out/
-
-# Environment
+# env files
 .env
-.env.*
-!.env.example
-!**/.env.example
-!**/.env.tests
-deploy/env/.env
-deploy/env/api.env
-deploy/env/copilot.env
-deploy/env/postgres.env
-.local
+.env*.local
 
-# Editor
+# Bruno
+.run/
+
+# Claude Code personal overrides
+CLAUDE.local.md
+.claude/settings.local.json
+
+# editor
 .idea
 *.swp
 *.swo
 *~
 
-# Bruno
-.run/
+# os
+.DS_Store
+Thumbs.db
 
-# Temp
+# tmp files
 .#*
 *.tmp
 *.temp
 
-# Python
+# Python (hook scripts)
 __pycache__/
-*.pyc

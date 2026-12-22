@@ -1,9 +1,13 @@
 {
   "recommendations": [
+    "rust-lang.rust-analyzer",
+    "tamasfe.even-better-toml",
     "biomejs.biome",
-    "editorconfig.editorconfig",
     "davidanson.vscode-markdownlint",
-    "usebruno.bruno",
-    "redhat.vscode-yaml"
+    "editorconfig.editorconfig",
+    "redhat.vscode-yaml",
+    "bruno-api-client.bruno",
+    "csstools.postcss",
+    "bradlc.vscode-tailwindcss"
   ]
 }

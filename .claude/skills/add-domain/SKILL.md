@@ -1,125 +1,132 @@
 ---
 name: add-domain
-description: Add a new domain end-to-end in this monorepo (entity, port, service, schema, repo, contract, API route, web client). Use when adding features, CRUD, or new business domains.
+description: Add a new domain end-to-end in this workspace (entity, repository port, service, migration, sqlx repository, contract, API route, web client). Use when adding features, CRUD, or new business domains.
 argument-hint: "<DomainName>"
 ---
 
 # Add Domain
 
-End-to-end workflow for a new business domain: `$ARGUMENTS` (e.g. `Widget`; ask if empty). Follow clean/DDD layering from [docs/adr/001-domain-driven-design.md](../../../docs/adr/001-domain-driven-design.md).
+Use the steps that apply to the requested domain and delivery phase. Follow the [layering decision](../../../docs/adr/001-domain-driven-design.md) for `$ARGUMENTS` (for example `Widget`).
 
 ## Task Progress
 
 ```text
-- [ ] 1. Entity in src/packages/core
-- [ ] 2. Repository port in src/packages/core
-- [ ] 3. Service in src/packages/core
-- [ ] 4. Domain barrel + core index re-export
-- [ ] 5. Drizzle schema in src/packages/database
-- [ ] 6. Developer reviews schema, then runs migrations manually
-- [ ] 7. Drizzle repository implementation
-- [ ] 8. Zod schema in src/packages/platform
-- [ ] 9. API route with OpenAPI
-- [ ] 10. Web API client + page
-- [ ] 11. Colocated tests; run checks
+- [ ] 1. Entity in packages/core
+- [ ] 2. Repository trait (port) in packages/core
+- [ ] 3. Service in packages/core
+- [ ] 4. Domain mod.rs barrel + re-export from core lib.rs
+- [ ] 5. Schema and isolated migration check if persistence changes
+- [ ] 6. sqlx repository in packages/database
+- [ ] 7. Contract DTOs in packages/contracts (Rust + Zod), make contracts
+- [ ] 8. API route with OpenAPI, wired in the composition root
+- [ ] 9. Web API client and page if in scope
+- [ ] 10. Colocated tests, Bruno coverage and applicable checks
 ```
 
 ## Steps
 
 ### 1. Entity
 
-`src/packages/core/src/domains/<name>/entities/<name>.ts`
+`packages/core/src/domains/<name>/entities/<name>.rs` (plus `entities/mod.rs`)
 
-Rich object with construction rules and behaviour. No framework or database imports.
+A struct with private fields, a validating constructor (`Widget::new(input) -> DomainResult<Widget>`), a `restore` constructor for rows read back from storage, getters, and `with_*` methods that return an updated copy. No `axum`, `sqlx`, or `serde` derives tied to the wire format.
 
-### 2. Repository Port
+### 2. Repository Trait (Port)
 
-`src/packages/core/src/domains/<name>/repositories/<name>-repository.ts`
+`packages/core/src/domains/<name>/repositories/<name>_repository.rs`
 
-Interface only. Core depends on this abstraction, not Drizzle.
+```rust
+#[async_trait]
+pub trait WidgetRepository: Send + Sync {
+    async fn get(&self, id: Uuid) -> DomainResult<Option<Widget>>;
+    async fn list(&self, page: PaginationOptions) -> DomainResult<PaginatedResult<Widget>>;
+    async fn save(&self, widget: &Widget) -> DomainResult<()>;
+    async fn delete(&self, id: Uuid) -> DomainResult<()>;
+}
+```
 
-Method names follow the `naming` rule: the type already says `Widget`, so use `get`, `list`, `create`, `update`, `delete` — not `getWidget` or `getWidgetFromId`.
+Use the trait context for method names such as `get`, `list`, `save` and `delete`. Add `uuid` or `chrono` as workspace dependencies in core when needed.
 
 ### 3. Service
 
-`src/packages/core/src/domains/<name>/services/<name>-service.ts`
+`packages/core/src/domains/<name>/services/<name>_service.rs`
 
-Application logic using the repository interface. Throw `DomainError` subclasses with **human-readable** messages — do not return HTTP status codes.
+`pub struct WidgetService { widgets: Arc<dyn WidgetRepository> }` with use-case methods returning `DomainResult<T>`. Fail with `DomainError` variants and **human-readable** messages (`DomainError::not_found("Widget", id.to_string())`, `DomainError::validation("Name is required.").with_field("name")`). Never return HTTP status codes.
 
 ### 4. Domain Barrel
 
-- `src/packages/core/src/domains/<name>/index.ts`
-- Re-export from `src/packages/core/src/index.ts`
+- `packages/core/src/domains/<name>/mod.rs` declares `entities`, `repositories`, `services` and re-exports their public types.
+- Add `pub mod <name>;` to `packages/core/src/domains/mod.rs` and re-export from `packages/core/src/lib.rs`.
 
-### 5. Drizzle Schema
+### 5. Migration
 
-`src/packages/database/src/schema/` (file or folder per aggregate)
+Follow the [SQLx migration rule](../../rules/migrations.md) for the schema, rollback and readonly registry. For a new table, the scaffold command is `make migrations name=create_<name>s`.
 
-Export from `src/packages/database/src/schema/index.ts`. Follow the `postgres-column-alignment` rule in `.claude/rules/`.
+Review the SQL and exercise the change on a disposable database. Continue implementing against the reviewed schema. Leave configured database changes under developer control.
 
-### 6. Migrations (Developer Only)
+### 6. Repository Implementation
 
-Stop after schema and repository changes. Follow the `no-migration-edits` rule in `.claude/rules/`. Developer runs `make migrations name=<domain>` and `bun run --filter @ndb/database migrate`.
+`packages/database/src/repositories/<name>s/sqlx_<name>_repository.rs`
 
-### 7. Repository Implementation
+`pub struct SqlxWidgetRepository { pool: DbPool }` implementing the core trait with runtime-checked queries (`sqlx::query_as::<_, WidgetRow>(...)`), so builds never need a live database. Map rows to entities with `Widget::restore`, and driver errors with `DomainError::internal("database.widgets.<operation>.failed", error)`. Re-export from `packages/database/src/repositories/mod.rs`. Use `tokio::try_join!` for independent reads (see `parallel-db-reads`).
 
-`src/packages/database/src/repositories/<domain>/drizzle-<name>-repository.ts`
+### 7. Contract
 
-Implements the core port. Export from `src/packages/database/src/repositories/index.ts` (no per-folder barrel).
+`packages/contracts/src/<name>.rs`, re-exported from `packages/contracts/src/lib.rs`:
 
-### 8. Platform Schema
+```rust
+#[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetDto { pub id: String, pub name: String, pub created_at: String }
+```
 
-`src/packages/platform/src/http/endpoints/<name>/` (or grouped under an existing module)
+Requests (`CreateWidgetRequest`) and responses get their own types; wrap responses in `ListResponse<T>` / `DetailsResponse<T>` (see `/api-response-patterns`). Then:
 
-Zod schemas for create/update/response payloads. Export from `src/packages/platform/src/index.ts`. Core must **not** import platform.
+- `make contracts` regenerates `packages/contracts/ts/generated/`.
+- Add Zod schemas to `packages/contracts/ts/index.ts` with `satisfies z.ZodType<WidgetDto>`, and re-export the generated types.
 
-Use target envelope helpers from `/api-response-patterns`.
+Core must **not** depend on contracts; map between entity and DTO in the API.
 
-### 9. API Route
+### 8. API Route
 
-`src/apps/api/src/routes/<name>/index.ts`
+`apps/api/src/routes/<name>s.rs` (or a folder with `mod.rs` and `serializer.rs` once it grows)
 
-- Use `ApiRouter` + `.endpoint()` from [`src/apps/api/src/config/router.ts`](../../../src/apps/api/src/config/router.ts)
-- Authenticated resources: `createSessionRouter()` from the same file (global `requireSession` in `createApp`; do not add per-router session middleware)
-- Public endpoints: add exact paths to `PUBLIC_API_PATHS` in [`src/packages/platform/src/http/endpoints/index.ts`](../../../src/packages/platform/src/http/endpoints/index.ts)
-- Request JSON: `jsonBody` / `optionalJsonBody` from [`src/apps/api/src/config/http.ts`](../../../src/apps/api/src/config/http.ts) (not `routes/auth/helpers`)
-- `serializer.ts` beside the router; `schema.parse` on output
-- Mount in [`src/apps/api/src/routes/index.ts`](../../../src/apps/api/src/routes/index.ts); `createApp` imports the barrel only
+- Annotate each handler with `#[utoipa::path(...)]` using contract types for `body`, register with `OpenApiRouter::new().routes(routes!(list, create))`, and merge it in `apps/api/src/routes/mod.rs`.
+- Read bodies with `networthdb_middleware::JsonBody<T>` (not `axum::Json`) so malformed JSON gets the shared `400` body.
+- Return `Result<Json<DetailsResponse<WidgetDto>>, HttpError>`; `?` converts `DomainError`. Deletes return `StatusCode::NO_CONTENT`.
+- In the starter, read `Extension<UserId>` and review additions to `PUBLIC_PATHS` in `packages/middleware/src/auth.rs`. When accounts are enabled, follow the [RSAuth integration boundary](../../rules/rsauth.md) for the caller and guard.
+- Wire the service in the composition root: add a field to `AppState` (`apps/api/src/config/state.rs`) built in `create_app` / `ApiContext::create` from `SqlxWidgetRepository::new(db.clone())`. Handlers never construct repositories.
 
-Wire services in [`src/packages/bootstrap`](../../../src/packages/bootstrap) (`createApiServices` inside `loadApiRuntime`). Use `c.get("services").<name>Service` (e.g. `accountService`). Domain logic stays in core; do not wire repos in route handlers.
+### 9. Web When in Scope
 
-### 10. Web
+- Add the path to `apps/web/src/api/endpoints.ts`.
+- `apps/web/src/api/routes/<name>s.ts`: `fetchWidgets()` etc. via `apiFetch` + the contract schema.
+- `apps/web/src/routes/<name>s/page.tsx` (default export) with `<PageTitle page="Widgets" />`; add a path constant in `apps/web/src/routes/path.ts` and a `<Route>` in `apps/web/src/routes/index.tsx`.
+- Status, empty, and error states: reuse `CenteredPage` and `ErrorView` (give it props when a page needs its own text); `/undraw-illustrations` for new art.
 
-- `src/apps/web/src/utils/api/routes/<name>/` — HTTP GET as `fetchX` via `apiRequest` + platform Zod; `readX` only for in-memory cache
-- Filterable list pages: `useListQuery` + `ListToolbar` (URL `q` for search)
-- `src/apps/web/src/routes/<name>/page.tsx` — default-export route entry (often thin; delegates to `_parts`)
-- `src/apps/web/src/routes/<name>/_parts/**/Content.tsx` — named-export page body; `suspense.tsx` for skeletons (not `loading.tsx`)
-- Dynamic URLs: add `path.<resource>.details(id = ":id")` helpers in [`src/apps/web/src/router/path.ts`](../../../src/apps/web/src/router/path.ts); router uses `path.foo.details()`, links use `path.foo.details(id)`
-- Register in [`src/apps/web/src/router/routes.tsx`](../../../src/apps/web/src/router/routes.tsx); public routes set `app: { public: true }`; unknown URLs use `path.notFound` (`"*"`)
+Use HTTP for API calls. Import product DTOs through `@networthdb/contracts`. [ADR-005](../../../docs/adr/005-authentication-with-rsauth.md) covers provider contracts.
 
-### 11. Tests and Verification
+### 10. Tests and Verification
 
-- Core: colocated `*.test.ts` next to the unit; fakes from `@ndb/core/tests` (never `@tests/core`)
-- API: colocated `*.test.ts` next to the route (discovered via `bun test src tests` in `@ndb/api`)
-- HTTP route tests: `createTestApp` from [`src/apps/api/tests/helpers/create-test-app.ts`](../../../src/apps/api/tests/helpers/create-test-app.ts); use `loginViaApp` when a bearer token is required
-- Bruno folder under `src/apps/api/tests/bruno/` for HTTP workflows
-- Run `bun run type-check`, `bun run test`, `bun x biome check .`, and depcruise yourself; run Bruno if the test API on port 8001 is up
-- The user runs the migration commands from step 6 before route tests that hit the database
+- Core: `#[cfg(test)] mod tests` at the bottom of each entity and service file, using in-memory fakes of the repository trait (put shared fakes behind a `testing` module in core).
+- API: colocated tests with `crate::helpers::testing::{app_with, get, send}` and `tower::ServiceExt::oneshot`.
+- Database: tests that need Postgres are `#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]`.
+- Bruno: a new numbered folder under `apps/api/tests/bruno/` (`/bruno-tests`).
+- Use the [local check matrix](../../../CLAUDE.md#local-checks). Verify database changes and Bruno requests against isolated fixtures.
 
-## Reference: Health Flow (No Full Domain)
+## Reference: Health Flow (No Domain Layer)
 
 | Layer | File |
-| ----- | ---- |
-| Platform | health schemas in `src/packages/platform` |
-| API | `src/apps/api/src/routes/health/` |
-| Web | proxies `/health` |
-
-Use for wiring style; add core/database when introducing business logic.
+| --- | --- |
+| Contract | `packages/contracts/src/health.rs`, `packages/contracts/ts/index.ts` (`healthResponseSchema`) |
+| API route | `apps/api/src/routes/health.rs` (OpenAPI, colocated tests) |
+| Web client | `apps/web/src/api/routes/health.ts` (`apiFetch` + schema parse) |
+| Bruno | `apps/api/tests/bruno/00 Health/` |
 
 ## Related
 
+- Layer boundaries: `/architecture`, [boundaries.config.mjs](../../../boundaries.config.mjs)
 - Response envelopes: `/api-response-patterns`
-- Import boundaries: [dependency-cruiser.config.mjs](../../../dependency-cruiser.config.mjs); `/architecture`
-- Import aliases: `import-paths` rule in `.claude/rules/`
-- Names: `naming` rule in `.claude/rules/`
-- Web tab titles: `document-titles` rule in `.claude/rules/`
+- Error messages and log keys: `/dotted-error-messages`
+- Local rules cover import paths, migrations, column alignment and document titles. See the [workspace guide](../../../CLAUDE.md).

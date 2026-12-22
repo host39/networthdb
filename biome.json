@@ -7,7 +7,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**"]
+    "includes": ["**", "!**/ts/generated", "!**/target"]
   },
   "formatter": {
     "enabled": true,
@@ -18,23 +18,7 @@
   },
   "overrides": [
     {
-      "includes": ["src/apps/web/**"],
-      "css": {
-        "parser": {
-          "cssModules": true,
-          "tailwindDirectives": true
-        }
-      }
-    },
-    {
-      "includes": [
-        "src/apps/web/src/logging.ts",
-        "src/apps/api/src/server.ts",
-        "src/packages/statements/src/cards/validate.ts",
-        "src/packages/platform/src/cards/waivers.ts",
-        "src/packages/database/scripts/**",
-        "deploy/scripts/**"
-      ],
+      "includes": ["scripts/**"],
       "linter": {
         "rules": {
           "suspicious": {
@@ -60,8 +44,8 @@
           "level": "error",
           "options": {
             "paths": {
-              "./*": "Use @<package>/* for internal imports or @ndb/* for cross-package imports.",
-              "../*": "Use @<package>/* for internal imports or @ndb/* for cross-package imports."
+              "./*": "Use @<package>/* for internal imports or @networthdb/* for cross-package imports.",
+              "../*": "Use @<package>/* for internal imports or @networthdb/* for cross-package imports."
             }
           }
         }
@@ -80,6 +64,11 @@
     "formatter": {
       "quoteStyle": "double",
       "trailingCommas": "es5"
+    }
+  },
+  "markdown": {
+    "formatter": {
+      "enabled": false
     }
   }
 }

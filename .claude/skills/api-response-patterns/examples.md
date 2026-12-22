@@ -1,16 +1,16 @@
 # API Response Pattern Examples
 
-camelCase JSON. Lists use root `{ items, total }`; details use `{ data }`; deletes use `204`.
+camelCase JSON. Lists use root `{ items, total }`; details use `{ data }`; deletes return `204`.
 
-## 1. List — `GET /api/v1/categories`
+## 1. List: `GET /api/v1/widgets`
 
 ```json
 {
   "items": [
     {
-      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-      "name": "Groceries",
-      "createdAt": "2026-01-15T12:00:00.000Z"
+      "id": "0193b3c4-5e6f-7a8b-9c0d-1e2f3a4b5c6d",
+      "name": "Sample",
+      "createdAt": "2026-01-15T12:00:00Z"
     }
   ],
   "total": 1
@@ -27,20 +27,15 @@ assert {
 }
 ```
 
-## 2. Details — `GET /api/v1/accounts/{accountId}`
+## 2. Details: `GET /api/v1/widgets/{widgetId}`
 
 ```json
 {
   "data": {
-    "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-    "label": "HDFC Savings",
-    "accountType": "bank",
-    "bank": "HDFC",
-    "openingDate": "2020-01-01",
-    "closingDate": null,
-    "accountNumber": "****1234",
-    "createdAt": "2026-01-10T08:00:00.000Z",
-    "updatedAt": "2026-01-12T14:30:00.000Z"
+    "id": "0193b3c4-5e6f-7a8b-9c0d-1e2f3a4b5c6d",
+    "name": "Sample",
+    "createdAt": "2026-01-15T12:00:00Z",
+    "updatedAt": "2026-01-16T08:30:00Z"
   }
 }
 ```
@@ -51,11 +46,11 @@ Bruno:
 assert {
   res.status: eq 200
   res.body.data.id: isDefined
-  res.body.data.accountType: eq bank
+  res.body.data.name: eq Sample
 }
 ```
 
-## 3. Nullable Details — Valid Absence
+## 3. Nullable Details: Valid Absence
 
 ```json
 {
@@ -65,11 +60,9 @@ assert {
 
 HTTP `200` when the parent exists but the optional child does not.
 
-## 4. Delete — `DELETE /api/v1/categories/{categoryId}`
+## 4. Delete: `DELETE /api/v1/widgets/{widgetId}`
 
 HTTP `204`, empty body.
-
-Bruno:
 
 ```bru
 assert {
@@ -77,36 +70,50 @@ assert {
 }
 ```
 
-## 5. Health — `GET /health`
+## 5. Health: `GET /health`
 
 ```json
 {
-  "ok": true
+  "status": "healthy"
 }
 ```
 
-Not wrapped in `{ data }`.
+Not wrapped in `{ data }`. Readiness (`GET /health/ready`) adds `"database": "up"` and returns `503` with `"status": "unhealthy", "database": "down"` when Postgres is unreachable.
 
-## 6. Error — Validation
+## 6. Error: Validation
 
 HTTP `400`:
 
 ```json
 {
-  "error": "Bank name is required.",
+  "error": "Name is required.",
   "code": "VALIDATION_ERROR",
-  "field": "bank"
+  "field": "name",
+  "requestId": "6f1c2d3e-4b5a-6978-8a9b-0c1d2e3f4a5b"
 }
 ```
 
-## 7. Error — Unauthorized
+## 7. Error: Not Found
 
-HTTP `401`:
+HTTP `404`:
+
+```json
+{
+  "error": "Widget with id '0193b3c4' not found",
+  "code": "ENTITY_NOT_FOUND",
+  "details": { "entityName": "Widget", "entityId": "0193b3c4" },
+  "requestId": "6f1c2d3e-4b5a-6978-8a9b-0c1d2e3f4a5b"
+}
+```
+
+## 8. Error: Unauthorized
+
+HTTP `401` (auth enabled, token rejected):
 
 ```json
 {
   "error": "Unauthorized",
   "code": "UNAUTHORIZED",
-  "details": { "reason": "..." }
+  "requestId": "6f1c2d3e-4b5a-6978-8a9b-0c1d2e3f4a5b"
 }
 ```

@@ -1,39 +1,38 @@
 ---
 paths:
-  - "src/apps/web/**/*.{ts,tsx}"
+  - "apps/web/**/*.{ts,tsx}"
 ---
+
 # Document Titles (Web)
 
-Browser tab titles use **`NetworthDB | <Action>`**. This rule applies to the web app document title — not Markdown headings (see the `markdown-title-case` rule).
+Browser tab titles use **`NetworthDB | <Action>`**. This rule applies to the web app document title, not Markdown headings (see the `markdown-title-case` rule).
 
 ## Component
 
-Use [`PageTitle`](../../src/apps/web/src/components/Layout/PageTitle.tsx) from `@web/components/Layout/PageTitle`:
+Use [`PageTitle`](../../apps/web/src/components/Layout/PageTitle.tsx) from `@web/components/Layout/PageTitle`. React hoists the rendered `<title>` into `<head>`:
 
 ```tsx
 import { PageTitle } from "@web/components/Layout/PageTitle";
 
-export default function CategoriesPage() {
+export default function WidgetsPage() {
   return (
     <>
-      <PageTitle page="Categories" />
+      <PageTitle page="Widgets" />
       {/* ... */}
     </>
   );
 }
 ```
 
-- **Home / default** — `<PageTitle />` or omit `page` for plain `NetworthDB` (match `html.title` in Rsbuild config when set).
-- **Action** — short page label in **title case** (`Sign In`, `Page Not Found`, `Account Details`).
+- **Home / default**: `<PageTitle />` renders plain `NetworthDB` (matches `html.title` in `apps/web/rsbuild.config.ts`).
+- **Action**: a short page label in **title case** (`Page Not Found`, `Widget Details`).
+- Do not set `document.title` in effects.
 
 ```tsx
 // BAD
-<PageTitle page="sign in" />
-<PageTitle page="account recovery" />
+<PageTitle page="page not found" />
+useEffect(() => { document.title = "Widgets"; }, []);
 
 // GOOD
-<PageTitle page="Sign In" />
-<PageTitle page="Account Recovery" />
+<PageTitle page="Page Not Found" />
 ```
-
-For routes that cannot use React Helmet-style components, set `document.title` to the same pattern: `NetworthDB | Sign In`.
