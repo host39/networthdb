@@ -67,15 +67,17 @@ jobs:
         with:
           key: desktop
           workspaces: packages/native -> target
+          # A release builds without the cache other runs wrote.
+          lookup-only: ${{ github.event_name == 'release' }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 # zizmor: ignore[cache-poisoning]
         with:
           node-version-file: .nvmrc
-          cache: pnpm
+          cache: ${{ github.event_name != 'release' && 'pnpm' || '' }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -126,22 +128,26 @@ jobs:
         with:
           key: android
           workspaces: packages/native -> target
+          # A release builds without the cache other runs wrote.
+          lookup-only: ${{ github.event_name == 'release' }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 # zizmor: ignore[cache-poisoning]
         with:
           node-version-file: .nvmrc
-          cache: pnpm
+          cache: ${{ github.event_name != 'release' && 'pnpm' || '' }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Build the APK
         run: |
-          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          # Tauri is not tried with a newer one.
+          NDK_HOME="$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -name '29.*' | sort -V | tail -n 1)"
+          export NDK_HOME
           make apk
 
       - name: Keep the APK
