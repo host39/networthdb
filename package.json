@@ -2,7 +2,7 @@
   "name": "networthdb",
   "version": "0.0.0",
   "private": true,
-  "license": "AGPL-3.0-only",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "packageManager": "pnpm@10.33.0",
   "scripts": {
     "dev": "pnpm --parallel -r dev",

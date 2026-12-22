@@ -116,4 +116,4 @@ See [docs/env.md](./docs/env.md) for the full reference. `make setup` copies `ap
 
 ## License
 
-[GNU Affero General Public License 3.0](./LICENSE).
+[PolyForm Noncommercial License 1.0.0](./LICENSE). Noncommercial use, changes, and redistribution are allowed as long as the license terms and the `Required Notice` line travel with the code. Commercial use needs a separate license from the copyright holder.
