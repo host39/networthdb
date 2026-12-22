@@ -2,7 +2,7 @@
   "name": "@networthdb/contracts",
   "version": "0.0.0",
   "private": true,
-  "license": "AGPL-3.0-only",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "exports": {
     ".": "./ts/index.ts"
