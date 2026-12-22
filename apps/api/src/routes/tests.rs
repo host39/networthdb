@@ -964,3 +964,267 @@ async fn without_files(backup: &[u8]) -> Vec<u8> {
     partial.extend(writer.finish().await.expect("finished"));
     partial
 }
+
+/// An access token of `client`, for the MCP server.
+async fn access_token(client: &Client, scopes: Value) -> (String, String) {
+    let request = json!({ "name": "Assistant", "scopes": scopes, "expiresInDays": 1 });
+    let created = client.post("/api/auth/tokens", request).await.ok();
+    let token = created["token"].as_str().expect("token");
+    (id(&created["accessToken"]), token.to_owned())
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn access_tokens_reach_what_their_scopes_say() {
+    let server = Server::start().await;
+    let owner = Owner::new(&server, "owner").await;
+    let (_, reads) = access_token(&owner.client, json!(["read"])).await;
+    let (revoked, writes) = access_token(&owner.client, json!(["write"])).await;
+    let reader = owner.client.with_token(reads);
+    let writer = owner.client.with_token(writes);
+
+    assert_eq!(reader.get("/api/v1/accounts").await.ok()["total"], 2);
+    let tag = json!({ "name": "Trip" });
+    let response = reader.post("/api/v1/tags", tag.clone()).await;
+    response.refused(StatusCode::FORBIDDEN, "FORBIDDEN");
+    writer.post("/api/v1/tags", tag).await.ok();
+    let response = writer.get("/api/v1/tags").await;
+    response.refused(StatusCode::FORBIDDEN, "FORBIDDEN");
+
+    let password = json!({ "password": "correct horse battery" });
+    for client in [&reader, &writer] {
+        for path in [
+            "/api/v1/sources",
+            "/api/v1/settings",
+            "/api/auth/tokens",
+            "/api/auth/sessions",
+        ] {
+            let response = client.get(path).await;
+            response.refused(StatusCode::UNAUTHORIZED, "UNAUTHORIZED");
+        }
+        let export = client.post("/api/v1/backup/export", password.clone()).await;
+        export.refused(StatusCode::UNAUTHORIZED, "UNAUTHORIZED");
+    }
+
+    let revoke = format!("/api/auth/tokens/{revoked}");
+    owner.client.delete(&revoke).await;
+    let response = writer.post("/api/v1/tags", json!({ "name": "Late" })).await;
+    response.refused(StatusCode::UNAUTHORIZED, "UNAUTHORIZED");
+    server.database.drop().await;
+}
+
+/// The MCP server, connected to the API over a socket.
+struct Assistant(networthdb_mcp::Server);
+
+impl Assistant {
+    async fn new(server: &Server, token: &str) -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0");
+        let listener = listener.await.expect("port");
+        let address = format!("http://{}", listener.local_addr().expect("address"));
+        let app = server.app.clone();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let client = networthdb_mcp::Client::new(&address, token).expect("client");
+        Self(networthdb_mcp::Server::new(client))
+    }
+
+    async fn call(&self, name: &str, arguments: Value) -> Result<Value, String> {
+        let params = json!({ "name": name, "arguments": arguments });
+        let message = json!({ "id": 1, "method": "tools/call", "params": params });
+        let answer = self.0.handle(&message).await.expect("answer");
+        let result = &answer["result"];
+        let text = result["content"][0]["text"].as_str().expect("text");
+        if result["isError"] == true {
+            return Err(text.to_owned());
+        }
+        Ok(serde_json::from_str(text).unwrap_or(Value::Null))
+    }
+
+    /// The `data` of an answer.
+    async fn data(&self, name: &str, arguments: Value) -> Value {
+        let answer = self.call(name, arguments).await;
+        answer.unwrap_or_else(|reason| panic!("{name}: {reason}"))["data"].take()
+    }
+
+    async fn total(&self, name: &str, arguments: Value) -> Value {
+        let answer = self.call(name, arguments).await;
+        answer.unwrap_or_else(|reason| panic!("{name}: {reason}"))["total"].take()
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn the_mcp_tools_work_with_the_ledger() {
+    let server = Server::start().await;
+    let owner = Owner::new(&server, "owner").await;
+    let (_, token) = access_token(&owner.client, json!(["read", "write"])).await;
+    let assistant = Assistant::new(&server, &token).await;
+
+    let mut card = bank("HDFC");
+    card["accountType"] = json!("credit_card");
+    card["passwords"] = json!(["statement password"]);
+    let account = assistant.data("accounts_create", card).await;
+    assert_eq!(account["hasPasswords"], true);
+    assert_eq!(account.get("passwords"), None);
+    let account = id(&account);
+    let closing = json!({ "id": account, "closingDate": "2030-01-01" });
+    let patched = assistant.data("accounts_patch", closing).await;
+    assert_eq!(patched["closingDate"], "2030-01-01");
+    let got = assistant
+        .data("accounts_get", json!({ "id": account }))
+        .await;
+    assert_eq!(got, patched);
+    let closed = assistant.total("accounts_list", json!({ "q": "HDFC", "status": "all" }));
+    assert_eq!(closed.await, 2);
+    assert_eq!(assistant.total("accounts_system", json!({})).await, 4);
+    let overview = assistant.data("accounts_metadata", json!({ "id": account }));
+    assert_eq!(overview.await["statements"], json!([]));
+
+    let food = json!({ "name": "Eating" });
+    let food = id(&assistant.data("categories_create", food).await);
+    let shop = json!({ "name": "Shop", "parentId": food });
+    let shop = id(&assistant.data("categories_create", shop).await);
+    let renamed = json!({ "id": shop, "name": "Groceries" });
+    let renamed = assistant.data("categories_patch", renamed).await;
+    assert_eq!(renamed["name"], "Groceries");
+    let children = json!({ "parentId": food });
+    assert_eq!(assistant.total("categories_list", children).await, 1);
+    let tag = id(&assistant.data("tags_create", json!({ "name": "a" })).await);
+    let renamed = json!({ "id": tag, "name": "Trip" });
+    assistant.data("tags_patch", renamed).await;
+    assert_eq!(assistant.total("tags_list", json!({ "q": "tri" })).await, 1);
+
+    let with = |mut arguments: Value, more: Value| {
+        let more = more.as_object().expect("arguments").clone();
+        arguments.as_object_mut().expect("arguments").extend(more);
+        arguments
+    };
+    let payment = owner.payment("2024-06-10", 10000, &owner.expense);
+    let here = json!({ "id": owner.bank });
+    let added = with(payment.clone(), here.clone());
+    let added = id(&assistant.data("transactions_create", added).await);
+    let changed = json!({ "id": owner.bank, "transactionId": added, "categoryId": food });
+    let changed = with(payment.clone(), changed);
+    let changed = assistant.data("transactions_patch", changed).await;
+    assert_eq!(changed["category"]["name"], "Eating");
+    let import = assistant.data("transactions_import_create", here.clone());
+    let import = id(&import.await);
+    let batch = json!({ "id": owner.bank, "importId": import, "items": [payment, payment] });
+    assert_eq!(assistant.total("transactions_batch", batch).await, 2);
+    let filter = json!({ "id": owner.bank, "categoryId": food, "amountMin": 1, "limit": 1 });
+    let found = assistant.total("transactions_list", filter).await;
+    assert_eq!(found, 1);
+    let bulk = with(payment, json!({ "id": added, "tagIds": [tag] }));
+    let bulk = json!({ "id": owner.bank, "items": [bulk] });
+    assert_eq!(
+        assistant.data("transactions_bulk", bulk).await["updated"],
+        1
+    );
+    let june = json!({ "from": "2024-06-01", "to": "2024-06-30" });
+    let summary = with(here.clone(), june.clone());
+    let summary = assistant.data("transactions_summary", summary).await;
+    assert_eq!(summary["closing"], -30000);
+    let balance = with(here.clone(), json!({ "on": "2024-06-09" }));
+    let balance = assistant.data("transactions_balance", balance).await;
+    assert_eq!(balance["balance"], 0);
+    let dashboard = assistant.data("dashboard_get", june).await;
+    assert_eq!(dashboard["cashflow"]["spend"], 30000);
+
+    let group = json!({ "title": "Rules" });
+    let group = id(&assistant.data("rule_groups_create", group).await);
+    let renamed = json!({ "id": group, "title": "Shops" });
+    assistant.data("rule_groups_patch", renamed).await;
+    let got = assistant.data("rule_groups_get", json!({ "id": group }));
+    assert_eq!(got.await["title"], "Shops");
+    assert_eq!(assistant.total("rule_groups_list", json!({})).await, 1);
+    let rule = json!({
+        "groupId": group,
+        "title": "Payments",
+        "when": { "type": "description_contains", "value": "pay" },
+        "actions": [{ "type": "set_category", "categoryId": food }],
+    });
+    let rule = id(&assistant.data("rules_create", rule).await);
+    let patch = json!({ "id": rule, "runOnCreate": false });
+    let patched = assistant.data("rules_patch", patch).await;
+    let got = assistant.data("rules_get", json!({ "id": rule })).await;
+    assert_eq!(got, patched);
+    let listed = assistant.total("rules_list", json!({ "groupId": group }));
+    assert_eq!(listed.await, 1);
+    let sample = owner.payment("2024-06-10", 1, &owner.expense);
+    let sample = with(sample, json!({ "id": rule }));
+    assert_eq!(assistant.data("rules_test", sample).await["matched"], true);
+    let dry = json!({ "id": rule, "dryRun": true });
+    assert_eq!(assistant.data("rules_apply", dry).await["mutated"], 3);
+    let apply = json!({ "id": group });
+    let applied = assistant.data("rule_groups_apply", apply).await;
+    assert_eq!(applied["mutated"], 3);
+
+    for (tool, arguments) in [
+        ("rules_delete", json!({ "id": rule })),
+        ("rule_groups_delete", json!({ "id": group })),
+        ("tags_delete", json!({ "id": tag })),
+        ("categories_delete", json!({ "id": food })),
+        (
+            "transactions_delete",
+            json!({ "id": owner.bank, "transactionId": added }),
+        ),
+        (
+            "transactions_import_delete",
+            json!({ "id": owner.bank, "importId": import }),
+        ),
+        ("accounts_delete", json!({ "id": account })),
+    ] {
+        assert_eq!(assistant.call(tool, arguments).await, Ok(Value::Null));
+    }
+    assert_eq!(assistant.total("transactions_list", here).await, 0);
+    let missing = assistant.call("rules_get", json!({ "id": rule })).await;
+    assert!(missing.expect_err("gone").contains("not found"));
+    server.database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn the_mcp_tools_follow_jobs_and_scopes() {
+    let shared = profile_with_mails();
+    let server = Server::start_with(AppConfig {
+        thunderbird: Some(shared.path().to_owned()),
+        ..config()
+    })
+    .await;
+    let owner = Owner::new(&server, "owner").await;
+    let (_, token) = access_token(&owner.client, json!(["read"])).await;
+    let reader = Assistant::new(&server, &token).await;
+    let start = json!({ "id": owner.card("example").await });
+    let refused = reader.call("statements_sync", start.clone()).await;
+    assert!(refused.is_err(), "{refused:?}");
+    let refused = reader.call("tags_create", json!({ "name": "Trip" })).await;
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(reader.total("tags_list", json!({})).await, 0);
+
+    let source = json!({
+        "label": "Mail",
+        "settings": { "kind": "thunderbird", "profile": "home" },
+    });
+    owner.client.post("/api/v1/sources", source).await.ok();
+    let (_, token) = access_token(&owner.client, json!(["read", "write"])).await;
+    let assistant = Assistant::new(&server, &token).await;
+    let job = assistant.data("statements_sync", start).await;
+    let job = json!({ "id": id(&job) });
+    let ended = assistant.data("jobs_wait", job.clone()).await;
+    assert_eq!(ended["status"], "completed", "{ended}");
+    assert_eq!(assistant.data("jobs_get", job).await, ended);
+    assert_eq!(assistant.total("jobs_list", json!({})).await, 1);
+
+    let cards = assistant.total("credit_cards_catalog_list", json!({}));
+    assert_eq!(cards.await, 27);
+    let easy = json!({ "bank": "bob", "variant": "easy" });
+    let easy = assistant.data("credit_cards_catalog_get", easy).await;
+    assert_eq!(easy["displayName"], "Easy Shopping");
+    let slot = json!({ "slot": "fees.joining" });
+    let compared = assistant.total("credit_cards_benefits_get", slot).await;
+    assert_eq!(compared, 27);
+    let revoked = Assistant::new(&server, "rsauth_pat_revoked").await;
+    let refused = revoked.call("tags_list", json!({})).await;
+    let refused = refused.expect_err("no account");
+    assert!(refused.contains("access token"), "{refused}");
+    server.database.drop().await;
+}

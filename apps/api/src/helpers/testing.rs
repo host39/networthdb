@@ -58,6 +58,7 @@ fn auth_vars(opaque_setup: &str) -> HashMap<String, String> {
         ),
         ("AUTH_SETUP_TOKEN", SETUP_TOKEN),
         ("AUTH_REGISTRATION", "open"),
+        ("AUTH_ACCESS_TOKENS", "true"),
     ]
     .map(|(name, value)| (name.to_owned(), value.to_owned()))
     .into()
@@ -161,6 +162,13 @@ pub struct Client {
 }
 
 impl Client {
+    pub fn with_token(&self, token: String) -> Self {
+        Self {
+            app: self.app.clone(),
+            token,
+        }
+    }
+
     pub async fn get(&self, uri: &str) -> TestResponse {
         self.call("GET", uri, "application/json", Body::empty())
             .await

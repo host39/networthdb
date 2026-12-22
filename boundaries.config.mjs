@@ -102,6 +102,13 @@ export default {
       to: ["networthdb-api", "networthdb-contracts", "networthdb-middleware", "axum"],
     },
     {
+      name: "mcp-no-server",
+      severity: "error",
+      comment: "apps/mcp is a client of the API: it must not depend on the server's crates",
+      from: "networthdb-mcp",
+      to: ["networthdb-api", "networthdb-core", "networthdb-database", "axum", "sqlx"],
+    },
+    {
       name: "middleware-no-database",
       severity: "error",
       comment: "packages/middleware must not depend on packages/database",

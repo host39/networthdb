@@ -3,12 +3,40 @@
 //! The API mounts rsauth's router under `/api` and its guard in front of `/api/v1`. Handlers
 //! behind the guard take a [`Caller`], so they never name rsauth types.
 
-use axum::extract::FromRequestParts;
+use axum::extract::{FromRequestParts, Request, State};
+use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
 use networthdb_core::UserId;
-use rsauth::AuthUser;
+use rsauth::{ACCESS_TOKEN_PREFIX, AuthUser, Guard, Scope, bearer};
+use tower::{Layer, ServiceExt};
 
 use crate::error_handler::HttpError;
+
+/// Stands in front of routes that serve people and programs alike. A session passes `guard`. An
+/// access token (`docs/mcp.md`) needs the scope `read` for a `GET` and `write` for all else.
+pub async fn session_or_token(
+    State(guard): State<Guard>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let header = request.headers().get(AUTHORIZATION);
+    let credential = header
+        .and_then(|value| value.to_str().ok())
+        .and_then(bearer);
+    let guard = match credential {
+        Some(token) if token.starts_with(ACCESS_TOKEN_PREFIX) => {
+            guard.scope(if request.method().is_safe() {
+                Scope::Read
+            } else {
+                Scope::Write
+            })
+        }
+        _ => guard,
+    };
+    guard.layer(next).oneshot(request).await.into_response()
+}
 
 /// The signed-in caller of a guarded route. The guard reads the account and the session on every
 /// request, so a disabled account or a revoked session loses access at once.

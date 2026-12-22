@@ -19,7 +19,7 @@ pub mod transactions;
 use axum::extract::DefaultBodyLimit;
 use axum::middleware::from_fn_with_state;
 use networthdb_contracts::{DetailsResponse, ErrorResponse, ListResponse};
-use networthdb_middleware::{REQUEST_TIMEOUT, deadline};
+use networthdb_middleware::{REQUEST_TIMEOUT, deadline, session_or_token};
 use rsauth::RsAuth;
 use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
@@ -57,19 +57,25 @@ pub struct ApiDoc;
 ///
 /// - `/`, `/health`, `/health/ready`: public
 /// - `/api/auth/*`, `/api/admin/*`: rsauth's own routes
-/// - `/api/v1/*`: behind rsauth's guard
+/// - `/api/v1/*`: for sessions and access tokens
+/// - `/api/v1/backup/*`, `/api/v1/settings`, `/api/v1/sources/*`: for sessions only. A backup is
+///   every record at once, and a mail source says where the server sends a password.
 pub fn router(auth: &RsAuth) -> OpenApiRouter<AppState> {
     let v1 = accounts::router()
         .merge(cards::router())
         .merge(dashboard::router())
-        .merge(mail::router())
+        .merge(mail::jobs())
         .merge(rules::router())
-        .merge(settings::router())
         .merge(statements::router())
         .merge(taxonomy::router())
         .merge(transactions::router())
-        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
-        .route_layer(auth.guard());
+        .route_layer(from_fn_with_state(auth.guard(), session_or_token))
+        .merge(
+            mail::sources()
+                .merge(settings::router())
+                .route_layer(auth.guard()),
+        )
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES));
     let usual = OpenApiRouter::with_openapi(ApiDoc::openapi())
         .merge(health::router())
         .nest("/api", auth.router())

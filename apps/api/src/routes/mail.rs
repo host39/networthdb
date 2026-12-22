@@ -16,10 +16,14 @@ use crate::routes::{details, list};
 
 const IMAPS_PORT: u16 = 993;
 
-pub fn router() -> OpenApiRouter<AppState> {
+pub fn sources() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_sources, create_source))
         .routes(routes!(update_source, delete_source))
+}
+
+pub fn jobs() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
         .routes(routes!(sync_account))
         .routes(routes!(list_jobs))
         .routes(routes!(get_job))

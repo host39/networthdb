@@ -73,6 +73,7 @@ See [local checks](CLAUDE.md#local-checks) for Postgres and Bruno integration te
 | --- | --- | --- |
 | `apps/api` | `networthdb-api` | axum HTTP server, composition root, OpenAPI routes and manual migration command |
 | `apps/import` | `networthdb-import` | Copies the data of the Node app, once ([how](./docs/import.md)) |
+| `apps/mcp` | `networthdb-mcp` | MCP server on the user's device, a client of the API for AI assistants ([how](./docs/mcp.md)) |
 | `apps/web` | `@networthdb/web` | Rsbuild and React Router SPA |
 | `packages/core` | `networthdb-core` | Domain entities, services, ports, shared errors and types |
 | `packages/database` | `networthdb-database` | Postgres pool, env, migrations, seed, sqlx repositories |
@@ -97,6 +98,7 @@ See [docs/env.md](./docs/env.md) for the full reference. `make setup` copies `ap
 
 - **Product**: [idea](./docs/product/idea.md) and [requirements](./docs/product/requirements.md)
 - **Move from the Node app**: [workflow inventory](./docs/parity.md) and [import](./docs/import.md)
+- **Use it from an AI assistant**: [MCP server](./docs/mcp.md)
 - **Architecture**: [docs/adr/001-domain-driven-design.md](./docs/adr/001-domain-driven-design.md) (layering, dependency rules, adding a domain end to end)
 - **Rust backend stack**: [docs/adr/003-rust-backend-stack.md](./docs/adr/003-rust-backend-stack.md)
 - **Contracts shared with the web app**: [docs/adr/004-contracts-and-type-sharing.md](./docs/adr/004-contracts-and-type-sharing.md)

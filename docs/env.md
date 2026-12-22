@@ -51,7 +51,7 @@ The manual commands and `seed` use the database connection settings above. Only 
 
 ## Authentication
 
-Sign-in is [rsauth](https://github.com/atb00ker/rsauth) ([ADR-005](./adr/005-authentication-with-rsauth.md)). Its routes are under `/api/auth` and `/api/admin`; every `/api/v1` route needs `Authorization: Bearer <session token>`. The first account becomes the administrator with the setup token. These are the settings you need; the [rsauth reference](https://github.com/atb00ker/rsauth/blob/main/docs/reference.md) has the rest.
+Sign-in is [rsauth](https://github.com/atb00ker/rsauth) ([ADR-005](./adr/005-authentication-with-rsauth.md)). Its routes are under `/api/auth` and `/api/admin`; every `/api/v1` route needs `Authorization: Bearer <session token>`, or an [access token](./mcp.md#access-tokens) on most of them. The first account becomes the administrator with the setup token. These are the settings you need; the [rsauth reference](https://github.com/atb00ker/rsauth/blob/main/docs/reference.md) has the rest.
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
@@ -60,6 +60,8 @@ Sign-in is [rsauth](https://github.com/atb00ker/rsauth) ([ADR-005](./adr/005-aut
 | `AUTH_SETUP_TOKEN` | No | random, logged once at startup | Makes the first account the administrator |
 | `AUTH_REGISTRATION` | No | `off` | Sign-ups after the first account: `off`, `pending` (an administrator approves) or `open` |
 | `AUTH_OPAQUE_ENROLL_HOURS` | No | `72` | How long an enrollment token is valid |
+| `AUTH_ACCESS_TOKENS` | No | `false` | `true` lets people make access tokens, which the [MCP server](./mcp.md) needs |
+| `AUTH_ACCESS_TOKEN_MAX_DAYS` | No | `365` | Longest life of a new access token |
 | `AUTH_TRUSTED_PROXIES` | Behind a proxy | none | Addresses of the reverse proxy. Without it every client shares one address in the rate limits |
 
 The values in `.env.sample` are public. Make your own for every installation.
@@ -71,6 +73,15 @@ Public routes (no token required): `/`, `/health`, `/health/ready` and the sign-
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `PUBLIC_API_URL` | No | `http://localhost:3000` | Base URL for API requests from the browser (inlined at build time) |
+
+## MCP Server
+
+The AI client passes these to the [MCP server](./mcp.md) that it starts.
+
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `NETWORTHDB_URL` | Yes | none | Address of the API, `https://money.example.com`. `http://` works for `localhost` only |
+| `NETWORTHDB_TOKEN` | Yes | none | Access token |
 
 ## Import
 

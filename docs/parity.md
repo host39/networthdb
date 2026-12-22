@@ -35,7 +35,7 @@ What the Node app did, what the Rust service does with it, and which records pro
 | Reading the PDF, CSV, Excel and ZIP statements of ten banks | `statements/src/banks` | Done |
 | Statements from mail, background jobs | `core/src/domains/sources`, `jobs` | Done |
 | Backup archive | `core/src/domains/account/backup` | Done |
-| MCP server | `mcp/src` | Follow-up [#13](https://github.com/host39/networthdb/issues/13) |
+| MCP server | `mcp/src` | Done ([tools](./mcp.md)) |
 | Credit card benefit catalogs | `platform/data/credit-cards`, `platform/src/cards` | Done |
 | Web app | `apps/web` | [#6](https://github.com/host39/networthdb/issues/6) |
 
@@ -84,6 +84,9 @@ The import and the parity tests use made-up records with these shapes. A check o
 | Card catalogs answer with a list of benefits instead of nested groups, and their fields are camelCase | One shape for every benefit, and the same names as the rest of the API |
 | A credit card changes its label only when its bank, variant or type changes | Labels of imported accounts stay |
 | No warning when the PDF and the workbook of a month differ | The workbook wins, as before; the alerts of the Node app are gone |
+| The MCP server signs in with an access token of limited scope, not with a password in the chat | A password never reaches a model, and a token can be revoked |
+| The MCP server has no tools for backups, mail sources, the profile, users or files on the device | Too much to lose when a model is misled |
+| The MCP server has no SQL tool; `dashboard_get` answers what its prompts used SQL for | It would need the database on the user's device |
 | `mutated` counts only transactions that a rule really changed | The old count included rules that matched and changed nothing |
 | Replacing a transaction is a `PUT` with every field | The old `PATCH` needed every field too |
 | Categories, tags and rules are returned whole, without paging | A person has a few dozen |
