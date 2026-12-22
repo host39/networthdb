@@ -1,0 +1,76 @@
+/* The start screen: drawn once, then only its parts move. It fades in after a moment, so a quick
+   start does not flash. */
+.app-loading {
+  --cycle: 3.2s;
+  --art-accent: var(--accent);
+  --art-line: var(--line-strong);
+  --art-text: var(--muted);
+  --art-panel: var(--surface);
+  display: flex;
+  min-height: 100dvh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  padding: 1rem;
+  color: var(--art-text);
+  font-size: 0.875rem;
+  animation: start-in 0.3s ease-out 0.15s both;
+}
+
+.app-loading .app-loading-art {
+  width: 9rem;
+  height: 6rem;
+  overflow: visible;
+}
+
+.app-loading-art * {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.art-line {
+  fill: var(--art-line);
+}
+
+.art-accent {
+  fill: var(--art-accent);
+}
+
+.art-panel {
+  fill: var(--art-panel);
+  stroke: var(--art-line);
+  stroke-width: 2;
+}
+
+.art-rise {
+  transform-origin: bottom;
+  animation: art-rise var(--cycle) cubic-bezier(0.3, 0, 0.2, 1) infinite both;
+}
+
+@keyframes start-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes art-rise {
+  0% {
+    transform: scaleY(0.1);
+  }
+  18%,
+  60% {
+    transform: scaleY(1);
+  }
+  78%,
+  100% {
+    transform: scaleY(0.1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-loading,
+  .app-loading * {
+    animation: none;
+  }
+}
