@@ -21,6 +21,10 @@ pub struct TransactionFilter {
     pub tag_id: Option<Uuid>,
     pub source_account_id: Option<Uuid>,
     pub destination_account_id: Option<Uuid>,
+    /// Either side too, beside `account_id`: what moved between the two.
+    pub counterpart_account_id: Option<Uuid>,
+    /// Only spending without a category.
+    pub uncategorized_spend: bool,
     pub amount_min: Option<i64>,
     pub amount_max: Option<i64>,
 }

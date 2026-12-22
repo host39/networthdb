@@ -74,6 +74,16 @@ impl LedgerService {
         self.ledger.list(user, &filter, Some(page)).await
     }
 
+    /// Transactions of every account of the user.
+    pub async fn list_all(
+        &self,
+        user: UserId,
+        filter: TransactionFilter,
+        page: PaginationOptions,
+    ) -> DomainResult<PaginatedResult<Transaction>> {
+        self.ledger.list(user, &filter, Some(page)).await
+    }
+
     pub async fn balance(&self, user: UserId, account: Uuid, on: Date) -> DomainResult<i64> {
         self.accounts.get(user, account).await?;
         let balances = self.ledger.balances(user, on).await?;

@@ -2497,6 +2497,7 @@ dependencies = [
  "rsauth-crypto",
  "rsauth-opaque",
  "rsauth-postgres",
+ "rsauth-webauthn",
  "sqlx",
  "thiserror 2.0.21",
  "tracing",
@@ -2588,6 +2589,17 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "rsauth-webauthn"
+version = "0.1.0"
+source = "git+https://github.com/atb00ker/rsauth?rev=a9a58dbf7df49645a9029dc4f34cbd503c69746e#a9a58dbf7df49645a9029dc4f34cbd503c69746e"
+dependencies = [
+ "ring",
+ "rsauth-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -3,7 +3,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use networthdb_contracts::{
     ApplyReport, ApplyRulesRequest, CreateRuleGroupRequest, CreateRuleRequest, DetailsResponse,
-    ErrorResponse, ListResponse, Rule, RuleGroup, RuleTest, TransactionInput,
+    ErrorResponse, ListResponse, Rule, RuleGroup, RuleTest, TestRuleRequest, TransactionInput,
     UpdateRuleGroupRequest, UpdateRuleRequest,
 };
 use networthdb_core::domains::ledger::repositories::TransactionFilter;
@@ -35,6 +35,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(get_rule, update_rule, delete_rule))
         .routes(routes!(apply_rule))
         .routes(routes!(test_rule))
+        .routes(routes!(test_rule_draft))
 }
 
 #[utoipa::path(
@@ -346,11 +347,40 @@ async fn test_rule(
 ) -> Result<Json<DetailsResponse<RuleTest>>, HttpError> {
     let rules = &state.services.rules;
     let test = rules.test(user, id, core_input(body), None).await?;
-    Ok(details(RuleTest {
+    Ok(details(test_contract(test)?))
+}
+
+#[utoipa::path(
+    post,
+    path = "/rules/test",
+    tag = "rules",
+    security(("bearerAuth" = [])),
+    request_body= TestRuleRequest,
+    responses(
+        (status = OK, description = "What the rule would do to this transaction. Nothing is saved", body = DetailsResponse<RuleTest>),
+        (status = "4XX", description = "Refused", body = ErrorResponse)
+    )
+)]
+async fn test_rule_draft(
+    State(state): State<AppState>,
+    Caller(user): Caller,
+    JsonBody(body): JsonBody<TestRuleRequest>,
+) -> Result<Json<DetailsResponse<RuleTest>>, HttpError> {
+    let when = Condition::parse(&body.when)?;
+    let actions = parse_actions(&Value::Array(body.actions))?;
+    let rules = &state.services.rules;
+    let test = rules
+        .test_draft(user, when, actions, core_input(body.transaction))
+        .await?;
+    Ok(details(test_contract(test)?))
+}
+
+fn test_contract(test: services::RuleTest) -> Result<RuleTest, DomainError> {
+    Ok(RuleTest {
         matched: test.matched,
         actions: action_values(&test.actions)?,
         warnings: test.warnings.into_iter().map(str::to_owned).collect(),
-    }))
+    })
 }
 
 async fn apply(

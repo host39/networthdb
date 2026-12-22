@@ -30,6 +30,7 @@ const MAX_LIMIT: u32 = 10_000;
 
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
+        .routes(routes!(list_all_transactions))
         .routes(routes!(list_transactions, create_transaction))
         .routes(routes!(create_batch, update_batch))
         .routes(routes!(delete_batch))
@@ -54,6 +55,11 @@ struct TransactionsQuery {
     tag_id: Option<Uuid>,
     source_account_id: Option<Uuid>,
     destination_account_id: Option<Uuid>,
+    /// The account on either side.
+    counterpart_account_id: Option<Uuid>,
+    /// `true` for spending without a category.
+    #[serde(default)]
+    uncategorized_spend: bool,
     amount_min: Option<i64>,
     amount_max: Option<i64>,
     /// 100 when missing, 10000 at most. The summary has no pages.
@@ -92,6 +98,8 @@ impl TransactionsQuery {
             tag_id: self.tag_id,
             source_account_id: self.source_account_id,
             destination_account_id: self.destination_account_id,
+            counterpart_account_id: self.counterpart_account_id,
+            uncategorized_spend: self.uncategorized_spend,
             amount_min: self.amount_min,
             amount_max: self.amount_max,
         })
@@ -102,6 +110,31 @@ impl TransactionsQuery {
 #[into_params(parameter_in = Query)]
 struct BalanceQuery {
     on: Date,
+}
+
+#[utoipa::path(
+    get,
+    path = "/transactions",
+    tag = "transactions",
+    security(("bearerAuth" = [])),
+    params(TransactionsQuery),
+    responses(
+        (status = OK, description = "Transactions of every account, latest first", body = ListResponse<Transaction>),
+        (status = "4XX", description = "Refused", body = ErrorResponse)
+    )
+)]
+async fn list_all_transactions(
+    State(state): State<AppState>,
+    Caller(user): Caller,
+    QueryParams(query): QueryParams<TransactionsQuery>,
+) -> Result<Json<ListResponse<Transaction>>, HttpError> {
+    let page = query.page()?;
+    let ledger = &state.services.ledger;
+    let result = ledger.list_all(user, query.filter()?, page).await?;
+    Ok(Json(ListResponse {
+        items: contracts(&state, user, result.items).await?,
+        total: result.total,
+    }))
 }
 
 #[utoipa::path(

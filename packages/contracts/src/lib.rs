@@ -41,7 +41,7 @@ pub use crate::mail::{
 };
 pub use crate::rules::{
     ApplyReport, ApplyRulesRequest, CreateRuleGroupRequest, CreateRuleRequest, Rule, RuleGroup,
-    RuleTest, UpdateRuleGroupRequest, UpdateRuleRequest,
+    RuleTest, TestRuleRequest, UpdateRuleGroupRequest, UpdateRuleRequest,
 };
 pub use crate::statements::{
     BalanceGap, BalanceStatus, CalendarYear, CoverageGap, CoverageSegment, Statement,

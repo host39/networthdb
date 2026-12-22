@@ -182,6 +182,19 @@ async fn the_dashboard_matches_the_node_app() {
     assert_eq!(bounded["netWorth"]["opening"], 0);
     assert_eq!(bounded["netWorth"]["closing"], 38000);
 
+    let search = async |query: &str| {
+        let path = format!("/api/v1/transactions?{query}");
+        let found = owner.client.get(&path).await.ok();
+        let amounts = found["items"].as_array().expect("list").iter();
+        amounts
+            .map(|item| item["amount"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(search("uncategorizedSpend=true").await, [2000]);
+    let unknown = format!("counterpartAccountId={}", owner.unknown);
+    assert_eq!(search(&unknown).await, [2000]);
+    assert_eq!(search("limit=2").await, [1000, 50000]);
+
     let unbounded = owner.client.get("/api/v1/dashboard").await.ok();
     assert_eq!(unbounded["cashflow"], bounded["cashflow"]);
     assert_eq!(unbounded["from"], "2024-06-10");
@@ -605,6 +618,14 @@ async fn rules_change_new_and_old_transactions() {
     let test = owner.client.post(&format!("{uri}/test"), sample).await.ok();
     assert_eq!(test["matched"], true);
     assert_eq!(test["actions"], rule["actions"]);
+    let draft = json!({
+        "when": rule["when"],
+        "actions": [{ "type": "delete_transaction" }],
+        "transaction": owner.payment("2024-06-02", 5, &owner.expense),
+    });
+    let test = owner.client.post("/api/v1/rules/test", draft).await.ok();
+    assert_eq!(test["matched"], true);
+    assert_eq!(test["actions"][0]["type"], "delete_transaction");
 
     let broken = json!({ "when": { "type": "no_such_trigger" } });
     let response = owner.client.json("PATCH", &uri, broken).await;

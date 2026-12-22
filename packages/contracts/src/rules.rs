@@ -5,6 +5,8 @@ use serde_json::Value;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::transactions::TransactionInput;
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, ToSchema)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
@@ -126,6 +128,18 @@ pub struct ApplyReport {
     pub earliest_date: Option<Date>,
     pub warnings: Vec<String>,
     pub dry_run: bool,
+}
+
+/// Tries a rule that is not saved on a transaction that is not saved.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, ToSchema)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct TestRuleRequest {
+    #[schema(value_type = Object)]
+    pub when: Value,
+    #[schema(value_type = Vec<Object>)]
+    pub actions: Vec<Value>,
+    pub transaction: TransactionInput,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, ToSchema)]
