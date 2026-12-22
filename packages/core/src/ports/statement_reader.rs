@@ -11,7 +11,8 @@ use crate::shared::errors::DomainResult;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SupportedBank {
     pub bank: &'static str,
-    /// The cards and accounts with a reader of their own. `default` serves all others.
+    /// The credit cards with a reader of their own. `default` serves all others. Empty when only
+    /// the bank's account statements can be read.
     pub variants: Vec<&'static str>,
 }
 

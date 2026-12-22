@@ -8,7 +8,7 @@ use zip::result::ZipError;
 
 use crate::error::{FileError, with_passwords};
 
-const EXTENSIONS: [&str; 3] = ["pdf", "csv", "xlsx"];
+const EXTENSIONS: [&str; 4] = ["pdf", "csv", "xlsx", "xls"];
 const MAX_FILES: usize = 100;
 const MAX_FILE_SIZE: u64 = 50 * 1024 * 1024;
 const MAX_TOTAL_SIZE: usize = 200 * 1024 * 1024;

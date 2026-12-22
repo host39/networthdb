@@ -1,0 +1,17 @@
+Statement of Transactions in Savings Account XXXXXXXX0001 in INR for the period May 01, 2024 - May 31, 2024
+DATE         MODE**        PARTICULARS                         DEPOSITS       WITHDRAWALS     BALANCE
+01-05-2024                 B/F                                                                5,000.00
+
+
+                           UPI/412200000001/Payment/
+02-05-2024                 shop.one@bank/EXAMPLE BANK                         500.00          4,500.00
+                           /ABC0001
+
+
+                           NEFT-EXBK0000001-EXAMPLE
+06-05-2024                 EMPLOYER LTD-SALARY                 20,000.00                      24,500.00
+
+
+Total:                                                         20,000.00      500.00          24,500.00
+Statement of Linked Fixed Deposits
+01-05-2024   000000000001  OPEN                                                1,00,000.00    1,00,000.00

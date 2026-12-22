@@ -1,3 +1,4 @@
+use jiff::civil::Date;
 use networthdb_core::domains::ledger::services::CsvRow;
 
 use crate::banks::lines::Direction;
@@ -24,7 +25,7 @@ pub const DEFAULT: Variant = Variant {
     name: "default",
     mail_subjects: &["Federal Bank Credit Card Statement"],
     mail_body: &[],
-    layout: EDGE_FAMILY,
+    layout: Some(EDGE_FAMILY),
 };
 
 pub const EDGE: Variant = Variant {
@@ -32,11 +33,11 @@ pub const EDGE: Variant = Variant {
     name: "edge",
     mail_subjects: &["Edge Federal Bank Credit Card Statement"],
     mail_body: &[],
-    layout: Layout {
+    layout: Some(Layout {
         clean: |raw| clean_edge(raw, &["IMPORTANT INFORMATION", "Issued by"]),
         rows: lines::edge_rows,
         ..EDGE_FAMILY
-    },
+    }),
 };
 
 pub const SIGNET: Variant = Variant {
@@ -47,7 +48,7 @@ pub const SIGNET: Variant = Variant {
         "Federal Bank Credit Card Statement",
     ],
     mail_body: &["Signet"],
-    layout: Layout {
+    layout: Some(Layout {
         clean: |raw| {
             clean(
                 raw,
@@ -59,15 +60,11 @@ pub const SIGNET: Variant = Variant {
                 ],
             )
         },
-        date: |text| {
-            date_on_label_line(text, "Statement Date")
-                .or_else(|| range_after_label(text, "Statement Period", " to ").to)
-                .or_else(|| edge_span(text).to)
-        },
+        date: signet_date,
         span: |text| {
             range_after_label(text, "Statement Period", " to ")
                 .complete()
-                .unwrap_or_else(|| Span::until((SIGNET.layout.date)(text)))
+                .unwrap_or_else(|| Span::until(signet_date(text)))
         },
         opening: |text| table_row(text, "Payment Due Date", 1, Column::Opening),
         closing: |text| {
@@ -76,7 +73,7 @@ pub const SIGNET: Variant = Variant {
         },
         rows: |text| lines::rows_until(text, END, signet_line),
         ..EDGE_FAMILY
-    },
+    }),
 };
 
 pub fn clean_edge(raw: &str, drop: &[&str]) -> String {
@@ -85,6 +82,12 @@ pub fn clean_edge(raw: &str, drop: &[&str]) -> String {
 
 fn edge_span(text: &str) -> Span {
     first_range(window(text, 0, 2000), " - ").unwrap_or_default()
+}
+
+fn signet_date(text: &str) -> Option<Date> {
+    date_on_label_line(text, "Statement Date")
+        .or_else(|| range_after_label(text, "Statement Period", " to ").to)
+        .or_else(|| edge_span(text).to)
 }
 
 fn signet_line(line: &str) -> Option<CsvRow> {

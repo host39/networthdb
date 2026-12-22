@@ -47,7 +47,7 @@ pub const DEFAULT: Variant = Variant {
     name: "default",
     mail_subjects: &["Your YES_BANK"],
     mail_body: &[],
-    layout: LAYOUT,
+    layout: Some(LAYOUT),
 };
 
 pub const ACE: Variant = Variant {
@@ -55,7 +55,7 @@ pub const ACE: Variant = Variant {
     name: "ace",
     mail_subjects: &["Your YES_BANK_ACE Rupay Credit Card E-Statement"],
     mail_body: &[],
-    layout: LAYOUT,
+    layout: Some(LAYOUT),
 };
 
 fn span(text: &str) -> Span {

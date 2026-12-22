@@ -14,7 +14,6 @@ use sha2::{Digest, Sha512};
 
 use crate::error::FileError;
 
-const SIGNATURE: [u8; 8] = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 const VERIFIER_INPUT: [u8; 8] = [0xfe, 0xa7, 0xd2, 0x76, 0x3b, 0x4b, 0x9e, 0x79];
 const VERIFIER_VALUE: [u8; 8] = [0xd7, 0xaa, 0x0f, 0x6d, 0x30, 0x61, 0x34, 0x4e];
 const KEY: [u8; 8] = [0x14, 0x6e, 0x0b, 0xe7, 0xab, 0xac, 0xd0, 0xd6];
@@ -23,8 +22,9 @@ const MAX_SPINS: u32 = 1_000_000;
 const SEGMENT: usize = 4096;
 const BLOCK: usize = 16;
 
+/// Workbooks from before 2007 come in the same container.
 pub fn is_encrypted(content: &[u8]) -> bool {
-    content.starts_with(&SIGNATURE)
+    CompoundFile::open(Cursor::new(content)).is_ok_and(|file| file.exists("/EncryptionInfo"))
 }
 
 pub fn decrypt(content: &[u8], password: &str) -> Result<Vec<u8>, FileError> {

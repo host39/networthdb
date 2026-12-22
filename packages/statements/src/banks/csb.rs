@@ -11,7 +11,7 @@ pub const DEFAULT: Variant = Variant {
     name: "default",
     mail_subjects: &["Credit Card Statement"],
     mail_body: &[],
-    layout: LAYOUT,
+    layout: Some(LAYOUT),
 };
 
 pub const EDGE: Variant = Variant {
@@ -19,8 +19,8 @@ pub const EDGE: Variant = Variant {
     name: "edge",
     mail_subjects: &["Edge CSB Bank RuPay Credit Card Statement"],
     mail_body: &[],
-    layout: Layout {
+    layout: Some(Layout {
         clean: |raw| clean_edge(raw, &[]),
         ..LAYOUT
-    },
+    }),
 };

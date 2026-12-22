@@ -1,0 +1,10 @@
+Name~|~EXAMPLE PERSON
+Statement Date~|~16/05/2024
+Payment Due Date~|~05/06/2024
+Total Amount Due~|~1,500.00
+Minimum Amount Due~|~200.00
+Opening Bal~|~-~|~Payment/Credits~|~+~|~Purchase/Debits~|~+~|~Finance Charges~|~=~|~Total Dues
+3,000.00~|~~|~3,000.00~|~~|~1,500.00~|~~|~0.00~|~~|~1,500.00
+Transaction type~|~Primary / Addon Customer Name~|~DATE~|~Description~|~AMT~|~Debit / Credit~|~REWARDS~|~
+Domestic~|~EXAMPLE PERSON~|~02/05/2024 10:20:30~|~SHOP ONE, ANYTOWN~|~1,500.00~|~~|~20~|~
+Domestic~|~EXAMPLE PERSON~|~20/04/2024 00:00:00~|~NETBANKING TRANSFER~|~3,000.00~|~Cr~|~~|~

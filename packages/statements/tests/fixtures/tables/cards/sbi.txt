@@ -1,0 +1,12 @@
+Statement Date
+16 May 2024
+Account Summary for Statement Period: 17 Apr 24 to 16 May 24
+Previous Balance    Payments, Reversals &    Purchases &       Fee, Taxes &        Total
+                    other Credits            Other Debits      Interest Charges    Outstanding
+12,000.00           12,000.00                2,500.00          118.00              2,618.00
+Date         Transaction Details                              Amount (₹)
+             TRANSACTIONS FOR EXAMPLE PERSON
+20 Apr 24    PAYMENT RECEIVED 000001                          12,000.00 C
+02 May 24    SHOP ONE ANYTOWN IN                              2,500.00 D
+16 May 24    ANNUAL FEE                                       100.00 D
+16 May 24    IGST DB @ 18.00%                                 18.00 D

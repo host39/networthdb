@@ -1,0 +1,9 @@
+	DETAILED STATEMENT
+	Transactions List - EXAMPLE PERSON (INR) - 000000000001
+	Transaction Date from	01/05/2024	to	31/05/2024
+	S No.	Value Date	Transaction Date	Cheque Number	Transaction Remarks	Withdrawal Amount (INR )	Deposit Amount (INR )	Balance (INR )
+	1	02/05/2024	02/05/2024	-	UPI/412200000001/SHOP ONE	100.0	0.0	850.0
+	2	02/05/2024	02/05/2024	-	UPI/412200000002/SHOP, TWO	50.0	0.0	950.0
+	3	07/05/2024	07/05/2024	000001	BY CASH	0.0	200.0	1050.0
+	Legends Used in Account Statement
+	1	02/05/2024	02/05/2024	-	NOT A ROW	100.0	0.0	850.0

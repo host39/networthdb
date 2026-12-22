@@ -463,10 +463,11 @@ fn upload_format(file_name: &str) -> DomainResult<FileFormat> {
         "pdf" => Ok(FileFormat::Pdf),
         "csv" => Ok(FileFormat::Csv),
         "xlsx" => Ok(FileFormat::Xlsx),
-        _ => Err(
-            DomainError::validation("Only PDF, CSV, XLSX and ZIP files can be uploaded.")
-                .with_field("file"),
-        ),
+        "xls" => Ok(FileFormat::Xls),
+        _ => Err(DomainError::validation(
+            "Only PDF, CSV, XLSX, XLS and ZIP files can be uploaded.",
+        )
+        .with_field("file")),
     }
 }
 

@@ -1,4 +1,5 @@
 use jiff::civil::{Date, date};
+use networthdb_core::shared::dates::DateRange;
 
 use crate::text::labels::{after_label, find_label, rest_of_label_line};
 use crate::text::{pattern, window, window_before};
@@ -62,18 +63,24 @@ fn month_by_name_or_short(name: &str) -> Option<i8> {
     i8::try_from(index + 1).ok()
 }
 
-/// Reads a text that is one date, with the day before the month or the name of the month first.
+/// Reads a text that is one date, with the day before the month, the name of the month first or the
+/// year first.
 pub fn parse_date(value: &str) -> Option<Date> {
     let value = value.trim();
     let value = value.strip_suffix(',').unwrap_or(value);
-    let numeric =
-        pattern!(r"^(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})$|^(\d{1,2})-(\d{1,2})-(\d{4}|\d{2})$");
+    let numeric = pattern!(
+        r"^(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})$|^(\d{1,2})-(\d{1,2})-(\d{4}|\d{2})$|^(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})$"
+    );
     let short = pattern!(
-        r"^(\d{1,2})/([A-Za-z]{3})/(\d{4}|\d{2})$|^(\d{1,2})-([A-Za-z]{3})-(\d{4}|\d{2})$|^(\d{1,2}) ([A-Za-z]{3}) (\d{2})$"
+        r"^(\d{1,2})/([A-Za-z]{3})/(\d{4}|\d{2})$|^(\d{1,2})-([A-Za-z]{3})-(\d{4}|\d{2})$|^(\d{1,2}) ([A-Za-z]{3}),? '?(\d{2})$"
     );
     let long = pattern!(r"^(\d{1,2}) ([A-Za-z]+),? (\d{4})$");
     let month_first = pattern!(r"^([A-Za-z]+) (\d{1,2}), (\d{4})$");
-    let (day, month, year) = if let Some(parts) = numeric.captures(value) {
+    let year_first = pattern!(r"^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$");
+    let (day, month, year) = if let Some(parts) = year_first.captures(value) {
+        let (_, [year, month, day]) = parts.extract();
+        (day, month.parse().ok()?, year)
+    } else if let Some(parts) = numeric.captures(value) {
         let (_, [day, month, year]) = parts.extract();
         (day, month.parse().ok()?, year)
     } else if let Some(parts) = short.captures(value).or_else(|| long.captures(value)) {
@@ -91,6 +98,30 @@ pub fn parse_date(value: &str) -> Option<Date> {
         _ => return None,
     };
     Date::new(year, month, day.parse().ok()?).ok()
+}
+
+/// Workbooks count days from the end of 1899.
+pub fn serial_day(value: &str) -> Option<Date> {
+    let days: f64 = value.parse().ok()?;
+    if !(20_000.0..80_000.0).contains(&days) {
+        return None;
+    }
+    let day = date(1899, 12, 30).checked_add(jiff::Span::new().days(days as i64));
+    day.ok()
+}
+
+/// Every range of days in the text, such as `From : 01/05/2024 To : 31/05/2024`.
+pub fn ranges_in(text: &str) -> Vec<DateRange> {
+    const DAY: &str = r"\d{1,2}[/.-]\d{1,2}[/.-](?:\d{4}|\d{2})|\d{4}[/-]\d{2}[/-]\d{2}|\d{1,2}[ /-][A-Za-z]{3,9},?[ /-]'?(?:\d{4}|\d{2})|[A-Za-z]{3,9} \d{1,2}, \d{4}";
+    pattern!(&format!(
+        r"(?i)\b({DAY})\s*(?:to|till|and|end|-|\u{{2013}})\s*(?:date)?\s*:?\s*({DAY})\b"
+    ))
+    .captures_iter(text)
+    .filter_map(|range| {
+        let (from, to) = (parse_date(&range[1])?, parse_date(&range[2])?);
+        (from <= to).then_some(DateRange { from, to })
+    })
+    .collect()
 }
 
 /// Every date in the text. A day split in two, as in `1 6-Mar-2024`, counts as one.
@@ -205,6 +236,10 @@ mod tests {
             "May 6, 2024",
             "06-May-2024",
             "06-MAY-24",
+            "06.05.2024",
+            "6 May '24",
+            "2024/05/06",
+            "2024-05-06",
         ] {
             assert_eq!(parse_date(text), expected, "{text}");
         }
@@ -235,6 +270,35 @@ mod tests {
         assert_eq!(date_after_label(text, "Statement Date"), expected.to);
         assert_eq!(date_on_label_line(text, "Statement Date"), None);
         assert_eq!(first_date("1 6-Jun-2024"), expected.to);
+    }
+
+    #[test]
+    fn finds_every_range() {
+        let expected = DateRange {
+            from: date(2024, 5, 1),
+            to: date(2024, 5, 31),
+        };
+        for text in [
+            "Statement From : 01/05/2024 To : 31/05/2024",
+            "from 1 May 2024 to 31 May 2024",
+            "01-05-24 to 31-05-24",
+            "between 01-05-2024 and 31-05-2024",
+            "Start Date 1 May 2024\nEnd Date 31 May 2024",
+            "01 May, 2024 - 31 May, 2024",
+            "May 1, 2024 to May 31, 2024",
+        ] {
+            assert_eq!(ranges_in(text), [expected], "{text}");
+        }
+        assert_eq!(ranges_in("01/05/2024 31/05/2024"), []);
+        assert_eq!(ranges_in("31/05/2024 to 01/05/2024"), []);
+    }
+
+    #[test]
+    fn reads_the_days_of_workbooks() {
+        assert_eq!(serial_day("45413"), Some(date(2024, 5, 1)));
+        assert_eq!(serial_day("45413.75"), Some(date(2024, 5, 1)));
+        assert_eq!(serial_day("12"), None);
+        assert_eq!(serial_day("412200000001"), None);
     }
 
     #[test]
