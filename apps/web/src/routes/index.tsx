@@ -1,4 +1,5 @@
 import { Shell } from "@web/components/Shell/Shell";
+import { AppLoading } from "@web/components/Suspense/AppLoading";
 import { Loading } from "@web/components/Ui/Page";
 import HomePage from "@web/routes/home/page";
 import NotFoundPage from "@web/routes/not-found/page";
@@ -24,7 +25,7 @@ const EnrollPage = lazy(() => import("@web/routes/enroll/page"));
 export function AppRouter() {
   const session = useSession();
   return (
-    <Suspense fallback={<Loading />}>
+    <Suspense fallback={<AppLoading />}>
       <Routes>
         <Route path={path.enroll} element={<EnrollPage />} />
         <Route path="*" element={session ? <SignedIn /> : <SignInPage />} />
