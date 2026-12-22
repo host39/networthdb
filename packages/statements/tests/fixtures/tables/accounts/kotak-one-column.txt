@@ -1,0 +1,5 @@
+Period : 01-05-2024 To 31-05-2024
+Date        Narration                          Chq/Ref No           Withdrawal (Dr)/     Balance
+                                                                    Deposit (Cr)
+02-05-2024  UPI/SHOP ONE/412200000001          UPI-412200000001     300.00(Dr)           700.00(Cr)
+04-05-2024  NEFT EXAMPLE LTD                   NEFTINW-0000001      1,300.00(Cr)         2,000.00(Cr)

@@ -55,7 +55,7 @@ pub const DEFAULT: Variant = Variant {
     name: "default",
     mail_subjects: &["ICICI Bank Credit Card Statement for the period"],
     mail_body: &[],
-    layout: LAYOUT,
+    layout: Some(LAYOUT),
 };
 
 pub const AMAZON: Variant = Variant {
@@ -66,7 +66,7 @@ pub const AMAZON: Variant = Variant {
         "ICICI Bank Credit Card Statement for the period",
     ],
     mail_body: &[],
-    layout: Layout {
+    layout: Some(Layout {
         clean: |raw| {
             let text = clean(raw, &END, &notices("EARNINGS"));
             // The heading of the chart beside the transactions; the rest of its line stays.
@@ -75,7 +75,7 @@ pub const AMAZON: Variant = Variant {
                 .into_owned()
         },
         ..LAYOUT
-    },
+    }),
 };
 
 pub const CORAL: Variant = Variant {

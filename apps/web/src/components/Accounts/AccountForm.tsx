@@ -75,12 +75,16 @@ export function AccountForm({
 }) {
   const { data: banks = [] } = useQuery(banksQuery);
   const set = (patch: Partial<AccountFormValues>) => onChange({ ...values, ...patch });
-  const known = banks.find((bank) => bank.bank === values.bank);
+  const card = values.accountType === "credit_card";
+  // Of some banks, only the statements of accounts can be read.
+  const offered = banks
+    .filter(({ variants }) => !card || variants.length > 0)
+    .sort((left, right) => bankName(left.bank).localeCompare(bankName(right.bank)));
+  const known = offered.find((bank) => bank.bank === values.bank);
   const [picked, setPicked] = useState(false);
   // The banks can arrive after the form.
   const other = picked || (!!values.bank && banks.length > 0 && !known);
   const variants = (known?.variants ?? []).filter((variant) => variant !== "default");
-  const card = values.accountType === "credit_card";
 
   return (
     <div className="form-grid">
@@ -95,7 +99,7 @@ export function AccountForm({
         value={other ? OTHER : values.bank}
         options={[
           { value: "", label: "Choose a Bank" },
-          ...banks.map(({ bank }) => ({ value: bank, label: bankName(bank) })),
+          ...offered.map(({ bank }) => ({ value: bank, label: bankName(bank) })),
           { value: OTHER, label: "Another Bank or Broker" },
         ]}
         onChange={(bank) => {
@@ -106,7 +110,7 @@ export function AccountForm({
       {other && (
         <TextField
           label="Name"
-          hint="Statements of this bank cannot be read"
+          hint={card ? "Statements of this bank cannot be read" : undefined}
           value={values.bank}
           onChange={(bank) => {
             setPicked(true);

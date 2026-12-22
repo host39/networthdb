@@ -7,6 +7,8 @@ pub enum FileError {
     Password,
     Broken,
     TooLarge,
+    /// The balances in it say something else than its transactions.
+    Contradiction,
 }
 
 impl From<FileError> for DomainError {
@@ -15,6 +17,9 @@ impl From<FileError> for DomainError {
             FileError::Password => "None of the account's passwords opens this file.",
             FileError::Broken => "This file could not be read.",
             FileError::TooLarge => "This file holds more than a statement would.",
+            FileError::Contradiction => {
+                "The transactions in this file do not add up to its balances, so none was taken over."
+            }
         })
         .with_field("file")
     }

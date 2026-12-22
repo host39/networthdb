@@ -6,7 +6,9 @@ use crate::banks::lines::Direction;
 use crate::banks::{Annual, Layout, Variant, lines};
 use crate::text::amounts::parse_amount;
 use crate::text::clean::{remove, sanitize, trim};
-use crate::text::dates::{Span, date_on_label_line, first_range, parse_date, range_after_label};
+use crate::text::dates::{
+    Span, date_on_label_line, first_range, parse_date, range_after_label, serial_day,
+};
 use crate::text::tables::{Column, table_column, table_row};
 use crate::text::{pattern, window};
 use crate::workbook::Sheet;
@@ -59,7 +61,7 @@ pub const DEFAULT: Variant = Variant {
         "Duplicate Statement from BOB Card",
     ],
     mail_body: &[],
-    layout: LAYOUT,
+    layout: Some(LAYOUT),
 };
 
 pub const EASY: Variant = Variant {
@@ -70,10 +72,10 @@ pub const EASY: Variant = Variant {
         "E-statement for your BOBCARD RUPAY EASY credit card ending",
         "Duplicate Statement from BOB Card",
     ],
-    layout: Layout {
+    layout: Some(Layout {
         clean: |raw| remove(&clean(raw), &NOTICES),
         ..LAYOUT
-    },
+    }),
     ..DEFAULT
 };
 
@@ -307,14 +309,8 @@ fn sheet_rows(sheet: &Sheet) -> Vec<String> {
     .collect()
 }
 
-/// Workbooks count days from the end of 1899.
 fn sheet_day(value: &str) -> Option<String> {
-    let days: f64 = value.parse().ok()?;
-    let plausible = (20_000.0..80_000.0).contains(&days);
-    let day = date(1899, 12, 30).checked_add(jiff::Span::new().days(days as i64));
-    day.ok()
-        .filter(|_| plausible)
-        .map(|day| day.strftime("%d/%m/%Y").to_string())
+    serial_day(value).map(|day| day.strftime("%d/%m/%Y").to_string())
 }
 
 fn sheet_amount(value: &str) -> Option<String> {

@@ -11,6 +11,7 @@ use hayro_interpret::{
 };
 
 use crate::error::{FileError, with_passwords};
+use crate::grid::{Line, Piece};
 
 const MAX_PAGES: usize = 500;
 /// How far apart two baselines of one line can be, in points.
@@ -20,7 +21,8 @@ const WORD_GAP: std::ops::Range<f64> = -0.2..0.102;
 /// Glyphs are 1000 units high.
 const UNITS: f64 = 1000.0;
 
-pub fn text(content: &[u8], passwords: &[String]) -> Result<String, FileError> {
+/// The lines of every page.
+pub fn pages(content: &[u8], passwords: &[String]) -> Result<Vec<Vec<Line>>, FileError> {
     let pdf = with_passwords(passwords, |password| {
         Pdf::new_with_password(content.to_vec(), password).map_err(|error| match error {
             LoadPdfError::Decryption(DecryptionError::PasswordProtected) => FileError::Password,
@@ -32,7 +34,7 @@ pub fn text(content: &[u8], passwords: &[String]) -> Result<String, FileError> {
         return Err(FileError::TooLarge);
     }
     let cache = InterpreterCache::new();
-    let pages: Vec<String> = pages
+    let pages: Vec<Vec<Line>> = pages
         .iter()
         .map(|page| {
             let bounds = page.media_box();
@@ -45,17 +47,17 @@ pub fn text(content: &[u8], passwords: &[String]) -> Result<String, FileError> {
             );
             let mut words = Words::default();
             interpret_page(page, &mut context, &mut words);
-            words.text()
+            words.lines()
         })
         .collect();
     // What is left of a damaged file, or a scan.
-    if pages.iter().all(String::is_empty) {
+    if pages.iter().all(Vec::is_empty) {
         return Err(FileError::Broken);
     }
-    Ok(pages.join("\n\n"))
+    Ok(pages)
 }
 
-/// Characters that stand next to each other in one font.
+/// Characters that stand next to each other in one font, up to a space.
 struct Word {
     start: Point,
     end: Point,
@@ -85,6 +87,7 @@ impl Words {
             && word.font == font
             && (word.size - size).abs() < 0.1
             && (word.end.y - start.y).abs() < size / 4.0
+            && !word.text.ends_with(char::is_whitespace)
             && WORD_GAP.contains(&((start.x - word.end.x) / size))
         {
             word.text.push_str(&text);
@@ -100,23 +103,27 @@ impl Words {
         }
     }
 
-    fn text(mut self) -> String {
+    fn lines(mut self) -> Vec<Line> {
+        self.0.retain(|word| !word.text.trim().is_empty());
         self.0
             .sort_by(|left, right| right.start.y.total_cmp(&left.start.y));
-        let lines: Vec<String> = self
-            .0
+        self.0
             .chunk_by_mut(same_line)
             .map(|line| {
                 line.sort_by(|left, right| left.start.x.total_cmp(&right.start.x));
-                let words: Vec<&str> = line
-                    .iter()
-                    .flat_map(|word| word.text.split_whitespace())
-                    .collect();
-                words.join(" ")
+                Line {
+                    top: -line[0].start.y,
+                    pieces: line
+                        .iter()
+                        .map(|word| Piece {
+                            start: word.start.x,
+                            end: word.end.x,
+                            text: word.text.trim().to_owned(),
+                        })
+                        .collect(),
+                }
             })
-            .filter(|line| !line.is_empty())
-            .collect();
-        lines.join("\n")
+            .collect()
     }
 }
 

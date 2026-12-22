@@ -1,0 +1,9 @@
+STATE BANK OF INDIA
+Your Opening Balance on 01-05-24: 10,000.00      Your Closing Balance on 31-05-24: 9,900.00
+
+TRANSACTION DETAILS
+Statement From : 01-05-2024 to 31-05-2024
+Date        Transaction Reference                 Ref.No./Chq.No.    Credit        Debit         Balance
+02-05-24    UPI/DR/412300000001/SHOP              -                  -             600.00        9,400.00
+            ONE/EXBK/shop.one@bank
+05-05-24    INTEREST CREDIT                       -                  500.00        -             9,900.00

@@ -48,7 +48,7 @@ pub const DEFAULT: Variant = Variant {
     name: "default",
     mail_subjects: &["Your PNB Credit Card Statement for the month"],
     mail_body: &[],
-    layout: LAYOUT,
+    layout: Some(LAYOUT),
 };
 
 pub const PLATINUM: Variant = Variant {
@@ -59,7 +59,7 @@ pub const PLATINUM: Variant = Variant {
         "Your PNB Credit Card Statement for the month",
     ],
     mail_body: &[],
-    layout: LAYOUT,
+    layout: Some(LAYOUT),
 };
 
 /// Newer statements start with advertisements.

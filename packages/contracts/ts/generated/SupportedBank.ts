@@ -5,6 +5,7 @@
  */
 export type SupportedBank = { bank: string, 
 /**
- * The cards and accounts with a reader of their own; `default` serves all others.
+ * The credit cards with a reader of their own; `default` serves all others. Empty when only
+ * the bank's account statements can be read.
  */
 variants: Array<string>, };

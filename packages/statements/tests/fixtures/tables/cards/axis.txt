@@ -1,0 +1,10 @@
+PAYMENT SUMMARY
+Total Payment Due   Minimum Payment Due   Statement Period             Payment Due Date   Statement Generation Date
+2,000.00 Dr         100.00 Dr             17/04/2024 - 16/05/2024      05/06/2024         16/05/2024
+Previous Balance  -  Payments   -  Credits  +  Purchase  +  Cash Advance  +  Other Debit&Charges  =  Total Payment Due
+5,000.00 Dr          5,000.00      50.00       2,050.00     0.00             0.00                    2,000.00 Dr
+DATE         TRANSACTION DETAILS            MERCHANT CATEGORY    AMOUNT (Rs.)
+20/04/2024   BBPS PAYMENT RECEIVED                               5,000.00 Cr
+02/05/2024   SHOP ONE,ANYTOWN               MISC STORE           2,050.00 Dr
+04/05/2024   SHOP ONE,ANYTOWN               MISC STORE           50.00 Cr
+**** End of Statement ****

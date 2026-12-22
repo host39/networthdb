@@ -17,12 +17,19 @@ pub enum FileFormat {
     Pdf,
     Csv,
     Xlsx,
+    /// The Excel format before 2007, and text that a bank names so.
+    Xls,
     Zip,
 }
 
 /// The files that transactions can come from, the best one first: a workbook has every value in a
 /// cell of its own, and a bank's CSV can be a shorter export.
-pub const SOURCES: [FileFormat; 3] = [FileFormat::Xlsx, FileFormat::Pdf, FileFormat::Csv];
+pub const SOURCES: [FileFormat; 4] = [
+    FileFormat::Xlsx,
+    FileFormat::Xls,
+    FileFormat::Pdf,
+    FileFormat::Csv,
+];
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -104,13 +111,14 @@ impl Statement {
 }
 
 impl FileFormat {
-    pub const ALL: [Self; 4] = [Self::Pdf, Self::Csv, Self::Xlsx, Self::Zip];
+    pub const ALL: [Self; 5] = [Self::Pdf, Self::Csv, Self::Xlsx, Self::Xls, Self::Zip];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Pdf => "pdf",
             Self::Csv => "csv",
             Self::Xlsx => "xlsx",
+            Self::Xls => "xls",
             Self::Zip => "zip",
         }
     }
@@ -120,6 +128,7 @@ impl FileFormat {
             Self::Pdf => "application/pdf",
             Self::Csv => "text/csv; charset=utf-8",
             Self::Xlsx => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            Self::Xls => "application/vnd.ms-excel",
             Self::Zip => "application/zip",
         }
     }

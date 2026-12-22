@@ -1,6 +1,7 @@
 //! One module per bank: how to clean its text, where its balances and dates are, and how a line
 //! becomes a transaction.
 
+mod axis;
 mod bob;
 mod csb;
 mod federal;
@@ -8,9 +9,11 @@ mod hdfc;
 mod icici;
 mod idfc;
 mod indusind;
+mod kotak;
 mod lines;
 mod onecard;
 mod pnb;
+mod sbi;
 mod yes;
 
 use jiff::civil::Date;
@@ -18,10 +21,11 @@ use networthdb_core::domains::ledger::services::CsvRow;
 use networthdb_core::domains::statements::period::Period;
 use networthdb_core::shared::dates::DateRange;
 
+pub use crate::banks::lines::Direction;
 use crate::text::dates::Span;
 use crate::workbook::Sheet;
 
-/// A kind of card or account whose statements can be read.
+/// A kind of card whose statements can be read.
 pub struct Variant {
     pub bank: &'static str,
     /// `default` serves every variant that has no reader of its own.
@@ -30,7 +34,8 @@ pub struct Variant {
     pub mail_subjects: &'static [&'static str],
     /// What the mail itself says, when the subject is shared with other cards.
     pub mail_body: &'static [&'static str],
-    pub layout: Layout,
+    /// How to read the text of a PDF or CSV file. Without it, the headings of the table say enough.
+    pub layout: Option<Layout>,
 }
 
 /// The functions that read one kind of statement. All but `clean` take the cleaned text.
@@ -47,7 +52,8 @@ pub struct Layout {
     /// The period of a CSV export, which has no date of its own. The flag says that it came as the
     /// statement of a year.
     pub csv_period: fn(&str, bool) -> Option<Period>,
-    /// Writes a workbook as the text of a statement, for a bank that sends them.
+    /// Writes a workbook as the text of a statement, for a bank whose workbooks need more than the
+    /// headings of their table.
     pub workbook: Option<fn(&Sheet, bool) -> String>,
 }
 
@@ -112,7 +118,8 @@ impl Layout {
 }
 
 /// The variants of every bank.
-pub static VARIANTS: [Variant; 27] = [
+pub static VARIANTS: [Variant; 30] = [
+    axis::DEFAULT,
     bob::DEFAULT,
     bob::EASY,
     csb::DEFAULT,
@@ -135,11 +142,34 @@ pub static VARIANTS: [Variant; 27] = [
     indusind::DEFAULT,
     indusind::AMEX_EPAY,
     indusind::AURAEDGE,
+    kotak::DEFAULT,
     onecard::DEFAULT,
     pnb::DEFAULT,
     pnb::PLATINUM,
+    sbi::DEFAULT,
     yes::DEFAULT,
     yes::ACE,
+];
+
+/// Banks of which only the account statements can be read. Those of any other bank are read the same
+/// way; these are the ones to offer by name.
+pub const ACCOUNT_BANKS: [&str; 16] = [
+    "au",
+    "bandhan",
+    "canara",
+    "central",
+    "dbs",
+    "hsbc",
+    "idbi",
+    "indian",
+    "iob",
+    "karnataka",
+    "kvb",
+    "rbl",
+    "sib",
+    "standard-chartered",
+    "uco",
+    "union",
 ];
 
 /// The reader of a variant, or the one of its bank.

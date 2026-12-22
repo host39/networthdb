@@ -13,7 +13,7 @@ import { parseMoney } from "@web/utils/money";
 import { periodName } from "@web/utils/statements";
 import { useState } from "react";
 
-const FORMATS = ".pdf,.csv,.xlsx,.zip";
+const FORMATS = ".pdf,.csv,.xlsx,.xls,.zip";
 
 /** Uploads one file to an account. A ZIP archive can hold several statements. */
 export function UploadDialog({

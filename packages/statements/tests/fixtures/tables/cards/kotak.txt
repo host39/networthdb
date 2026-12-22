@@ -1,0 +1,7 @@
+Statement Date          15-May-2024
+Previous Amount Due                 Total Amount Due (TAD)
+1,000.00                            750.00
+Date          Transaction details from 16-Apr-2024 to 15-May-2024     Spends Area     Amount (Rs.)
+Retail Purchases and Cash Transactions
+18/04/2024    PAYMENT RECEIVED-UPI                                                    1,000.00 Cr
+09/05/2024    SHOP ONE ANYTOWN IN                                     Dining          750.00

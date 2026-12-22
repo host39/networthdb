@@ -18,7 +18,7 @@ pub const DEFAULT: Variant = Variant {
     name: "default",
     mail_subjects: &["OneCard Statement", "One Credit Card Statement"],
     mail_body: &[],
-    layout: Layout {
+    layout: Some(Layout {
         clean: |raw| clean(raw, &[NOTICES], &[]),
         ..Layout::new(
             |text| date_after_label(text, "Statement Date"),
@@ -31,7 +31,7 @@ pub const DEFAULT: Variant = Variant {
             closing,
             rows,
         )
-    },
+    }),
 };
 
 fn title_span(text: &str) -> Option<Span> {

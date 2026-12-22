@@ -497,7 +497,7 @@ async fn files_of_banks_fill_their_statement() {
     let server = Server::start().await;
     let owner = Owner::new(&server, "owner").await;
     let banks = owner.client.get("/api/v1/accounts/banks").await.ok();
-    assert_eq!(banks["total"], 10);
+    assert_eq!(banks["total"], 29);
     let mut card = bank("OneCard");
     card["accountType"] = json!("credit_card");
     let locked = id(&owner
@@ -535,7 +535,9 @@ async fn files_of_banks_fill_their_statement() {
 async fn the_statement_of_a_year_replaces_its_months() {
     let server = Server::start().await;
     let owner = Owner::new(&server, "owner").await;
-    let icici = &owner.other_bank;
+    let mut card = bank("ICICI");
+    card["accountType"] = json!("credit_card");
+    let icici = &id(&owner.client.post("/api/v1/accounts", card).await.ok());
     let month = "\"Transaction Details:\"\n\
         Date,Sr.No.,Transaction Details,Reward Point Header,Intl.Amount,Amount(in Rs)\n\
         28/03/2026,1,Inside the year,0,0,10.00\n\

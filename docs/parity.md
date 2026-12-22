@@ -29,7 +29,7 @@ What the Node app did and what the Rust service does with it. Its data is not ta
 | Statement transactions CSV into the ledger, replacing the earlier import of that statement | `core/.../ledger-ingest-service.ts` | Done |
 | Per-person app settings, such as the active period | `users.client_settings` | Done |
 | Sign-in, sessions, second factors, recovery, user administration | `core/src/domains/auth`, `user` | Done, by RSAuth |
-| Reading the PDF, CSV, Excel and ZIP statements of ten banks | `statements/src/banks` | Done |
+| Reading the PDF, CSV, Excel and ZIP statements of the credit cards of ten banks | `statements/src/banks` | Done, and more [accounts and cards](./statements.md) |
 | Statements from mail, background jobs | `core/src/domains/sources`, `jobs` | Done |
 | Backup archive | `core/src/domains/account/backup` | Done |
 | MCP server | `mcp/src` | Done ([tools](./mcp.md)) |

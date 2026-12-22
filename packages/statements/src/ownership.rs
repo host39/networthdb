@@ -7,18 +7,19 @@ use crate::banks::{Annual, Variant};
 use crate::text::pattern;
 
 pub struct Owner {
-    variant: &'static Variant,
+    /// Only cards share their mails.
+    card: Option<&'static Variant>,
     rules: TextRules,
     /// The last four digits of the account number.
     ending: Option<String>,
 }
 
 impl Owner {
-    pub fn new(variant: &'static Variant, account: &Account) -> Self {
+    pub fn new(card: Option<&'static Variant>, account: &Account) -> Self {
         let number = account.secrets.account_number.chars();
         let digits: Vec<char> = number.filter(char::is_ascii_digit).collect();
         Self {
-            variant,
+            card,
             rules: account.secrets.statement.clone().unwrap_or_default(),
             ending: digits
                 .last_chunk::<4>()
@@ -34,7 +35,11 @@ impl Owner {
         }
         let text = joined(text, "");
         // One mail for all cards of a person, and each card has a statement of its own.
-        if self.variant.bank == "hdfc" && (self.variant.layout.annual)(&line) != Annual::No {
+        let is_annual = |card: &Variant| {
+            let layout = card.layout.filter(|_| card.bank == "hdfc");
+            layout.is_some_and(|layout| (layout.annual)(&line) != Annual::No)
+        };
+        if self.card.is_some_and(is_annual) {
             let ending = self.ending.as_deref();
             return ending.is_some_and(|ending| has_card(&text, ending));
         }
@@ -54,7 +59,9 @@ impl Owner {
             // Without transactions, a statement of this card does not print its number.
             || is_ending
                 && part.len() == 4
-                && (self.variant.bank, self.variant.name) == ("csb", "edge")
+                && self
+                    .card
+                    .is_some_and(|card| (card.bank, card.name) == ("csb", "edge"))
                 && !pattern!(r"(?i)Transactions-\d{4}").is_match(text)
     }
 }
@@ -103,8 +110,8 @@ mod tests {
             },
         };
         let owner = Account::new(UserId::new(uuid::Uuid::now_v7()), draft, now).expect("valid");
-        let variant = find(account.0, Some(account.1)).expect("a known bank");
-        Owner::new(variant, &owner).is_named_in(text)
+        let card = find(account.0, Some(account.1));
+        Owner::new(card, &owner).is_named_in(text)
     }
 
     #[test]
