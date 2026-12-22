@@ -6,122 +6,86 @@ Accepted
 
 ## Context
 
-NetworthDB owns account metadata, authentication, statement processing, and background jobs. Business rules must stay independent of HTTP, databases, and third-party integrations. Dependencies must point inward: outer layers depend on the domain, never the reverse.
+This repository is a starter template used to bootstrap new full-stack projects. Even though it ships with only health-check endpoints, every project that grows out of it should share the same architecture so engineers can move between codebases without re-learning where logic lives.
+
+We follow a clean / domain-driven layering where business logic is independent of frameworks (axum, Rsbuild) and infrastructure (sqlx, Postgres). Dependencies point inward: adapters depend on the domain, never the reverse.
 
 ## Decision
 
-Adopt **Domain-Driven Design** with **Clean Architecture**. The domain package (`@ndb/core`) sits at the center; apps and infrastructure adapters wrap it.
+We use the following layers and dependency direction:
 
 ```mermaid
 flowchart TB
-  subgraph apps [Apps]
-    API[HTTP API]
-    Web[Web UI]
-    Copilot[MCP Copilot]
+  subgraph apps [Apps - adapters]
+    Web["apps/web (Rsbuild SPA)"]
+    API["apps/api (axum)"]
   end
 
-  subgraph composition [Composition]
-    Bootstrap[@ndb/bootstrap]
-    Platform[@ndb/platform]
+  subgraph packages [Packages]
+    Contracts["packages/contracts - DTOs, OpenAPI, TS bindings"]
+    Core["packages/core - entities / services / ports"]
+    DB["packages/database - sqlx repositories"]
+    MW["packages/middleware"]
+    Log["packages/logger"]
   end
 
-  subgraph domain [Domain center]
-    Core[@ndb/core]
-  end
-
-  subgraph infra [Infrastructure]
-    DB[@ndb/database]
-    Stmt[@ndb/statements]
-    Auth[@ndb/auth]
-    Enc[@ndb/encryption]
-    MW[@ndb/middleware]
-    Log[@ndb/logger]
-    Mail[@ndb/notifications]
-  end
-
-  API --> Bootstrap
-  Web --> Platform
-  Copilot --> Platform
-  Bootstrap --> Core
-  Bootstrap --> DB
-  Bootstrap --> Stmt
-  Bootstrap --> Auth
-  Bootstrap --> Enc
-  DB --> Core
-  Stmt --> Core
-  Auth --> Core
-  Auth --> Enc
-  DB --> Enc
-  Stmt --> Enc
+  Web -->|HTTP + @networthdb/contracts| Contracts
+  API --> Contracts
+  API --> Core
+  API --> DB
   API --> MW
+  API --> Log
+  MW --> Core
+  MW --> Contracts
+  DB --> Core
+  DB --> Log
+  Log --> Core
 ```
 
-### Bounded Contexts
+- **`packages/core`**: the domain. Entities enforce invariants; application services orchestrate use cases; repository *traits* (ports) describe persistence needs. No framework or database crates.
+- **`packages/database`**: infrastructure. Implements the repository traits with sqlx, owns migrations, seed, and the readonly role.
+- **`packages/contracts`**: transport DTOs shared by the API (serialization, OpenAPI) and the web app (generated TypeScript types plus Zod schemas). See [ADR-004](./004-contracts-and-type-sharing.md).
+- **`packages/middleware`, `packages/logger`**: cross-cutting adapters that depend on core's ports and types.
+- **`apps/api`**: HTTP adapter. The composition root wires dependencies; routes map requests to services; middleware translates domain errors to HTTP responses.
+- **`apps/web`**: UI adapter. Talks to the API over HTTP and reuses the contract schemas.
 
-```mermaid
-flowchart LR
-  User[User]
-  Auth[Auth / Vault]
-  Account[Account]
-  Sources[Sources]
-  Stmt[Statements]
-  Jobs[Jobs]
+The rules are enforced by Cargo (a crate only sees what its `Cargo.toml` lists) and by `pnpm boundaries`, which checks that those lists never cross a forbidden edge.
 
-  Account --> Stmt
-  Account --> Txn[Transactions ledger]
-  Account --> Tax[Taxonomy]
-  Account --> Rules[Transaction rules]
-  Tax --> Txn
-  Rules --> Txn
-  Account --> Jobs
-  Account --> Sources
-  User --> Auth
-  Auth --> User
-```
+### How to Add a Domain End to End
 
-| Context | Scope |
-| ------- | ----- |
-| User | Identity and profile |
-| Auth / Vault | Login, MFA, sessions, recovery, vault slots |
-| Account | Account metadata, statement orchestration, SQL ledger (transactions submodule), taxonomy (categories/tags submodule), and transaction rules submodule |
-| Sources | Mail and statement source configuration |
-| Statements | Vault-backed statement artifacts (no SQL entity for individual statements) |
-| Transactions | Ledger rows, import batches, and monthly summaries (SQL; owned by Account) |
-| Transaction rules | User rule groups, triggers, and actions on ledger facts (owned by Account) |
-| Jobs | Background work tied to accounts and pipelines |
+Suppose you are adding a `Widget` domain (the `/add-domain` skill has the detailed checklist):
 
-### Web Information Architecture
-
-The web app uses a single **Accounts** navigation entry (`/accounts`) with statement files, coverage, and calendar on a child route (`/accounts/:accountId/statements`). **Statements** remains a bounded context for vault-backed artifacts; it is not a separate top-level sidebar area. HTTP statement and account APIs are unchanged—only client routing and layout were consolidated.
-
-### Dependency Rules
-
-- Apps depend on bootstrap and platform schemas, not on adapter internals.
-- Domain does not import persistence, HTTP, or compute packages.
-- Bootstrap wires port implementations; cross-cutting HTTP concerns stay in middleware.
+1. **Entity**: `packages/core/src/domains/widget/entities/widget.rs`, the `Widget` type with construction rules and behaviour.
+2. **Repository port**: `packages/core/src/domains/widget/repositories/widget_repository.rs`, an `async_trait` (`get`, `list`, `save`, `delete`).
+3. **Service**: `packages/core/src/domains/widget/services/widget_service.rs`, use cases over `Arc<dyn WidgetRepository>`.
+4. **Domain barrel**: `packages/core/src/domains/widget/mod.rs`, then re-export from `packages/core/src/lib.rs`.
+5. **Migration**. Follow the [SQLx migration rule](../../.claude/rules/migrations.md) and verify the schema on an isolated PostgreSQL instance.
+6. **Repository implementation**: `packages/database/src/repositories/widgets/sqlx_widget_repository.rs`, re-exported from `repositories/mod.rs`.
+7. **Contract**: `packages/contracts/src/widget.rs` DTOs, `make contracts`, and Zod schemas in `packages/contracts/ts/index.ts`.
+8. **API route**: `apps/api/src/routes/widgets.rs` with `#[utoipa::path]` handlers, merged in `routes/mod.rs`; the service is built in the composition root and stored in `AppState`.
+9. **Web**: `apps/web/src/api/routes/widgets.ts` for the typed client and a page under `apps/web/src/routes/widgets/`.
 
 ## Consequences
 
 ### Positive
 
-- Business rules are testable without HTTP or a database.
-- Adapters (storage, compute, auth) can be swapped behind ports.
+- Consistent structure across every project bootstrapped from this template.
+- Business logic is unit-testable without a database or HTTP server.
+- Swapping infrastructure (a different database driver or auth provider) is localized to adapter crates.
 
 ### Negative
 
-- Shared type changes start in the domain and propagate to adapters.
-- More packages and explicit wiring than a monolith.
+- More crates, files, and indirection up front for small features.
+- Async repository traits need `async_trait` (boxed futures) to be used behind `Arc<dyn Trait>`.
 
 ### Neutral
 
-- API request/response shapes are defined separately from domain entities and mapped at the boundary.
+- The template ships health-only apps; the structure exists before the first real domain, by design.
+- API shapes are defined separately from domain entities and mapped at the boundary.
 
 ## References
 
-- [ADR-002](002-authentication.md) — auth bounded context
-- [ADR-004](004-data-encryption-policy.md) — field classification
-- [Statement compute](../../src/packages/statements/README.md)
-- [ADR-006](006-transactions-ledger.md) — transactions ledger
-- [ADR-007](007-transaction-taxonomy.md) — categories and tags
-- [ADR-009](009-transaction-rules-engine.md) — transaction rules engine
-- [ADR-010](010-mcp-copilot.md) — MCP copilot host
+- [ADR-003: Rust Backend Stack](./003-rust-backend-stack.md)
+- [ADR-004: Contracts and Type Sharing](./004-contracts-and-type-sharing.md)
+- [Cargo workspaces](https://doc.rust-lang.org/cargo/reference/workspaces.html)
+- [pnpm workspaces](https://pnpm.io/workspaces)

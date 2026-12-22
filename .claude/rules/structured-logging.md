@@ -1,53 +1,62 @@
 ---
 paths:
-  - "src/apps/**/*.{ts,tsx}"
-  - "src/packages/**/*.ts"
+  - "apps/**/*.{rs,ts,tsx}"
+  - "packages/**/*.{rs,ts}"
 ---
+
 # Structured Logging Keys
 
-Operational logs use stable dot-notation keys so operators can filter on the message string and correlate with `rayId` (`X-Request-Id`).
+Operational logs use stable dot-notation keys so operators can filter on the message and correlate requests with `request_id` (the `X-Request-Id` header).
 
-## Logger First Argument
+## Keys
 
-Use `service.area.outcome` as the message string passed to `logger.debug|info|warn|error`:
+Use `service.area.outcome` as the message:
 
 - Lowercase segments separated by **dots**
-- Multi-word segments use **kebab-case** (e.g. `middleware.error.internal`)
-- No underscores in keys (`client.error`, not `client_error`)
-- Put IDs, paths, status codes, and `Error` instances in the **context** object (second argument), not in the key string
+- Multi-word segments use **kebab-case** (`middleware.error.internal`, `middleware.http.client-error`)
+- No underscores in keys
+- IDs, paths, status codes, and errors go in **fields**, never in the key
+- **Bounded detail** may follow the key after a space in error messages (`database.env.invalid DB_HOST, DB_PORT`)
 
-**Dynamic segments** are allowed when bounded (e.g. `` `bootstrap.config.env.required.not-found.${name}` ``).
+## Rust
+
+Log through the `tracing` macros. The message string is the key; context is structured fields with `snake_case` names. Use `%value` for `Display` and `?value` for `Debug`.
+
+```rust
+// GOOD
+tracing::info!(host, port, "api.server.listening");
+tracing::error!(error = %error, request_id, "middleware.error.internal");
+
+// BAD
+tracing::info!("Server listening on {host}:{port}");
+tracing::warn!("HTTP client error");
+```
+
+`println!`, `eprintln!`, and `dbg!` are denied workspace-wide by Clippy. The only exception is an `#[allow(clippy::print_stderr)]` block in a binary that reports a failure before the logger is installed.
 
 ## Infrastructure Errors
 
-For persistence, config, and integration failures that surface as 500 responses in [`src/packages/middleware/src/http/error.ts`](../../src/packages/middleware/src/http/error.ts), start `throw new Error(...)` with the same dot key style. Optional detail after a space or in a trailing segment:
+Persistence, config, and integration failures carry the same dotted keys and surface as `500` responses with a generic body:
 
-```typescript
-throw new Error(`bootstrap.config.env.required.not-found.${name}`);
+```rust
+DomainError::internal("database.widgets.insert.failed", error)
+
+#[derive(Debug, thiserror::Error)]
+pub enum GrantError {
+    #[error("database.readonly.invalid-identifier")]
+    InvalidIdentifier,
+}
 ```
 
 ## API and Domain Errors
 
-Do **not** use dotted keys as the primary `DomainError` message shown to API clients. Use human-readable messages; use `code`, `field`, and `context` for machine identifiers.
+Do **not** use dotted keys as client-facing `DomainError` messages. Use human-readable sentences; put machine identifiers in `code`, `field`, and `context`. See the `/dotted-error-messages` skill.
+
+## Web
+
+`apps/web/src/logging.ts` is the only module allowed to use `console` (Biome `noConsole` enforces this): `log("warn", "web.api.request.failed", { status, requestId })`.
 
 ## Out of Scope
 
-- Test-only throws and Bruno generators
-- Programming invariant throws in diff helpers (`Invariant: …`)
-
-## Browser and Local Stdout
-
-- Web: [`src/apps/web/src/logging.ts`](../../src/apps/web/src/logging.ts) — use dot keys in JSON log lines; avoid bracket prefixes like `[ApiError]`
-- Migrate/seed and server startup lines use dot keys; append variable detail after a space or use a small JSON object with structured fields
-
-## Examples
-
-```typescript
-// GOOD
-logger.error("middleware.error.internal", { reason: error.message, error });
-logger.info("api.server.listening", { host, port });
-
-// BAD
-logger.warn("HTTP client error", { status });
-throw new Error("Failed to save account");
-```
+- Test-only panics and assertion messages
+- Programming invariant panics (`expect("...")` explaining why a value must exist)

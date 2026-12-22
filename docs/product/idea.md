@@ -1,0 +1,1 @@
+Put bank accounts, statements and other personal finance information in one place. Build on the substantial existing product while standardizing on Rust and shared authentication; avoid a temporary cross-language layer that adds complexity for little lasting value.

@@ -2,29 +2,39 @@
   "name": "networthdb",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
-  "workspaces": [
-    "src/apps/*",
-    "src/packages/*"
-  ],
+  "license": "AGPL-3.0-only",
+  "packageManager": "pnpm@10.33.0",
   "scripts": {
-    "dev": "bun run --parallel --filter @ndb/api --filter @ndb/web --filter @ndb/copilot dev",
-    "format": "biome check --write . && markdownlint **/*.md --fix",
-    "test": "bun run --parallel --workspaces --if-present test",
-    "type-check": "bun run --parallel --workspaces type-check",
-    "validate:card-catalog": "bun run --filter @ndb/statements validate:card-catalog"
+    "dev": "pnpm --parallel -r dev",
+    "prepare": "husky",
+    "check": "biome check --changed",
+    "check:all": "biome check .",
+    "check:fix": "biome check --changed --write",
+    "check:fix:all": "biome check --write .",
+    "check:markdown": "markdownlint \"**/*.md\"",
+    "check:markdown:fix": "markdownlint \"**/*.md\" --fix",
+    "type-check": "pnpm -r --parallel type-check",
+    "test": "pnpm -r --if-present test",
+    "test:bruno": "cd apps/api/tests/bruno && bru run --env development",
+    "db:start": "docker compose up -d --wait",
+    "db:stop": "docker compose down",
+    "db:reset": "docker compose down -v && docker compose up -d --wait",
+    "boundaries": "node scripts/boundaries.mjs",
+    "update": "pnpm up -r",
+    "update-latest": "pnpm up -r --latest"
   },
-  "overrides": {
-    "zod": "^4.6.5"
+  "lint-staged": {
+    "*": "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true",
+    "*.rs": "rustfmt --edition 2024"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.14",
-    "dependency-cruiser": "^18.4.0",
-    "markdownlint-cli": "^0.49.1",
-    "@usebruno/cli": "^4.1.0",
-    "@tsconfig/node22": "^22.0.6",
-    "@types/bun": "^1.4.2",
-    "@types/node": "^26.6.2",
-    "typescript": "~7.0.2"
+    "@biomejs/biome": "catalog:",
+    "@tsconfig/node22": "catalog:",
+    "@types/node": "catalog:",
+    "@usebruno/cli": "^4.4.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.0",
+    "markdownlint-cli": "catalog:",
+    "typescript": "catalog:"
   }
 }

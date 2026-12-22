@@ -16,21 +16,22 @@ What we chose. Record the **policy or architecture**, not implementation details
 
 ### Positive
 
--
+- List of positive outcomes
 
 ### Negative
 
--
+- List of negative outcomes or tradeoffs
 
 ### Neutral
 
--
+- List of neutral observations
 
 ## Alternatives Considered
 
 | Alternative | Why rejected |
-| ----------- | ------------ |
+| --- | --- |
+| | |
 
 ## References
 
-- Other ADRs or [DEV.md](../DEV.md) only — not source code paths
+- Links to other ADRs, docs, or articles

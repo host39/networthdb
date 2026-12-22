@@ -2,59 +2,44 @@
 paths:
   - "**/*.{ts,tsx,js,mjs}"
 ---
-# Import Paths
 
-Never use `./` or `../` in imports or re-exports.
+# Import Paths (TypeScript)
 
-**Cross-package** — use the published name: `@ndb/<package>` (e.g. `@ndb/core`, `@ndb/database/env`, `@ndb/database/readonly`).
+Never use `./` or `../` in imports or re-exports. Biome enforces this.
 
-**Within-package** — use `@<short-name>/<path-from-src>`:
+**Cross-package**: use the published name `@networthdb/<package>` (for example `@networthdb/contracts`).
 
-`@api/`, `@web/`, `@core/`, `@database/`, `@platform/`, `@middleware/`, `@logger/`, `@bootstrap/`, `@auth/`, `@mcp/`, `@copilot/`, `@statements/`, `@encryption/`, `@notifications/`
-
-**API test helpers** — `@tests/api/<path>` as defined in root `tsconfig.json`. Core fakes: `@ndb/core/tests` (or `@core/tests` inside `@ndb/core`).
+**Within-package**: use `@<short-name>/<path-from-src>`: `@web/`, `@contracts/`.
 
 ```typescript
 // BAD
-import { createApp } from "./index";
-import { Account } from "../../packages/core/src/domains/account";
+import { apiFetch } from "./client";
+import { healthResponseSchema } from "../../../packages/contracts/ts/index";
 
 // GOOD
-import { createApp } from "@api/index";
-import { Account } from "@ndb/core";
-import { fetchAccounts } from "@web/utils/api/routes/accounts";
+import { apiFetch } from "@web/api/client";
+import { healthResponseSchema } from "@networthdb/contracts";
+import { fetchHealth } from "@web/api/routes/health";
 ```
 
-New packages: add `"@<short-name>/*": ["src/packages/<name>/src/*"]` or `"src/apps/<name>/src/*"` to **root** `tsconfig.json` `paths`, plus a bundler alias for `src/apps/web` when the web app needs it. Cross-package imports use workspace `dependencies` and `package.json` `exports`, not tsconfig paths alone.
+New packages: add `"@<short-name>/*"` to the **root** `tsconfig.json` `paths`, plus an alias in `apps/web/rsbuild.config.ts` and `apps/web/tsconfig.json` when the web app needs it. Cross-package imports use workspace `dependencies` and `package.json` `exports`, not tsconfig paths alone. Does not apply to `package.json` exports, `node_modules`, or `packages/contracts/ts/generated/` (ts-rs writes those files with relative imports and Biome ignores the folder).
+
+Rust has its own rule: `rust-imports`.
 
 ## No Inline Import Type Queries
 
-Do not use TypeScript import type queries (`import("module").Type` or `typeof import("module")`) in type positions. Import types at the top of the file instead.
-
-Indexed access on imported types (e.g. `AccountListItem["label"]`) is fine.
+Do not use TypeScript import type queries (`import("module").Type` or `typeof import("module")`) in type positions. Import types at the top of the file instead. Indexed access on imported types (for example `HealthResponse["status"]`) is fine.
 
 ```typescript
 // BAD
-type Context = {
-  account: import("@ndb/platform").AccountApi;
+type Props = {
+  health: import("@networthdb/contracts").HealthResponse;
 };
 
 // GOOD
-import type { AccountApi } from "@ndb/platform";
+import type { HealthResponse } from "@networthdb/contracts";
 
-type Context = {
-  account: AccountApi;
+type Props = {
+  health: HealthResponse;
 };
-```
-
-For Bun partial mocks, use a top-level type namespace import:
-
-```typescript
-// BAD
-const actual = await importOriginal<typeof import("@ndb/database")>();
-
-// GOOD
-import type * as Database from "@ndb/database";
-
-const actual = await importOriginal<Database>();
 ```

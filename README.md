@@ -1,11 +1,109 @@
 # NetworthDB
 
-Track your networth.
+One place for bank accounts, statements and other personal finance information. A Rust API and a React web app, built from the shared [Rust template](https://github.com/atb00ker/template-rust-init).
 
-See [docs/DEV.md](docs/DEV.md) for setup, make targets, and package layout.
+> [!NOTE]
+> The app is being rebuilt in Rust. The complete Node app is on the [`v1` branch](https://github.com/host39/networthdb/tree/v1). [Workflow inventory](./docs/parity.md) lists what has moved, what differs and what follows.
 
-Production Docker deployment: [deploy/README.md](deploy/README.md).
+---
+
+## Prerequisites
+
+- Rust stable (see `rust-toolchain.toml`; rustup installs it on first build)
+- Node.js 22 (see `.nvmrc`) and pnpm 10
+- Docker (for the local Postgres database)
+- Make (optional, recommended)
+- Optional: [`watchexec`](https://github.com/watchexec/watchexec) (`cargo install --locked watchexec-cli`) to restart the API on change
+
+---
+
+## Quick Start
+
+```bash
+make setup          # install, copy .env.local files, start Postgres, migrate + seed
+make dev            # Postgres, API on :3000 + web on :4000
+```
+
+The API applies pending PostgreSQL migrations before listening. For manual deployment, see [migration settings](./docs/deployment-container.md#migrations).
+
+Open <http://localhost:4000>. The home page calls the API's `/health` endpoint and shows its status. In `local`, the OpenAPI document is at <http://localhost:3000/doc> and Swagger UI at <http://localhost:3000/ui>.
+
+For a single app:
+
+```bash
+make dev-api        # starts Postgres, API only on :3000
+make dev-web        # web only on :4000
+```
+
+---
+
+## Make Commands
+
+| Command | Description |
+| --- | --- |
+| `make install` | Install pnpm and Cargo dependencies |
+| `make update` | Update dependencies within semver ranges |
+| `make update-latest` | Update pnpm dependencies to latest stable; bump Cargo versions in `Cargo.toml` by hand |
+| `make setup` | Install, copy env, start DB, migrate, seed |
+| `make dev` | Start Postgres, then run API + web in parallel |
+| `make dev-api` | Start Postgres, then run the API only |
+| `make dev-web` | Run the web dev server only |
+| `make migrate` | Apply migrations and optional readonly grants |
+| `make seed` | Apply local SQL seed files |
+| `make migrations` | Scaffold a migration pair (`name=create_widgets`) |
+| `make contracts` | Regenerate TypeScript bindings from the Rust contracts |
+| `pnpm db:stop` / `pnpm db:reset` | Stop or reset the Postgres container |
+| `make test` | Rust and TypeScript unit tests |
+| `make check` | Format, lint, type-check, run unit tests, and check dependency boundaries |
+| `make audit` | Dependency advisories, licenses, and sources by `deny.toml`, plus `pnpm audit --prod` (needs [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) and the network; the Security workflow runs the same) |
+| `make build` | Release binaries + production web bundle |
+| `make clean` | Wipe build output, dependencies, and the database volume |
+
+Use `make help` to list targets available in this checkout, including optional native builds when present. The individual app READMEs cover their build prerequisites.
+
+After `make update` or `make update-latest`, run `make check` to catch breaking changes. Updates follow the seven-day cooldown in [dependency updates](./docs/dependency-updates.md); pnpm enforces it, Cargo does not.
+
+See [local checks](CLAUDE.md#local-checks) for Postgres and Bruno integration tests.
+
+---
+
+## Package Map
+
+| Path | Package | Responsibility |
+| --- | --- | --- |
+| `apps/api` | `networthdb-api` | axum HTTP server, composition root, OpenAPI routes and manual migration command |
+| `apps/web` | `@networthdb/web` | Rsbuild and React Router SPA |
+| `packages/core` | `networthdb-core` | Domain entities, services, ports, shared errors and types |
+| `packages/database` | `networthdb-database` | Postgres pool, env, migrations, seed, sqlx repositories |
+| `packages/middleware` | `networthdb-middleware` | CORS, auth guard (real authentication: rsauth, [ADR-005](./docs/adr/005-authentication-with-rsauth.md)), error handler, request id, request logger |
+| `packages/logger` | `networthdb-logger` | tracing subscriber (readable locally, JSON elsewhere) |
+| `packages/contracts` | `networthdb-contracts` + `@networthdb/contracts` | Shared DTOs: OpenAPI schemas, TypeScript bindings, Zod schemas |
+
+---
+
+## Environment Variables
+
+See [docs/env.md](./docs/env.md) for the full reference. `make setup` copies `apps/api/.env.sample` to `apps/api/.env.local` and `apps/web/.env.example` to `apps/web/.env.local`.
+
+---
+
+## Documentation
+
+- **Product**: [idea](./docs/product/idea.md) and [requirements](./docs/product/requirements.md)
+- **Move from the Node app**: [docs/parity.md](./docs/parity.md)
+- **Architecture**: [docs/adr/001-domain-driven-design.md](./docs/adr/001-domain-driven-design.md) (layering, dependency rules, adding a domain end to end)
+- **Rust backend stack**: [docs/adr/003-rust-backend-stack.md](./docs/adr/003-rust-backend-stack.md)
+- **Contracts shared with the web app**: [docs/adr/004-contracts-and-type-sharing.md](./docs/adr/004-contracts-and-type-sharing.md)
+- **Migrations and seed**: [docs/adr/002-database-migrations-and-seed.md](./docs/adr/002-database-migrations-and-seed.md)
+- **Authentication**: [docs/adr/005-authentication-with-rsauth.md](./docs/adr/005-authentication-with-rsauth.md) (use rsauth, never hand-rolled auth)
+- **Environment variables**: [docs/env.md](./docs/env.md)
+- **OpenAPI / Swagger**: [docs/openapi.md](./docs/openapi.md)
+- [Deploy the API container](./docs/deployment-container.md) with PostgreSQL and a reverse proxy for TLS
+- **Shared conventions** (what flows from this template to other repos, and how): [docs/template/README.md](https://github.com/atb00ker/template-rust-init/blob/main/docs/template/README.md)
+- [Agent instructions](./CLAUDE.md) for local commands, hooks, path rules and the shared DotMCP working agreement
+
+---
 
 ## License
 
-[AGPL-3.0 LICENSE](LICENSE)
+[GNU Affero General Public License 3.0](./LICENSE).

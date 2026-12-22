@@ -1,70 +1,81 @@
 ---
 name: dotted-error-messages
 description: >-
-  Enforces dotted-notation keys for logger calls and infrastructure throws;
-  forbids dotted keys as DomainError client messages. Use when adding logs,
-  bootstrap/database config throws, or when reviewing error message style.
+  Enforces dotted-notation keys for tracing logs and infrastructure errors; forbids dotted keys as
+  client-facing DomainError messages. Use when adding logs, config or database errors, or when
+  reviewing error message style.
 paths:
-  - "src/apps/**"
-  - "src/packages/**"
+  - "apps/**"
+  - "packages/**"
 ---
 
 # Dotted Operational Keys (Not DomainError Messages)
 
-NetworthDB uses **two channels** for errors (see the `structured-logging` rule):
+Errors and logs use **two channels** (see the `structured-logging` rule):
 
 | Channel | Message style | Examples |
-| ------- | ------------- | -------- |
-| `logger.*` and infra `throw new Error(...)` | Dotted keys | `middleware.error.internal`, `bootstrap.config.env.required.not-found.${name}` |
-| `DomainError` subclasses | Human-readable | `"Username is already taken"`, `"Account not found"` |
+| --- | --- | --- |
+| `tracing` macros, `DomainError::Internal`, infrastructure error enums | Dotted keys | `middleware.error.internal`, `database.env.invalid DB_HOST` |
+| Every other `DomainError` variant | Human-readable | `"Name is required."`, `"Widget with id '42' not found"` |
 
-Do **not** use dotted keys as `DomainError` (or Zod validation hook) client messages. Those strings must be human-readable English.
+Do **not** use dotted keys as client-facing `DomainError` messages, and do not put human prose in log keys.
 
-## Logger Keys
+## Log Keys
 
 ```text
-<app-or-package>.<area>.<outcome>
+<app-or-crate>.<area>.<outcome>
 ```
 
-- Lowercase segments, kebab-case within segments
-- IDs and `Error` instances go in the **context** object, not the key string
+- Lowercase segments, kebab-case within a segment
+- IDs, paths, and errors go in **fields**, not in the key
 
-```typescript
-logger.error("middleware.error.internal", { reason: error.message, error });
-logger.info("api.server.listening", { host, port });
+```rust
+tracing::error!(status, code, reason, request_id, "middleware.error.internal");
+tracing::info!(host, port, "api.server.listening");
 ```
 
-## Infrastructure Throws
+## Infrastructure Errors
 
-Bootstrap, database invariants, and config parsing:
+```rust
+// Repository adapters
+DomainError::internal("database.widgets.insert.failed", error)
 
-```typescript
-throw new Error(`bootstrap.config.env.required.not-found.${name}`);
-throw new Error("database.auth.session.create.error.no-row");
+// Error enums
+#[derive(Debug, thiserror::Error)]
+pub enum SeedError {
+    #[error("database.seed.read.failed {path}")]
+    Read { path: PathBuf, #[source] source: std::io::Error },
+}
+
+// Config parsing collects every invalid variable after the key
+// "api.config.env.invalid PORT, LOG_LEVEL"
 ```
 
-## Domain Throws (Human Messages)
+`HttpError` logs the key and source for `Internal` and answers `500` with a generic message, so keys never reach clients.
 
-```typescript
-throw new ValidationError("Opening date is required.", { field: "openingDate" });
-throw new EntityNotFoundError("Account not found.", { entityName: "Account", id });
-throw new ConflictError("Username is already taken.", { username });
+## Domain Errors (Human Messages)
+
+```rust
+DomainError::validation("Name is required.").with_field("name")
+DomainError::not_found("Widget", id.to_string())
+DomainError::business_rule("Archived widgets cannot be renamed.", "WIDGET_ARCHIVED")
+DomainError::forbidden("Only the owner can delete this widget.")
 ```
 
-Use `code`, `field`, and `context` on `DomainError` for machines — not dotted prose in `message`.
+Use `code`, `field`, and `with_context` for machines, not dotted prose in the message.
 
-## Package Prefix Hints (Infra Only)
+## Crate Prefix Hints
 
 | Source path | Prefix |
-| ----------- | ------ |
-| `src/packages/bootstrap/` | `bootstrap` |
-| `src/packages/database/` | `database` |
-| `src/packages/middleware/` | `middleware` |
-| `src/packages/notifications/` | `notifications` |
-| `src/packages/auth/` | `auth` |
-| `src/apps/api/` | `api` |
+| --- | --- |
+| `apps/api/` | `api` |
+| `apps/web/` | `web` |
+| `packages/database/` | `database` |
+| `packages/middleware/` | `middleware` |
+| `packages/logger/` | `logger` |
+| `scripts/` | `scripts` |
 
 ## Additional Resources
 
-- Infra examples: [examples.md](examples.md)
+- Examples: [examples.md](examples.md)
 - Full rule: [`.claude/rules/structured-logging.md`](../../rules/structured-logging.md)

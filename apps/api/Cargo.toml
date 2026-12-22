@@ -1,0 +1,37 @@
+[package]
+name = "networthdb-api"
+description = "axum HTTP server with OpenAPI routes and a migration command."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+default = ["docs"]
+# The OpenAPI document and Swagger UI routes for local development. The container image is built
+# without it, so a deployed server carries neither the routes nor the Swagger UI assets.
+docs = ["dep:utoipa-swagger-ui"]
+
+[dependencies]
+axum = { workspace = true }
+hyper = { workspace = true, features = ["http1", "server"] }
+hyper-util = { workspace = true, features = ["http1", "server-graceful", "service", "tokio"] }
+networthdb-contracts = { workspace = true }
+networthdb-core = { workspace = true }
+networthdb-database = { workspace = true }
+networthdb-logger = { workspace = true }
+networthdb-middleware = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true }
+utoipa-axum = { workspace = true }
+utoipa-swagger-ui = { workspace = true, optional = true }
+
+[dev-dependencies]
+http-body-util = { workspace = true }
+tower = { workspace = true, features = ["util"] }
+
+[lints]
+workspace = true

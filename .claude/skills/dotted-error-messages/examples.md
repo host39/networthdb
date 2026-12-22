@@ -1,53 +1,49 @@
 # Dotted Operational Key Examples
 
-Use these for **logs and infra `Error` only** — not for `DomainError` client messages.
+Use these for **logs and infrastructure errors only**, not for client-facing `DomainError` messages.
 
----
+## API
 
-## Bootstrap
-
-```typescript
-throw new Error(`bootstrap.config.env.required.not-found.${name}`);
-throw new Error(`bootstrap.config.env.invalid-port.value.${value}`);
-throw new Error("bootstrap.config.notifications.email-smtp.required");
+```rust
+tracing::info!(host, port, environment = %config.environment, "api.server.listening");
+tracing::info!(signal = "SIGTERM", "api.server.shutdown");
+// Before the logger exists, binaries print the key and detail to stderr:
+// api.server.start.failed api.config.env.invalid ENVIRONMENT
 ```
 
----
+## Database
 
-## Database (Invariants)
+```rust
+DomainError::internal("database.widgets.list.failed", error)
 
-```typescript
-throw new Error("database.auth.session.create.error.no-row");
-throw new Error("database.user.save.error.no-row");
-throw new Error("database.user.delete.invalid.missing-id-filter");
+#[error("database.readonly.unknown-omitted-column")]
+UnknownOmittedColumn,
+
+tracing::info!(migrations, "database.migrate.applied");
+tracing::warn!(folder, "database.seed.skipped.no-files");
 ```
-
----
 
 ## Middleware
 
-```typescript
-throw new UnauthorizedError("Additional authentication is required.");
+```rust
+tracing::warn!(status, code, reason, request_id, "middleware.error.client");
+tracing::warn!(path, reason = %error, request_id, "middleware.auth.rejected");
+tracing::info!(method, path, status, duration_ms, request_id, "middleware.http.ok");
 ```
 
----
-
-## Logger
+## Web
 
 ```typescript
-logger.warn("middleware.error.client", { method, path, status, code });
-logger.error("middleware.error.internal", { reason: error.message, error });
+log("warn", "web.api.request.failed", { path, status, code, requestId });
+log("error", "web.error-boundary.caught", { reason: error.message });
 ```
 
----
+## Domain (Human, Not Dotted)
 
-## Domain (Human — Do Not Dotted)
+```rust
+// GOOD
+DomainError::validation("Name is required.").with_field("name")
 
-```typescript
-// GOOD (target style)
-throw new ValidationError("Bank name is required.", { field: "bank" });
-throw new ConflictError("Username is already taken.", { username });
-
-// BAD for client-facing DomainError
-throw new ValidationError("core.account.bank.invalid.required", { field: "bank" });
+// BAD for a client-facing error
+DomainError::validation("core.widget.name.invalid.required")
 ```
