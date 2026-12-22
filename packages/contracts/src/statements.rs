@@ -16,7 +16,7 @@ pub enum YearLayout {
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct StatementFile {
-    /// `pdf`, `csv`, `xlsx`, `zip`, `txt` or `transactions`.
+    /// `pdf`, `csv`, `xlsx`, `xls` or `zip`.
     pub format: String,
     pub size: u64,
 }
@@ -121,6 +121,7 @@ pub struct UploadOutcome {
 #[serde(rename_all = "camelCase")]
 pub struct SupportedBank {
     pub bank: String,
-    /// The cards and accounts with a reader of their own; `default` serves all others.
+    /// The credit cards with a reader of their own; `default` serves all others. Empty when only
+    /// the bank's account statements can be read.
     pub variants: Vec<String>,
 }

@@ -3,13 +3,15 @@
 mod archive;
 mod banks;
 mod error;
+mod grid;
 mod ownership;
 mod pdf;
+mod tables;
 mod text;
 mod workbook;
 
 use async_trait::async_trait;
-use networthdb_core::domains::accounts::entities::{Account, MailRules};
+use networthdb_core::domains::accounts::entities::{Account, AccountType, MailRules};
 use networthdb_core::domains::statements::entities::FileFormat;
 use networthdb_core::ports::statement_reader::{
     NamedFile, StatementReader, StatementReading, SupportedBank,
@@ -17,7 +19,7 @@ use networthdb_core::ports::statement_reader::{
 use networthdb_core::shared::dates::DateRange;
 use networthdb_core::{DomainError, DomainResult};
 
-use crate::banks::{Parsed, VARIANTS, Variant};
+use crate::banks::{ACCOUNT_BANKS, Parsed, VARIANTS, Variant};
 use crate::error::FileError;
 use crate::ownership::Owner;
 use crate::text::dates::month_before;
@@ -30,17 +32,21 @@ pub struct BankStatementReader;
 #[async_trait]
 impl StatementReader for BankStatementReader {
     fn banks(&self) -> Vec<SupportedBank> {
-        VARIANTS
+        let cards = VARIANTS
             .chunk_by(|left, right| left.bank == right.bank)
             .map(|variants| SupportedBank {
                 bank: variants[0].bank,
                 variants: variants.iter().map(|variant| variant.name).collect(),
-            })
-            .collect()
+            });
+        let others = ACCOUNT_BANKS.into_iter().map(|bank| SupportedBank {
+            bank,
+            variants: Vec::new(),
+        });
+        cards.chain(others).collect()
     }
 
     fn mail_rules(&self, account: &Account) -> MailRules {
-        let Some(variant) = banks::find(&account.bank, account.variant.as_deref()) else {
+        let Some(variant) = card(account) else {
             return MailRules::default();
         };
         let texts = |values: &[&str]| values.iter().map(|value| (*value).to_owned()).collect();
@@ -58,18 +64,20 @@ impl StatementReader for BankStatementReader {
         annual: bool,
         content: Vec<u8>,
     ) -> DomainResult<Option<StatementReading>> {
-        let Some(variant) = banks::find(&account.bank, account.variant.as_deref()) else {
+        let card = card(account);
+        // The statements of accounts are alike enough to read those of any bank.
+        if card.is_none() && account.account_type != AccountType::Bank {
             return Ok(None);
-        };
-        let owner = Owner::new(variant, account);
+        }
+        let owner = Owner::new(card, account);
         let passwords = account.secrets.passwords.clone();
         blocking(move || {
-            let Some(text) = text(variant, format, annual, &content, &passwords)? else {
+            let Some((parsed, text)) = parse(card, format, annual, &content, &passwords)? else {
                 return Ok(None);
             };
             Ok(Some(StatementReading {
                 foreign: !owner.is_named_in(&text),
-                ..reading(variant.layout.parse(&text, annual))
+                ..reading(parsed)
             }))
         })
         .await
@@ -91,25 +99,55 @@ async fn blocking<T: Send + 'static>(
         .map_err(DomainError::from)
 }
 
-/// The text of a statement, cleaned. `None` when the bank sends no such files.
-fn text(
-    variant: &Variant,
+/// The reader of the account's card. `None` for other accounts and for the cards of other banks.
+fn card(account: &Account) -> Option<&'static Variant> {
+    (account.account_type == AccountType::CreditCard)
+        .then(|| banks::find(&account.bank, account.variant.as_deref()))?
+}
+
+/// What a file says, and its text. `None` when no statement comes in such files.
+fn parse(
+    card: Option<&Variant>,
     format: FileFormat,
     annual: bool,
     content: &[u8],
     passwords: &[String],
-) -> Result<Option<String>, FileError> {
-    let layout = &variant.layout;
-    let text = match format {
-        FileFormat::Pdf => (layout.clean)(&pdf::text(content, passwords)?),
-        FileFormat::Csv => String::from_utf8_lossy(content).replace("\r\n", "\n"),
-        FileFormat::Xlsx => match layout.workbook {
-            Some(text) => text(&Sheet::open(content, passwords)?, annual),
-            None => return Ok(None),
-        },
+) -> Result<Option<(Parsed, String)>, FileError> {
+    let layout = card.and_then(|card| card.layout.as_ref());
+    let pages = match format {
+        FileFormat::Pdf => {
+            let pages = pdf::pages(content, passwords)?;
+            if let Some(layout) = layout {
+                let text = (layout.clean)(&grid::text(&pages));
+                return Ok(Some((layout.parse(&text, annual), text)));
+            }
+            pages
+        }
+        FileFormat::Csv => {
+            let text = String::from_utf8_lossy(content).replace("\r\n", "\n");
+            // The export of a bank's website has a separator that the text readers do not know.
+            if let Some(layout) = layout.filter(|_| !text.contains(workbook::WIDE_SEPARATOR)) {
+                return Ok(Some((layout.parse(&text, annual), text)));
+            }
+            vec![Sheet::from_text(&text).lines()]
+        }
+        FileFormat::Xlsx | FileFormat::Xls => {
+            let sheet = Sheet::open(content, passwords)?;
+            if let Some((layout, write)) =
+                layout.and_then(|layout| Some((layout, layout.workbook?)))
+            {
+                let text = write(&sheet, annual);
+                return Ok(Some((layout.parse(&text, annual), text)));
+            }
+            vec![sheet.lines()]
+        }
         FileFormat::Zip => return Ok(None),
     };
-    Ok(Some(text))
+    let parsed = match card {
+        Some(_) => tables::card(&pages, annual)?,
+        None => tables::account(&pages)?,
+    };
+    Ok(Some((parsed, grid::text(&pages))))
 }
 
 fn reading(parsed: Parsed) -> StatementReading {

@@ -1,0 +1,11 @@
+"Total Payment Due
+₹2,000.00 Dr","Minimum Payment Due
+₹100.00 Dr","Payment Due Date
+05/06/2024"
+"Opening Balance
+₹0.00 Dr",,"Statement Date
+16/05/2024"
+Date,Transaction Details,,Amount (INR),Debit/Credit
+02 May '24,"SHOP ONE, ANYTOWN",,"₹2,100.00",Debit
+04 May '24,SHOP ONE REFUND,,₹100.00,Credit
+** End of Statement **

@@ -1,0 +1,5 @@
+Statement of Account from 01/05/2024 to 31/05/2024
+Post Date    Value Date    Description                 Branch Code    Debit          Credit         Balance
+01/05/2024   01/05/2024    BROUGHT FORWARD                                                         1,00,000.00DR
+03/05/2024   03/05/2024    BY TRANSFER EXAMPLE LTD     00001                         40,000.00      60,000.00DR
+04/05/2024   04/05/2024    TO CLEARING                 00001          15,000.00                    75,000.00DR

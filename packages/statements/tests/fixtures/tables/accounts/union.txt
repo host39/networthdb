@@ -1,0 +1,5 @@
+Statement Period From - 01/05/2024 To 31/05/2024
+S.NO   Date         Tran Id      Remarks                    Withdrawals     Deposits       Balance
+1      02/05/2024   S0000001     UPIAR/412200000001/DR      100.00                         900.00 (Cr)
+                                 /SHOP ONE
+2      09/05/2024   S0000002     BY CASH                                    50.00          950.00 (Cr)

@@ -1,3 +1,4 @@
+use jiff::civil::Date;
 use networthdb_core::domains::ledger::services::CsvRow;
 
 use crate::banks::lines::Direction;
@@ -33,13 +34,13 @@ pub const DEFAULT: Variant = Variant {
     name: "default",
     mail_subjects: &["Credit Card Statement"],
     mail_body: &[],
-    layout: Layout::new(
+    layout: Some(Layout::new(
         |_| None,
         |_| Span::default(),
         |text| table_column(text, "STATEMENT SUMMARY", "Opening Balance", 2000),
         |text| amount_after(text, "Total Amount Due"),
         rows,
-    ),
+    )),
 };
 
 pub const WOW: Variant = Variant {
@@ -51,19 +52,16 @@ pub const WOW: Variant = Variant {
         "Your Credit Card Statement",
     ],
     mail_body: &[],
-    layout: Layout {
+    layout: Some(Layout {
         clean: |raw| clean(raw, &["IMPORTANT INFORMATION"], &NOTICES),
         ..Layout::new(
-            |text| {
-                date_on_label_line(text, "Statement Date")
-                    .or_else(|| first_range(window(text, 0, 500), " - ")?.to)
-            },
+            wow_date,
             |text| {
                 range_after_label(text, "Statement Date", " to ")
                     .complete()
                     .or_else(|| first_range(window(text, 0, 500), " - "))
                     .or_else(|| range_after_label(text, "Statement Period", " - ").complete())
-                    .unwrap_or_else(|| Span::until((WOW.layout.date)(text)))
+                    .unwrap_or_else(|| Span::until(wow_date(text)))
             },
             |text| {
                 if is_stacked(text) {
@@ -78,8 +76,13 @@ pub const WOW: Variant = Variant {
             },
             rows,
         )
-    },
+    }),
 };
+
+fn wow_date(text: &str) -> Option<Date> {
+    date_on_label_line(text, "Statement Date")
+        .or_else(|| first_range(window(text, 0, 500), " - ")?.to)
+}
 
 /// Newer statements spread the sum of the balances over several lines.
 fn is_stacked(text: &str) -> bool {

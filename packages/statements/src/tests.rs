@@ -10,6 +10,9 @@ use super::*;
 const PDF: &[u8] = include_bytes!("../tests/fixtures/files/onecard.pdf");
 const WORKBOOK: &[u8] = include_bytes!("../tests/fixtures/files/bob.xlsx");
 
+const CSV: &[u8] = include_bytes!("../tests/fixtures/tables/accounts/kotak.csv");
+const OLD_WORKBOOK: &[u8] = include_bytes!("../tests/fixtures/files/icici.xls");
+
 fn account(bank: &str, passwords: &[&str]) -> Account {
     let draft = AccountDraft {
         account_type: AccountType::CreditCard,
@@ -90,6 +93,23 @@ async fn reads_a_protected_workbook() {
 }
 
 #[tokio::test]
+async fn reads_a_workbook_from_before_2007() {
+    let mut account = account("icici", &[]);
+    account.account_type = AccountType::Bank;
+    let reading = read(&account, FileFormat::Xls, false, OLD_WORKBOOK).await;
+    let reading = reading.expect("opens").expect("a statement");
+    assert_eq!(reading.period, month(2024, 5));
+    assert_eq!(reading.opening_balance, Some(100_000));
+    assert_eq!(reading.closing_balance, Some(110_050));
+    let changes: Vec<_> = reading.rows.iter().map(|row| row.change).collect();
+    assert_eq!(changes, [-10_000, 20_050]);
+    assert_eq!(
+        BankStatementReader.mail_rules(&account),
+        MailRules::default()
+    );
+}
+
+#[tokio::test]
 async fn says_why_a_file_does_not_open() {
     let locked = account("onecard", &["other"]);
     let error = read(&locked, FileFormat::Pdf, false, PDF).await;
@@ -112,15 +132,21 @@ async fn leaves_other_banks_alone() {
     let other = account("Example Bank", &[]);
     let reading = read(&other, FileFormat::Pdf, false, PDF).await;
     assert_eq!(reading.expect("no error"), None);
-    let onecard = account("onecard", &["example"]);
-    let reading = read(&onecard, FileFormat::Xlsx, false, WORKBOOK).await;
-    assert_eq!(reading.expect("no error"), None);
+    // Its headings are enough for the statement of an account.
+    let mut other = other;
+    other.account_type = AccountType::Bank;
+    let reading = read(&other, FileFormat::Csv, false, CSV).await;
+    let reading = reading.expect("opens").expect("a statement");
+    assert_eq!(reading.period, month(2024, 5));
+    assert_eq!(reading.rows.len(), 2);
 }
 
 #[test]
 fn lists_the_banks_with_their_cards() {
     let banks = BankStatementReader.banks();
-    assert_eq!(banks.len(), 10);
+    assert_eq!(banks.len(), 29);
     let yes = banks.iter().find(|bank| bank.bank == "yes");
     assert_eq!(yes.expect("listed").variants, ["default", "ace"]);
+    let canara = banks.iter().find(|bank| bank.bank == "canara");
+    assert_eq!(canara.expect("listed").variants, [""; 0]);
 }

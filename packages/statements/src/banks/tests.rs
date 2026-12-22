@@ -19,11 +19,12 @@ fn reads_every_fixture_like_the_node_app() {
     for (name, expected) in &expected {
         let mut path = name.split('/');
         let variant = find(path.next().expect("a bank"), path.next()).expect(name);
+        let layout = variant.layout.expect("a card with a layout");
         let mut text = read(name);
         if !name.ends_with(".csv") {
-            text = (variant.layout.clean)(&text);
+            text = (layout.clean)(&text);
         }
-        let parsed = variant.layout.parse(&text, false);
+        let parsed = layout.parse(&text, false);
         assert_eq!(actual(&parsed), in_minor_units(expected), "{name}");
     }
 }

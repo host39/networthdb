@@ -42,16 +42,34 @@ export function isLiability(type: AccountType): boolean {
 }
 
 const BANKS: Record<string, string> = {
+  au: "AU Small Finance Bank",
+  axis: "Axis Bank",
+  bandhan: "Bandhan Bank",
   bob: "Bank of Baroda",
+  canara: "Canara Bank",
+  central: "Central Bank of India",
   csb: "CSB Bank",
+  dbs: "DBS Bank",
   federal: "Federal Bank",
   hdfc: "HDFC Bank",
+  hsbc: "HSBC",
   icici: "ICICI Bank",
+  idbi: "IDBI Bank",
   idfc: "IDFC FIRST Bank",
+  indian: "Indian Bank",
   indusind: "IndusInd Bank",
+  iob: "Indian Overseas Bank",
+  karnataka: "Karnataka Bank",
+  kotak: "Kotak Mahindra Bank",
+  kvb: "Karur Vysya Bank",
   onecard: "OneCard",
   pnb: "Punjab National Bank",
+  rbl: "RBL Bank",
   sbi: "State Bank of India",
+  sib: "South Indian Bank",
+  "standard-chartered": "Standard Chartered Bank",
+  uco: "UCO Bank",
+  union: "Union Bank of India",
   yes: "YES Bank",
 };
 
@@ -61,14 +79,28 @@ export function bankName(bank: string): string {
 }
 
 const SHORT_BANKS: Record<string, string> = {
+  au: "AU",
+  axis: "Axis",
+  bandhan: "Bandhan",
+  canara: "Canara",
+  central: "Central Bank",
   csb: "CSB",
+  dbs: "DBS",
   federal: "Federal",
   hdfc: "HDFC",
   icici: "ICICI",
+  idbi: "IDBI",
   idfc: "IDFC FIRST",
   indusind: "IndusInd",
+  iob: "IOB",
+  kotak: "Kotak",
+  kvb: "KVB",
   pnb: "PNB",
+  rbl: "RBL",
   sbi: "SBI",
+  "standard-chartered": "Standard Chartered",
+  uco: "UCO",
+  union: "Union Bank",
   yes: "YES",
 };
 

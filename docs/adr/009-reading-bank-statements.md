@@ -11,10 +11,13 @@ Banks send statements as protected PDFs, a few as CSV files, Excel workbooks or 
 ## Decision
 
 - `packages/statements` implements the `StatementReader` port of the core. It gets bytes and passwords and returns a period, the days covered, two balances and rows. It does no IO.
-- Each bank is a module with a `Layout`: functions that clean the text and find its dates, balances and rows. Adding a card means adding a `Variant` to `VARIANTS`.
+- The statements of bank accounts have one reader for all banks (`packages/statements/src/tables`). It finds the table by its headings, whose many names it knows, and uses the position of each word to tell the columns apart. PDFs, workbooks and CSV files go the same way.
+- An account statement prints the balance after each transaction. The reader follows it from row to row, or from day to day where a bank shuffles the rows of a day, and refuses a file that does not add up. Nothing in it is guessed: a wrong row would be worse than none.
+- A credit card is a `Variant` in `VARIANTS`. The older ones have a module with a `Layout`: functions that clean the text and find its dates, balances and rows. A card without a `Layout`, and every workbook but that of BOB, is read by the headings of its table. Cards print no running balance, so nothing proves their rows.
 - PDFs are read with `hayro-interpret`, in Rust and without unsafe code of our own. Characters become lines by their position, the way pdf.js grouped them for the Node app, because the readers depend on it.
+- Workbooks of the format before 2007 (`.xls`) are read with `calamine`. Some banks give that name to text with tabs, which is read as such.
 - Files are stored as uploaded. A protected PDF stays protected, and the text is read again when it is needed instead of being stored beside the file.
-- A statement can have several files. Transactions come from the first one that has any: a workbook, the PDF, then a CSV file.
+- A statement can have several files. Transactions come from the first one that has any: a workbook (`.xlsx` before `.xls`), the PDF, then a CSV file.
 - The statement of a year replaces the rows of the months it covers, whichever was uploaded first.
 - Archives have limits on the number and size of their files, PDFs on their pages, workbooks on the rounds of their password hash. Reading runs on the blocking pool, and a file that makes a reader panic counts as broken.
 
@@ -27,7 +30,8 @@ Banks send statements as protected PDFs, a few as CSV files, Excel workbooks or 
 
 ### Negative
 
-- A bank that changes its layout needs a new fixture and often a change to its module.
+- A card with a `Layout` needs a new fixture and often a change to its module when the bank changes the statement.
+- An account statement with one unreadable row is refused as a whole.
 - Scanned statements have no text and need their period entered. Their transactions stay out of the ledger.
 
 ## Alternatives Considered
@@ -36,9 +40,11 @@ Banks send statements as protected PDFs, a few as CSV files, Excel workbooks or 
 | --- | --- |
 | `pdfium` or `mupdf` bindings | Native libraries in the image, and unsafe code that reads files from outside |
 | pdf.js in a Node sidecar | A second runtime for one task |
-| One generic reader with settings per bank | The Node app started that way; the differences between banks are code, not values |
+| One generic reader for the text of all credit cards | The Node app started that way; without a running balance and with columns lost in the text, the differences between banks are code, not values |
+| A module per bank for account statements | Banks have several layouts each and change them; the headings and the balance are what they share |
 
 ## References
 
+- [Banks and how sure we are of each](../statements.md)
 - [Workflow inventory and parity](../parity.md)
 - `packages/statements/src/banks`

@@ -87,7 +87,7 @@ See [local checks](CLAUDE.md#local-checks) for Postgres and Bruno integration te
 | `packages/middleware` | `networthdb-middleware` | CORS, the rsauth adapter ([ADR-005](./docs/adr/005-authentication-with-rsauth.md)), error handler, request id, request logger |
 | `packages/security` | `networthdb-security` | Seals secrets and statement files with the server key |
 | `packages/cards` | `networthdb-cards` | What the credit cards of each bank offer, as files built into the program ([ADR-010](./docs/adr/010-card-benefit-catalogs.md)) |
-| `packages/statements` | `networthdb-statements` | Reads the PDF, CSV, Excel and ZIP files of ten banks ([ADR-009](./docs/adr/009-reading-bank-statements.md)) |
+| `packages/statements` | `networthdb-statements` | Reads the PDF, CSV, Excel and ZIP statements of Indian bank accounts and credit cards ([banks](./docs/statements.md), [ADR-009](./docs/adr/009-reading-bank-statements.md)) |
 | `packages/backup` | `networthdb-backup` | Packs a backup into an encrypted ZIP archive and reads it back ([ADR-012](./docs/adr/012-backup-archive.md)) |
 | `packages/mail` | `networthdb-mail` | Finds the mails with statements, in IMAP mailboxes and Thunderbird profiles ([ADR-011](./docs/adr/011-statements-from-mail.md)) |
 | `packages/logger` | `networthdb-logger` | tracing subscriber (readable locally, JSON elsewhere) |

@@ -52,7 +52,7 @@ pub const DEFAULT: Variant = Variant {
     name: "default",
     mail_subjects: &["IndusInd Bank Credit Card"],
     mail_body: &[],
-    layout: LAYOUT,
+    layout: Some(LAYOUT),
 };
 
 pub const AMEX_EPAY: Variant = Variant {

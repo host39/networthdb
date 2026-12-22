@@ -1,0 +1,5 @@
+Statement for A/c XXXXXXXXX0001 between 01-05-2024 and 31-05-2024
+Txn Date              Value Date    Cheque No.   Description             Branch Code   Debit       Credit      Balance
+02-05-2024 10:11:12   02 May 2024                UPI/DR/412200000001     00001         400.00                  600.00
+02-05-2024 10:15:00   02 May 2024                UPI REVERSAL            00001         -400.00                 1,000.00
+05-05-2024 09:00:00   05 May 2024                SMS CHARGES             00001         15.00                   985.00

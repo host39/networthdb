@@ -22,6 +22,14 @@ impl Direction {
             _ => Self::Debit,
         }
     }
+
+    /// What an amount does to the balance, whatever its sign.
+    pub fn change(self, amount: i64) -> i64 {
+        match self {
+            Self::Credit => amount.abs(),
+            Self::Debit => -amount.abs(),
+        }
+    }
 }
 
 /// `amount` is without a sign. `None` when the line says nothing.

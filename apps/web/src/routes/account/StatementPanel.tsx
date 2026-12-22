@@ -169,6 +169,7 @@ function Row({ name, children }: { name: string; children: ReactNode }) {
 
 const FORMATS: Record<string, string> = {
   xlsx: "Excel",
+  xls: "Excel (XLS)",
   txt: "Text",
   transactions: "Transactions",
 };

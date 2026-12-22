@@ -65,7 +65,7 @@ pub const DEFAULT: Variant = Variant {
     name: "default",
     mail_subjects: &["HDFC Bank Credit Card Statement", YEAR_SUBJECT],
     mail_body: &[],
-    layout: LAYOUT,
+    layout: Some(LAYOUT),
 };
 
 pub const DINERS_PRIVILEGE: Variant = Variant {
@@ -108,7 +108,7 @@ pub const TATA_NEU_INFINITY: Variant = Variant {
         "Your HDFC Bank - Tata Neu Infinity HDFC Bank Credit Card Statement",
         YEAR_SUBJECT,
     ],
-    layout: Layout {
+    layout: Some(Layout {
         clean: |raw| {
             let text = clean(raw, &["Bonus NeuCoins Summary"], &NOTICES);
             crate::text::clean::remove(
@@ -121,7 +121,7 @@ pub const TATA_NEU_INFINITY: Variant = Variant {
             )
         },
         ..LAYOUT
-    },
+    }),
     ..DEFAULT
 };
 

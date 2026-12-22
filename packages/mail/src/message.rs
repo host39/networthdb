@@ -5,7 +5,7 @@ use mail_parser::{DateTime, HeaderName, Message as Parsed, MessageParser, MimeHe
 use networthdb_core::ports::mail_reader::Message;
 use networthdb_core::ports::statement_reader::NamedFile;
 
-const EXTENSIONS: [&str; 4] = ["pdf", "csv", "xlsx", "zip"];
+const EXTENSIONS: [&str; 5] = ["pdf", "csv", "xlsx", "xls", "zip"];
 
 /// The headers that decide whether to read the rest.
 pub struct Headers {
@@ -68,6 +68,7 @@ fn file_name(name: &str, kind: Option<&str>, content: &[u8]) -> Option<String> {
         "application/pdf" => "pdf",
         "text/csv" | "application/csv" => "csv",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => "xlsx",
+        "application/vnd.ms-excel" => "xls",
         "application/zip" | "application/x-zip-compressed" => "zip",
         _ => return None,
     };
