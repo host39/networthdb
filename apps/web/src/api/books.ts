@@ -1,0 +1,244 @@
+// The endpoints of the books: accounts, transactions, statements, rules and the rest.
+
+import {
+  type ApplyRulesRequest,
+  accountDetailsSchema,
+  accountListItemSchema,
+  accountSchema,
+  applyReportSchema,
+  balanceSchema,
+  type CreateAccountRequest,
+  type CreateRuleGroupRequest,
+  type CreateRuleRequest,
+  cardCatalogSchema,
+  categorySchema,
+  dashboardSchema,
+  deletedTransactionsSchema,
+  detailsResponseSchema,
+  listResponseSchema,
+  mailSourceSchema,
+  rangeSummarySchema,
+  restoredBackupSchema,
+  ruleGroupSchema,
+  ruleSchema,
+  ruleTestSchema,
+  type SaveMailSourceRequest,
+  statementOverviewSchema,
+  supportedBankSchema,
+  syncJobSchema,
+  systemAccountSchema,
+  type TestRuleRequest,
+  type TransactionInput,
+  type TransactionUpdate,
+  tagSchema,
+  transactionSchema,
+  type UpdateAccountRequest,
+  type UpdateRuleGroupRequest,
+  type UpdateRuleRequest,
+  updatedTransactionsSchema,
+  uploadOutcomeSchema,
+} from "@networthdb/contracts";
+import { type Query, request, send } from "@web/api/client";
+import type { Range } from "@web/utils/period";
+import { z } from "zod";
+
+const API = "/api/v1";
+
+/** The most rows one request changes. */
+const BATCH = 5000;
+/** The most rows one request reads. */
+const PAGE = 10_000;
+
+async function details<T extends z.ZodType>(
+  schema: T,
+  path: string,
+  options?: Parameters<typeof request>[2]
+): Promise<z.output<T>> {
+  const answer = await request(detailsResponseSchema(schema), `${API}${path}`, options);
+  // TypeScript cannot see through the envelope of a schema it does not know yet.
+  return (answer as { data: z.output<T> }).data;
+}
+
+function list<T extends z.ZodType>(schema: T, path: string, query?: Query) {
+  return request(listResponseSchema(schema), `${API}${path}`, { query });
+}
+
+async function items<T extends z.ZodType>(schema: T, path: string, query?: Query) {
+  return (await list(schema, path, query)).items;
+}
+
+const remove = (path: string) => send(`${API}${path}`, { method: "DELETE" });
+
+export const listAccounts = () => items(accountListItemSchema, "/accounts", { status: "all" });
+export const listSystemAccounts = () => items(systemAccountSchema, "/accounts/system");
+export const listBanks = () => items(supportedBankSchema, "/accounts/banks");
+export const getAccount = (id: string) => details(accountDetailsSchema, `/accounts/${id}`);
+export const createAccount = (body: CreateAccountRequest) =>
+  details(accountSchema, "/accounts", { method: "POST", body });
+export const updateAccount = (id: string, body: UpdateAccountRequest) =>
+  details(accountSchema, `/accounts/${id}`, { method: "PATCH", body });
+export const deleteAccount = (id: string) => remove(`/accounts/${id}`);
+
+export type TransactionQuery = Range & {
+  word?: string;
+  categoryId?: string;
+  subcategoryId?: string;
+  tagId?: string;
+  counterpartAccountId?: string;
+  uncategorizedSpend?: boolean;
+  amountMin?: number;
+  amountMax?: number;
+};
+
+const ledger = (accountId?: string) =>
+  accountId ? `/accounts/${accountId}/transactions` : "/transactions";
+
+/** Of one account, or of all without one. */
+export const listTransactions = (
+  accountId: string | undefined,
+  query: TransactionQuery,
+  page: { limit: number; offset?: number }
+) => list(transactionSchema, ledger(accountId), { ...query, ...page });
+
+export async function allTransactions(accountId: string | undefined, query: TransactionQuery) {
+  const first = await listTransactions(accountId, query, { limit: PAGE });
+  const rows = first.items;
+  while (rows.length < first.total) {
+    const next = await listTransactions(accountId, query, { limit: PAGE, offset: rows.length });
+    if (next.items.length === 0) break;
+    rows.push(...next.items);
+  }
+  return rows;
+}
+
+/** `null` when a rule deleted it right away. */
+export const createTransaction = (accountId: string, body: TransactionInput) =>
+  details(transactionSchema.nullable(), ledger(accountId), { method: "POST", body });
+export const updateTransaction = (accountId: string, { id, ...body }: TransactionUpdate) =>
+  details(transactionSchema, `${ledger(accountId)}/${id}`, { method: "PUT", body });
+
+export async function updateTransactions(accountId: string, updates: TransactionUpdate[]) {
+  let updated = 0;
+  for (let start = 0; start < updates.length; start += BATCH) {
+    const body = { items: updates.slice(start, start + BATCH) };
+    const path = `${ledger(accountId)}/batch`;
+    const answer = await details(updatedTransactionsSchema, path, { method: "PUT", body });
+    updated += answer.updated;
+  }
+  return updated;
+}
+
+export async function deleteTransactions(accountId: string, ids: string[]) {
+  let deleted = 0;
+  for (let start = 0; start < ids.length; start += BATCH) {
+    const body = { ids: ids.slice(start, start + BATCH) };
+    const path = `${ledger(accountId)}/batch/delete`;
+    const answer = await details(deletedTransactionsSchema, path, { method: "POST", body });
+    deleted += answer.deleted;
+  }
+  return deleted;
+}
+
+export const getSummary = (accountId: string, range: Range) =>
+  details(rangeSummarySchema, `${ledger(accountId)}/summary`, { query: range });
+export const getBalance = async (accountId: string, on: string) =>
+  (await details(balanceSchema, `${ledger(accountId)}/balance`, { query: { on } })).balance;
+
+export const getStatements = (accountId: string) =>
+  details(statementOverviewSchema, `/accounts/${accountId}/statements`);
+
+export async function uploadStatement(
+  accountId: string,
+  input: { file: File; period?: string; openingBalance?: number; closingBalance?: number }
+) {
+  const form = new FormData();
+  if (input.period) form.set("period", input.period);
+  if (input.openingBalance !== undefined) form.set("openingBalance", String(input.openingBalance));
+  if (input.closingBalance !== undefined) form.set("closingBalance", String(input.closingBalance));
+  form.set("file", input.file);
+  const path = `${API}/accounts/${accountId}/statements`;
+  const answer = await request(listResponseSchema(uploadOutcomeSchema), path, {
+    method: "POST",
+    form,
+  });
+  return answer.items;
+}
+
+export async function statementFile(accountId: string, statementId: string, format: string) {
+  const path = `${API}/accounts/${accountId}/statements/${statementId}/files/${format}`;
+  return (await send(path)).blob();
+}
+export const reimportStatement = (accountId: string, statementId: string) =>
+  send(`${API}/accounts/${accountId}/statements/${statementId}/sync`, { method: "POST" });
+
+export const syncAccount = (accountId: string) =>
+  details(syncJobSchema, `/accounts/${accountId}/statements/sync`, { method: "POST" });
+export const listJobs = () => items(syncJobSchema, "/jobs");
+export const cancelJob = (id: string) => send(`${API}/jobs/${id}/cancel`, { method: "POST" });
+
+export const getDashboard = (range: Range) =>
+  details(dashboardSchema, "/dashboard", { query: range });
+
+export const listCategories = () => items(categorySchema, "/categories");
+export const createCategory = (name: string, parentId?: string) =>
+  details(categorySchema, "/categories", { method: "POST", body: { name, parentId } });
+export const renameCategory = (id: string, name: string) =>
+  details(categorySchema, `/categories/${id}`, { method: "PATCH", body: { name } });
+export const deleteCategory = (id: string) => remove(`/categories/${id}`);
+
+export const listTags = () => items(tagSchema, "/tags");
+export const createTag = (name: string) =>
+  details(tagSchema, "/tags", { method: "POST", body: { name } });
+export const renameTag = (id: string, name: string) =>
+  details(tagSchema, `/tags/${id}`, { method: "PATCH", body: { name } });
+export const deleteTag = (id: string) => remove(`/tags/${id}`);
+
+export const listRuleGroups = () => items(ruleGroupSchema, "/rule-groups");
+export const createRuleGroup = (body: CreateRuleGroupRequest) =>
+  details(ruleGroupSchema, "/rule-groups", { method: "POST", body });
+export const updateRuleGroup = (id: string, body: UpdateRuleGroupRequest) =>
+  details(ruleGroupSchema, `/rule-groups/${id}`, { method: "PATCH", body });
+export const deleteRuleGroup = (id: string) => remove(`/rule-groups/${id}`);
+export async function listRules() {
+  const groups = await listRuleGroups();
+  const rules = await Promise.all(
+    groups.map((group) => items(ruleSchema, "/rules", { groupId: group.id }))
+  );
+  return groups.map((group, index) => ({ group, rules: rules[index] ?? [] }));
+}
+export const createRule = (body: CreateRuleRequest) =>
+  details(ruleSchema, "/rules", { method: "POST", body });
+export const updateRule = (id: string, body: UpdateRuleRequest) =>
+  details(ruleSchema, `/rules/${id}`, { method: "PATCH", body });
+export const deleteRule = (id: string) => remove(`/rules/${id}`);
+export const testRule = (body: TestRuleRequest) =>
+  details(ruleTestSchema, "/rules/test", { method: "POST", body });
+/** What to run. */
+export type RuleScope = { kind: "group" | "rule"; id: string };
+export const applyRules = (scope: RuleScope, body: ApplyRulesRequest) => {
+  const path = scope.kind === "group" ? "rule-groups" : "rules";
+  return details(applyReportSchema, `/${path}/${scope.id}/apply`, { method: "POST", body });
+};
+
+export const listCards = () => items(cardCatalogSchema, "/credit-cards/catalog/bulk");
+
+export const getSettings = () => details(z.record(z.string(), z.unknown()), "/settings");
+export const putSettings = (body: unknown) =>
+  details(z.record(z.string(), z.unknown()), "/settings", { method: "PUT", body });
+
+export const listSources = () => items(mailSourceSchema, "/sources");
+export const createSource = (body: SaveMailSourceRequest) =>
+  details(mailSourceSchema, "/sources", { method: "POST", body });
+export const updateSource = (id: string, body: SaveMailSourceRequest) =>
+  details(mailSourceSchema, `/sources/${id}`, { method: "PUT", body });
+export const deleteSource = (id: string) => remove(`/sources/${id}`);
+
+export const exportBackup = async (password: string) =>
+  (await send(`${API}/backup/export`, { method: "POST", body: { password } })).blob();
+export function restoreBackup(input: { file: File; password: string; replace: boolean }) {
+  const form = new FormData();
+  form.set("password", input.password);
+  form.set("replace", String(input.replace));
+  form.set("file", input.file);
+  return details(restoredBackupSchema, "/backup/restore", { method: "POST", form });
+}

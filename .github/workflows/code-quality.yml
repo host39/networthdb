@@ -88,6 +88,10 @@ jobs:
         if: needs.scope.outputs.web == 'true'
         run: pnpm type-check
 
+      - name: Test web
+        if: needs.scope.outputs.web == 'true'
+        run: pnpm test
+
       - name: Build web
         if: needs.scope.outputs.web == 'true'
         run: pnpm --filter @networthdb/web build
