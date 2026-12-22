@@ -10,6 +10,7 @@ import { Loaded } from "@web/components/Ui/Page";
 import { AccountPage } from "@web/routes/account/AccountPage";
 import path from "@web/routes/path";
 import { accountName } from "@web/utils/accounts";
+import { countAll } from "@web/utils/count";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -96,8 +97,9 @@ function DeleteDialog({ account, onClose }: { account: AccountDetails; onClose: 
       onConfirm={() => drop.mutateAsync().then(() => navigate(path.accounts))}
       onClose={onClose}
     >
-      Its statements and files go too{data && data.total > 0 && `, and ${data.total} transactions`}.
-      This cannot be undone.
+      Its statements and files go too
+      {data && data.total > 0 && `, and ${countAll(data.total, "transaction").toLowerCase()}`}. This
+      cannot be undone.
     </ConfirmDialog>
   );
 }

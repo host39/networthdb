@@ -57,6 +57,32 @@ function checkPassword(password: string): void {
   if (!checked.success) throw new Error(checked.error.issues[0]?.message);
 }
 
+/**
+ * What the password opens besides the session: the key of an encrypted account in the apps. It
+ * follows from the password, never goes to the server, and is forgotten with the page.
+ */
+let exportKeys: { current: string; next?: string } | null = null;
+
+export function takeExportKeys() {
+  const keys = exportKeys;
+  exportKeys = null;
+  return keys;
+}
+
+/** The export key of the account's password, or a failure when it is wrong. */
+export async function exportKey(username: string, password: string): Promise<string> {
+  const client = await passwordClient();
+  const { clientLoginState, startLoginRequest } = client.startLogin({ password });
+  const started = await post(opaqueLoginStartBodySchema, authRoutes.opaqueLoginStart, {
+    username,
+    credentialRequest: startLoginRequest,
+  });
+  const loginResponse = started.data.credentialResponse;
+  const login = client.finishLogin({ clientLoginState, loginResponse, password });
+  if (!login) throw new Error("The password is wrong.");
+  return login.exportKey;
+}
+
 /** Starts a session once, whichever way the sign-in ended. */
 function begin(session: SignInResponse): void {
   setSession({ token: session.token, user: session.user });
@@ -91,7 +117,8 @@ export async function signIn(username: string, password: string): Promise<Second
     { login: started.data.login, credentialFinalization: login.finishLoginRequest }
   );
   const finish = async (session: SignInResponse) => {
-    if (data.rekey) await rekey(session.token, data.rekey, password);
+    const next = data.rekey && (await rekey(session.token, data.rekey, password));
+    if (isNative()) exportKeys = { current: login.exportKey, next: next || undefined };
     begin(session);
   };
   if (isMfaChallenge(data)) return { ...data, finish };
@@ -99,8 +126,11 @@ export async function signIn(username: string, password: string): Promise<Second
   return null;
 }
 
-/** Registers the same password under the server's current setup. The old one works until then. */
-async function rekey(token: string, grant: string, password: string): Promise<void> {
+/**
+ * Registers the same password under the server's current setup. The old one works until then.
+ * Answers the new export key.
+ */
+async function rekey(token: string, grant: string, password: string): Promise<string | undefined> {
   try {
     const client = await passwordClient();
     const { clientRegistrationState, registrationRequest } = client.startRegistration({
@@ -112,7 +142,7 @@ async function rekey(token: string, grant: string, password: string): Promise<vo
       { rekey: grant, registrationRequest },
       token
     );
-    const { registrationRecord } = client.finishRegistration({
+    const { registrationRecord, exportKey } = client.finishRegistration({
       clientRegistrationState,
       registrationResponse: started.data.registrationResponse,
       password,
@@ -122,8 +152,10 @@ async function rekey(token: string, grant: string, password: string): Promise<vo
       token,
       body: { registration: started.data.registration, registrationRecord },
     });
+    return exportKey;
   } catch {
     log("warn", "web.auth.rekey.failed");
+    return undefined;
   }
 }
 
@@ -197,8 +229,8 @@ export async function enroll(enrollment: string, password: string): Promise<stri
   return started.data.username;
 }
 
-/** Other sessions end; this one stays. */
-export async function changePassword(current: string, next: string): Promise<void> {
+/** Other sessions end; this one stays. Answers the export key of the new password. */
+export async function changePassword(current: string, next: string): Promise<string> {
   checkPassword(next);
   const client = await passwordClient();
   const login = client.startLogin({ password: current });
@@ -213,7 +245,7 @@ export async function changePassword(current: string, next: string): Promise<voi
     password: current,
   });
   if (!proof) throw new Error("The current password is wrong.");
-  const { registrationRecord } = client.finishRegistration({
+  const { registrationRecord, exportKey } = client.finishRegistration({
     clientRegistrationState: registration.clientRegistrationState,
     registrationResponse: data.registrationResponse,
     password: next,
@@ -223,6 +255,7 @@ export async function changePassword(current: string, next: string): Promise<voi
     credentialFinalization: proof.finishLoginRequest,
     registrationRecord,
   });
+  return exportKey;
 }
 
 export async function signOut(): Promise<void> {

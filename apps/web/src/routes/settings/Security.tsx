@@ -15,7 +15,8 @@ import {
   stepped,
 } from "@web/api/auth";
 import { describe } from "@web/api/client";
-import { keysQuery, meQuery, sessionsQuery, useWrite } from "@web/api/queries";
+import { addWay } from "@web/api/encryption";
+import { encryptionQuery, keysQuery, meQuery, sessionsQuery, useWrite } from "@web/api/queries";
 import { TotpSecret } from "@web/components/Forms/TotpSecret";
 import { TextField } from "@web/components/Ui/Controls";
 import { Dialog } from "@web/components/Ui/Dialog";
@@ -68,7 +69,13 @@ function PasswordDialog({ onClose }: { onClose: () => void }) {
   const [form, setForm] = useState({ current: "", next: "", again: "" });
   const [problem, setProblem] = useState<string>();
   const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch });
-  const save = useWrite(() => changePassword(form.current, form.next), {
+  const { data: encryption } = useQuery(encryptionQuery);
+  const change = async () => {
+    const key = await changePassword(form.current, form.next);
+    // The old password unlocked the encrypted account too.
+    if (encryption?.ways.some(({ kind }) => kind === "password")) await addWay("password", key);
+  };
+  const save = useWrite(change, {
     quiet: true,
     done: "Password changed",
     after: onClose,

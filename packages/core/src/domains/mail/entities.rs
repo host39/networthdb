@@ -42,9 +42,11 @@ impl fmt::Debug for SourceSettings {
 }
 
 /// Where the owner's mail is.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MailSource {
     pub id: Uuid,
+    #[serde(skip, default = "UserId::missing")]
     pub user_id: UserId,
     pub label: String,
     pub settings: SourceSettings,
@@ -160,7 +162,8 @@ impl SettingsDraft {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum JobStatus {
     Queued,
     Running,
@@ -233,9 +236,11 @@ impl SyncReport {
 }
 
 /// Fetches the statements of one account from every source of its owner.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SyncJob {
     pub id: Uuid,
+    #[serde(skip, default = "UserId::missing")]
     pub user_id: UserId,
     pub account_id: Uuid,
     pub status: JobStatus,

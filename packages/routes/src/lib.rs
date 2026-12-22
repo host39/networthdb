@@ -20,6 +20,7 @@ mod transactions;
 use networthdb_contracts::{DetailsResponse, ListResponse};
 use utoipa_axum::router::OpenApiRouter;
 
+pub use crate::backup::{MAX_BACKUP_BYTES, RESTORE_TIMEOUT, restore};
 pub use crate::jobs::JobRunner;
 pub use crate::state::{Books, Repositories, Services};
 

@@ -3,22 +3,51 @@
 use std::sync::Arc;
 
 use axum::body::{Body, Bytes};
-use axum::extract::State as Shared;
-use axum::http::{Request, Response, StatusCode};
+use axum::extract::{FromRequestParts, State as Shared};
+use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
+use axum::http::request::Parts;
+use axum::http::{HeaderValue, Request, Response, StatusCode};
 use axum::response::IntoResponse;
-use axum::routing::get;
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
-use networthdb_contracts::{ConnectRequest, DetailsResponse, DeviceStatus};
+use http_body_util::BodyExt;
+use networthdb_contracts::{
+    ConnectRequest, DetailsResponse, DeviceEncryption, DeviceEncryptionState, DeviceProgram,
+    DeviceStatus, NewKeyRequest, RecoveryKeyResponse, SetProgramRequest, UnlockRequest,
+};
 use networthdb_core::DomainError;
-use networthdb_middleware::JsonBody;
+use networthdb_middleware::{JsonBody, PathParams};
+use rsauth::vault::{OsRandom, RecoveryKey};
 use url::Url;
 
 use crate::State;
 use crate::error::DeviceError;
 use crate::profile::Profile;
 
+/// Answered here when the server cannot be reached.
+const PERSON: &str = "/api/auth/me";
+/// Signing out also deletes what the device has of the account.
+const LOGOUT: &str = "/api/auth/logout";
+
 pub fn router() -> Router<Arc<State>> {
-    Router::new().route("/", get(status).put(connect).delete(disconnect))
+    Router::new()
+        .route("/", get(status).put(connect).delete(disconnect))
+        .route(
+            "/encryption",
+            get(encryption).post(turn_on).delete(turn_off),
+        )
+        .route("/encryption/recovery-key", post(recovery_key))
+        .route("/encryption/key", put(replace_key))
+        .route("/encryption/unlock", post(unlock))
+        .route("/encryption/take-over", post(take_over))
+        .route("/encryption/stay-on", post(stay_on))
+        .route("/encryption/believe-off", post(believe_off))
+        .route(
+            "/encryption/program",
+            get(program).put(set_program).delete(remove_program),
+        )
+        .route("/encryption/ways", put(add_way))
+        .route("/encryption/ways/{id}", delete(remove_way))
 }
 
 async fn status(Shared(state): Shared<Arc<State>>) -> Json<DetailsResponse<DeviceStatus>> {
@@ -55,18 +84,215 @@ async fn connect(
 }
 
 async fn disconnect(Shared(state): Shared<Arc<State>>) -> Result<StatusCode, DeviceError> {
+    state.encryption.sign_out().await;
     state.remember(Profile::default()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The server and the session of a request of the window.
+struct Session {
+    server: Url,
+    token: HeaderValue,
+}
+
+impl FromRequestParts<Arc<State>> for Session {
+    type Rejection = DeviceError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<State>,
+    ) -> Result<Self, DeviceError> {
+        let server = state.profile.read().await.server.clone();
+        let token = parts.headers.get(AUTHORIZATION).cloned();
+        Ok(Self {
+            server: server.ok_or(DeviceError::NoServer)?,
+            token: token.ok_or(DeviceError::SignedOut)?,
+        })
+    }
+}
+
+type Done = Result<StatusCode, DeviceError>;
+
+async fn encryption(
+    Shared(state): Shared<Arc<State>>,
+    session: Session,
+) -> Result<Json<DetailsResponse<DeviceEncryption>>, DeviceError> {
+    let encryption = &state.encryption;
+    let mut data = encryption.status(&session.server, &session.token).await?;
+    let has_key = !matches!(data.state, DeviceEncryptionState::Off);
+    if has_key {
+        // Without the server the account still opens.
+        let ways = encryption.ways(&session.server, &session.token).await;
+        data.ways = ways.unwrap_or_default();
+    }
+    Ok(Json(DetailsResponse { data }))
+}
+
+async fn recovery_key() -> Json<DetailsResponse<RecoveryKeyResponse>> {
+    let recovery_key = RecoveryKey::generate(&mut OsRandom).format();
+    Json(DetailsResponse {
+        data: RecoveryKeyResponse { recovery_key },
+    })
+}
+
+async fn turn_on(
+    Shared(state): Shared<Arc<State>>,
+    session: Session,
+    JsonBody(body): JsonBody<NewKeyRequest>,
+) -> Done {
+    let encryption = &state.encryption;
+    encryption
+        .turn_on(&session.server, &session.token, body)
+        .await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+async fn turn_off(Shared(state): Shared<Arc<State>>, session: Session) -> Done {
+    let encryption = &state.encryption;
+    encryption.turn_off(&session.server, &session.token).await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+async fn replace_key(
+    Shared(state): Shared<Arc<State>>,
+    session: Session,
+    JsonBody(body): JsonBody<NewKeyRequest>,
+) -> Done {
+    let encryption = &state.encryption;
+    encryption
+        .replace_key(&session.server, &session.token, body)
+        .await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+async fn unlock(
+    Shared(state): Shared<Arc<State>>,
+    session: Session,
+    JsonBody(body): JsonBody<UnlockRequest>,
+) -> Done {
+    let encryption = &state.encryption;
+    encryption
+        .unlock(&session.server, &session.token, body)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn take_over(Shared(state): Shared<Arc<State>>, session: Session) -> Done {
+    let encryption = &state.encryption;
+    encryption
+        .take_over(&session.server, &session.token)
+        .await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+async fn stay_on(Shared(state): Shared<Arc<State>>, session: Session) -> Done {
+    let encryption = &state.encryption;
+    encryption.stay_on(&session.server, &session.token).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn believe_off(Shared(state): Shared<Arc<State>>, session: Session) -> Done {
+    let encryption = &state.encryption;
+    encryption
+        .believe_off(&session.server, &session.token)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn program(
+    Shared(state): Shared<Arc<State>>,
+    session: Session,
+) -> Result<Json<DetailsResponse<Option<DeviceProgram>>>, DeviceError> {
+    let encryption = &state.encryption;
+    let data = encryption.program(&session.server, &session.token).await?;
+    Ok(Json(DetailsResponse { data }))
+}
+
+async fn set_program(
+    Shared(state): Shared<Arc<State>>,
+    session: Session,
+    JsonBody(body): JsonBody<SetProgramRequest>,
+) -> Done {
+    let encryption = &state.encryption;
+    encryption
+        .set_program(&session.server, &session.token, Some(body.access))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_program(Shared(state): Shared<Arc<State>>, session: Session) -> Done {
+    let encryption = &state.encryption;
+    encryption
+        .set_program(&session.server, &session.token, None)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn add_way(
+    Shared(state): Shared<Arc<State>>,
+    session: Session,
+    JsonBody(body): JsonBody<UnlockRequest>,
+) -> Done {
+    let encryption = &state.encryption;
+    encryption
+        .add_way(&session.server, &session.token, body)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_way(
+    Shared(state): Shared<Arc<State>>,
+    session: Session,
+    PathParams(id): PathParams<String>,
+) -> Done {
+    let encryption = &state.encryption;
+    encryption
+        .remove_way(&session.server, &session.token, &id)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 impl State {
-    pub async fn forward(&self, request: Request<Bytes>) -> Response<Body> {
-        let server = self.profile.read().await.server.clone();
-        let answer = match server {
-            Some(server) => self.remote.send(&server, request).await,
-            None => Err(DeviceError::NoServer),
-        };
+    /// Answers a request that is not for the app itself.
+    pub async fn answer(&self, request: Request<Bytes>) -> Response<Body> {
+        let answer = self.try_answer(request).await;
         answer.unwrap_or_else(IntoResponse::into_response)
+    }
+
+    async fn try_answer(&self, request: Request<Bytes>) -> Result<Response<Body>, DeviceError> {
+        let server = self.profile.read().await.server.clone();
+        let server = server.ok_or(DeviceError::NoServer)?;
+        let path = request.uri().path().to_owned();
+        let is_books = path.starts_with("/api/v1/") && !path.starts_with("/api/v1/encryption");
+        let request = if is_books {
+            match self.encryption.handle(&server, request).await? {
+                Ok(response) => return Ok(response),
+                Err(request) => request,
+            }
+        } else {
+            request
+        };
+        let token = request.headers().get(AUTHORIZATION).cloned();
+        let response = self.remote.send(&server, request).await;
+        match (path.as_str(), response, token) {
+            (LOGOUT, response, _) => {
+                self.encryption.sign_out().await;
+                response
+            }
+            (PERSON, Ok(response), _) if response.status().is_success() => {
+                let (parts, body) = response.into_parts();
+                let body = body.collect().await;
+                let body = body.map_err(|error| DeviceError::Unreachable(error.to_string()))?;
+                let body = body.to_bytes();
+                self.encryption.keep_person(body.to_vec()).await;
+                Ok(Response::from_parts(parts, body.into()))
+            }
+            (PERSON, Err(error @ DeviceError::Unreachable(_)), Some(token)) => {
+                let person = self.encryption.person(&server, &token).await.ok_or(error)?;
+                Ok(([(CONTENT_TYPE, "application/json")], person).into_response())
+            }
+            (_, response, _) => response,
+        }
     }
 
     async fn remember(&self, profile: Profile) -> Result<(), DeviceError> {

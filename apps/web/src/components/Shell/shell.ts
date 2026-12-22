@@ -4,11 +4,14 @@ import { createContext, useContext, useEffect } from "react";
 export type Shell = {
   openSearch: () => void;
   openHelp: () => void;
+  /** Signs out, after a question when changes would get lost. */
+  leave: () => Promise<void>;
 };
 
 export const ShellContext = createContext<Shell>({
   openSearch: () => undefined,
   openHelp: () => undefined,
+  leave: async () => undefined,
 });
 
 export const useShell = () => useContext(ShellContext);

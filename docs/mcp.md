@@ -51,6 +51,12 @@ The answer shows the token once. `GET /api/auth/tokens` lists your tokens and `D
 
 A token never reaches backups, mail sources, client settings or anything about your sign-in.
 
+## Encrypted Accounts
+
+The server cannot read an account with [end-to-end encryption](./encryption.md), so the Linux app answers instead, while it runs. In the app, open Settings, Access Tokens and choose what programs may do. The page then shows the address and the token for `NETWORTHDB_URL` and `NETWORTHDB_TOKEN`. No setting of the server is needed.
+
+The app listens on `127.0.0.1` only and refuses browsers. The token works until you choose None, choose again or sign out, and other programs that you run can use it if they read your client's settings. `statements_sync` and the `jobs` tools work there too.
+
 ## Tools
 
 | Area | Tools |

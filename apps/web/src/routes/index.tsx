@@ -7,6 +7,7 @@ import { Failure } from "@web/components/Ui/Failure";
 import { Loading } from "@web/components/Ui/Page";
 import { isNative } from "@web/native";
 import ConnectPage from "@web/routes/connect/page";
+import { EncryptionGate } from "@web/routes/encryption/Gate";
 import HomePage from "@web/routes/home/page";
 import NotFoundPage from "@web/routes/not-found/page";
 import path from "@web/routes/path";
@@ -48,25 +49,27 @@ export function AppRouter() {
 
 function SignedIn() {
   return (
-    <Shell>
-      <Suspense fallback={<Loading />}>
-        <Routes>
-          <Route path={path.home} element={<HomePage />} />
-          <Route path={path.accounts} element={<AccountsPage />} />
-          <Route path={path.closedAccounts} element={<ClosedAccountsPage />} />
-          <Route path={path.account} element={<LedgerPage />} />
-          <Route path={path.statements} element={<StatementsPage />} />
-          <Route path={path.accountDetails} element={<AccountDetailsPage />} />
-          <Route path={path.transactions} element={<TransactionsPage />} />
-          <Route path={path.cards} element={<CardsPage />} />
-          <Route path={path.rules} element={<RulesPage />} />
-          <Route path={path.taxonomy} element={<TaxonomyPage />} />
-          <Route path={path.jobs} element={<JobsPage />} />
-          <Route path={path.settings} element={<SettingsPage />} />
-          <Route path={path.settingsSection} element={<SettingsPage />} />
-          <Route path={path.notFound} element={<NotFoundPage />} />
-        </Routes>
-      </Suspense>
-    </Shell>
+    <EncryptionGate>
+      <Shell>
+        <Suspense fallback={<Loading />}>
+          <Routes>
+            <Route path={path.home} element={<HomePage />} />
+            <Route path={path.accounts} element={<AccountsPage />} />
+            <Route path={path.closedAccounts} element={<ClosedAccountsPage />} />
+            <Route path={path.account} element={<LedgerPage />} />
+            <Route path={path.statements} element={<StatementsPage />} />
+            <Route path={path.accountDetails} element={<AccountDetailsPage />} />
+            <Route path={path.transactions} element={<TransactionsPage />} />
+            <Route path={path.cards} element={<CardsPage />} />
+            <Route path={path.rules} element={<RulesPage />} />
+            <Route path={path.taxonomy} element={<TaxonomyPage />} />
+            <Route path={path.jobs} element={<JobsPage />} />
+            <Route path={path.settings} element={<SettingsPage />} />
+            <Route path={path.settingsSection} element={<SettingsPage />} />
+            <Route path={path.notFound} element={<NotFoundPage />} />
+          </Routes>
+        </Suspense>
+      </Shell>
+    </EncryptionGate>
   );
 }

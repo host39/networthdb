@@ -28,6 +28,7 @@ import {
   syncJobSchema,
   systemAccountSchema,
   type TestRuleRequest,
+  type Transaction,
   type TransactionInput,
   type TransactionUpdate,
   tagSchema,
@@ -101,14 +102,14 @@ export const listTransactions = (
 ) => list(transactionSchema, ledger(accountId), { ...query, ...page });
 
 export async function allTransactions(accountId: string | undefined, query: TransactionQuery) {
-  const first = await listTransactions(accountId, query, { limit: PAGE });
-  const rows = first.items;
-  while (rows.length < first.total) {
-    const next = await listTransactions(accountId, query, { limit: PAGE, offset: rows.length });
-    if (next.items.length === 0) break;
-    rows.push(...next.items);
+  const rows: Transaction[] = [];
+  // The total can be cut (`countAll`), so only a page that is not full is the last one.
+  for (;;) {
+    const page = { limit: PAGE, offset: rows.length };
+    const { items } = await listTransactions(accountId, query, page);
+    rows.push(...items);
+    if (items.length < PAGE) return rows;
   }
-  return rows;
 }
 
 /** `null` when a rule deleted it right away. */

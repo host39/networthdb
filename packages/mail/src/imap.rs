@@ -77,10 +77,10 @@ impl From<ImapError> for Failure {
 
 impl ImapServers {
     pub fn new(roots: RootCertStore) -> Self {
-        let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
+        let provider = Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());
         let config = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
-            .expect("ring has the default versions")
+            .expect("aws-lc-rs has the default versions")
             .with_root_certificates(roots)
             .with_no_client_auth();
         Self {

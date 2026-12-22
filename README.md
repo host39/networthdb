@@ -81,7 +81,7 @@ See [local checks](CLAUDE.md#local-checks) for Postgres and Bruno integration te
 | `apps/web` | `@networthdb/web` | Web app for desktop and phone: Rsbuild, React Router and TanStack Query. It talks only to the API and bundles its fonts |
 | `packages/core` | `networthdb-core` | Domain entities, services, ports, shared errors and types |
 | `packages/routes` | `networthdb-routes` | The `/api/v1` routes over the services of the core, for any storage |
-| `packages/device` | `networthdb-device` | What the apps do outside their window: the server they talk to |
+| `packages/device` | `networthdb-device` | What the apps do outside their window: the server they talk to, and the books of an [encrypted account](./docs/encryption.md) with their sync |
 | `packages/native` | `networthdb-native` | Tauri shell of both apps, in its own Cargo workspace ([README](./packages/native/README.md)) |
 | `packages/database` | `networthdb-database` | Postgres pool, env, migrations, seed, sqlx repositories |
 | `packages/middleware` | `networthdb-middleware` | CORS, the rsauth adapter ([ADR-005](./docs/adr/005-authentication-with-rsauth.md)), error handler, request id, request logger |
@@ -105,6 +105,7 @@ See [docs/env.md](./docs/env.md) for the full reference. `make setup` copies `ap
 
 - **Product**: [idea](./docs/product/idea.md) and [requirements](./docs/product/requirements.md)
 - **What the Node app did**: [workflow inventory](./docs/parity.md)
+- **End-to-end encryption**: [how to use it](./docs/encryption.md), [the reasons](./docs/adr/015-end-to-end-encryption.md) and [the sync](./docs/sync.md)
 - **Use it from an AI assistant**: [MCP server](./docs/mcp.md)
 - **Architecture**: [docs/adr/001-domain-driven-design.md](./docs/adr/001-domain-driven-design.md) (layering, dependency rules, adding a domain end to end)
 - **Rust backend stack**: [docs/adr/003-rust-backend-stack.md](./docs/adr/003-rust-backend-stack.md)

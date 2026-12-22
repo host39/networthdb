@@ -29,7 +29,10 @@ import type { CoverageGap } from "@contracts/generated/CoverageGap";
 import type { CoverageSegment } from "@contracts/generated/CoverageSegment";
 import type { Dashboard } from "@contracts/generated/Dashboard";
 import type { DeletedTransactions } from "@contracts/generated/DeletedTransactions";
+import type { DeviceEncryption } from "@contracts/generated/DeviceEncryption";
+import type { DeviceProgram } from "@contracts/generated/DeviceProgram";
 import type { DeviceStatus } from "@contracts/generated/DeviceStatus";
+import type { EncryptionStatus } from "@contracts/generated/EncryptionStatus";
 import type { ErrorResponse } from "@contracts/generated/ErrorResponse";
 import type { HealthResponse } from "@contracts/generated/HealthResponse";
 import type { JobStatus } from "@contracts/generated/JobStatus";
@@ -40,6 +43,7 @@ import type { NamedAmount } from "@contracts/generated/NamedAmount";
 import type { NetWorth } from "@contracts/generated/NetWorth";
 import type { RangeSummary } from "@contracts/generated/RangeSummary";
 import type { ReadyResponse } from "@contracts/generated/ReadyResponse";
+import type { RecoveryKeyResponse } from "@contracts/generated/RecoveryKeyResponse";
 import type { RestoredBackup } from "@contracts/generated/RestoredBackup";
 import type { RewardKind } from "@contracts/generated/RewardKind";
 import type { RootResponse } from "@contracts/generated/RootResponse";
@@ -103,7 +107,11 @@ export type { Dashboard } from "@contracts/generated/Dashboard";
 export type { DeletedTransactions } from "@contracts/generated/DeletedTransactions";
 export type { DeleteTransactionsRequest } from "@contracts/generated/DeleteTransactionsRequest";
 export type { DetailsResponse } from "@contracts/generated/DetailsResponse";
+export type { DeviceEncryption } from "@contracts/generated/DeviceEncryption";
+export type { DeviceEncryptionState } from "@contracts/generated/DeviceEncryptionState";
+export type { DeviceProgram } from "@contracts/generated/DeviceProgram";
 export type { DeviceStatus } from "@contracts/generated/DeviceStatus";
+export type { EncryptionStatus } from "@contracts/generated/EncryptionStatus";
 export type { ErrorResponse } from "@contracts/generated/ErrorResponse";
 export type { ExportBackupRequest } from "@contracts/generated/ExportBackupRequest";
 export type { HealthResponse } from "@contracts/generated/HealthResponse";
@@ -115,6 +123,8 @@ export type { MailSourceInput } from "@contracts/generated/MailSourceInput";
 export type { MailSourceSettings } from "@contracts/generated/MailSourceSettings";
 export type { NamedAmount } from "@contracts/generated/NamedAmount";
 export type { NetWorth } from "@contracts/generated/NetWorth";
+export type { NewKeyRequest } from "@contracts/generated/NewKeyRequest";
+export type { ProgramAccess } from "@contracts/generated/ProgramAccess";
 export type { RangeSummary } from "@contracts/generated/RangeSummary";
 export type { ReadyResponse } from "@contracts/generated/ReadyResponse";
 export type { RenameRequest } from "@contracts/generated/RenameRequest";
@@ -126,6 +136,7 @@ export type { RuleGroup } from "@contracts/generated/RuleGroup";
 export type { RuleTest } from "@contracts/generated/RuleTest";
 export type { SaveMailSourceRequest } from "@contracts/generated/SaveMailSourceRequest";
 export type { SeriesPoint } from "@contracts/generated/SeriesPoint";
+export type { SetProgramRequest } from "@contracts/generated/SetProgramRequest";
 export type { Statement } from "@contracts/generated/Statement";
 export type { StatementFile } from "@contracts/generated/StatementFile";
 export type { StatementOverview } from "@contracts/generated/StatementOverview";
@@ -143,6 +154,9 @@ export type { TransactionInput } from "@contracts/generated/TransactionInput";
 export type { TransactionParty } from "@contracts/generated/TransactionParty";
 export type { TransactionUpdate } from "@contracts/generated/TransactionUpdate";
 export type { TypeAmount } from "@contracts/generated/TypeAmount";
+export type { UnlockRequest } from "@contracts/generated/UnlockRequest";
+export type { UnlockWay } from "@contracts/generated/UnlockWay";
+export type { UnlockWayKind } from "@contracts/generated/UnlockWayKind";
 export type { UpdateAccountRequest } from "@contracts/generated/UpdateAccountRequest";
 export type { UpdatedTransactions } from "@contracts/generated/UpdatedTransactions";
 export type { UpdateRuleGroupRequest } from "@contracts/generated/UpdateRuleGroupRequest";
@@ -609,6 +623,39 @@ export const restoredBackupSchema = z.object({
 export const deviceStatusSchema = z.object({
   server: z.string().nullable(),
 }) satisfies z.ZodType<DeviceStatus>;
+
+export const deviceEncryptionSchema = z.object({
+  state: z.enum(["off", "locked", "unproven", "loading", "turning_on", "turning_off", "on"]),
+  isElsewhere: z.boolean(),
+  problem: z.string().nullable(),
+  unsent: z.number().int(),
+  isRemembered: z.boolean(),
+  ways: z.array(
+    z.object({
+      id: z.string(),
+      kind: z.enum(["password", "passphrase", "recovery_key"]),
+      label: z.string(),
+      isStale: z.boolean(),
+    })
+  ),
+}) satisfies z.ZodType<DeviceEncryption>;
+
+export const deviceProgramSchema = z.object({
+  access: z.enum(["read", "write"]),
+  url: z.string(),
+  token: z.string(),
+}) satisfies z.ZodType<DeviceProgram>;
+
+export const recoveryKeySchema = z.object({
+  recoveryKey: z.string(),
+}) satisfies z.ZodType<RecoveryKeyResponse>;
+
+/** What the server knows about the encryption of an account. */
+export const encryptionStatusSchema = z.object({
+  kid: z.string().nullable(),
+  phase: z.enum(["sealing", "sealed", "opening", "opened"]).nullable(),
+  version: z.number().int(),
+}) satisfies z.ZodType<EncryptionStatus>;
 
 /** `{ items, total }` list envelope around `item`. */
 export function listResponseSchema<T extends z.ZodType>(item: T) {

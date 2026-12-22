@@ -1,3 +1,6 @@
+DROP TABLE sealed_files;
+DROP TABLE sealed_records;
+DROP TABLE sealed_accounts;
 DROP TABLE client_settings;
 DROP TABLE sync_jobs;
 DROP TABLE mail_sources;

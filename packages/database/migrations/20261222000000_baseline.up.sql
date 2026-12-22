@@ -216,3 +216,37 @@ CREATE TABLE client_settings (
   user_id    uuid        PRIMARY KEY REFERENCES auth.users (id) ON DELETE CASCADE,
   settings   jsonb       NOT NULL
 );
+
+-- Accounts with end-to-end encryption (docs/adr/015-end-to-end-encryption.md). Their records are
+-- in the two tables below and in none above.
+CREATE TABLE sealed_accounts (
+  -- Of the last change. It never goes back while the account is encrypted.
+  version bigint NOT NULL,
+  user_id uuid   PRIMARY KEY REFERENCES auth.users (id) ON DELETE CASCADE,
+  phase   text   NOT NULL CHECK (phase IN ('sealing', 'sealed', 'opening', 'opened'))
+);
+
+CREATE TABLE sealed_records (
+  updated_at timestamptz NOT NULL,
+  version    bigint      NOT NULL,
+  user_id    uuid        NOT NULL REFERENCES sealed_accounts (user_id) ON DELETE CASCADE,
+  id         uuid        NOT NULL,
+  kind       smallint    NOT NULL,
+  -- Which key it is sealed with.
+  kid        text        NOT NULL,
+  sealed     bytea       NOT NULL,
+  PRIMARY KEY (user_id, kind, id),
+  UNIQUE (user_id, version)
+);
+
+CREATE TABLE sealed_files (
+  updated_at timestamptz NOT NULL,
+  user_id    uuid        NOT NULL REFERENCES sealed_accounts (user_id) ON DELETE CASCADE,
+  id         uuid        NOT NULL,
+  kid        text        NOT NULL,
+  sealed     bytea       NOT NULL,
+  PRIMARY KEY (user_id, id)
+);
+
+ALTER TABLE sealed_records ALTER COLUMN sealed SET STORAGE EXTERNAL;
+ALTER TABLE sealed_files ALTER COLUMN sealed SET STORAGE EXTERNAL;

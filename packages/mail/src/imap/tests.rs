@@ -73,7 +73,7 @@ async fn serve(folder: &str, password: &str) -> FakeServer {
     let key = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).expect("a key");
     let certificate = key.cert.der().clone();
     let private = PrivatePkcs8KeyDer::from(key.signing_key.serialize_der());
-    let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
+    let provider = Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());
     let config = ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .expect("versions")

@@ -3,7 +3,7 @@ import { accountsQuery, cardsQuery, rulesQuery, transactionsQuery } from "@web/a
 import { useChoices } from "@web/components/Forms/choices";
 import path, { accountPath } from "@web/routes/path";
 import { accountName, bankName, maskedNumber, typeName } from "@web/utils/accounts";
-import { count } from "@web/utils/count";
+import { countAll } from "@web/utils/count";
 import { shortDate } from "@web/utils/dates";
 import { ownParty } from "@web/utils/ledger";
 import { money } from "@web/utils/money";
@@ -55,7 +55,7 @@ function useResults(word: string): { sections: Section[]; searching: boolean } {
   if (total > transactions.length) {
     transactions.push({
       key: "all",
-      label: `Show All ${count(total, "Match", "Matches")}`,
+      label: `Show ${countAll(total, "Match", "Matches")}`,
       note: "Every Account",
       to: `${path.transactions}${search({ word: word.trim() })}`,
       icon: LuFileText,
