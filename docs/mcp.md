@@ -34,7 +34,7 @@ The client's settings then hold the token, so keep that file to yourself.
 
 ## Access Tokens
 
-Until the web app has a page for them ([#6](https://github.com/host39/networthdb/issues/6)), make one with the session token of a recent sign-in:
+Make one in the web app under Settings, Access Tokens. It is shown once, and the same page deletes it. Without the web app, use the session token of a recent sign-in:
 
 ```bash
 curl https://money.example.com/api/auth/tokens \

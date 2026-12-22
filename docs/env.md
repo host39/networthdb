@@ -62,6 +62,13 @@ Sign-in is [rsauth](https://github.com/atb00ker/rsauth) ([ADR-005](./adr/005-aut
 | `AUTH_OPAQUE_ENROLL_HOURS` | No | `72` | How long an enrollment token is valid |
 | `AUTH_ACCESS_TOKENS` | No | `false` | `true` lets people make access tokens, which the [MCP server](./mcp.md) needs |
 | `AUTH_ACCESS_TOKEN_MAX_DAYS` | No | `365` | Longest life of a new access token |
+| `AUTH_MFA` | No | `false` | `true` lets people add an authenticator app and recovery codes under Settings, Security |
+| `AUTH_MFA_KEY` | With `AUTH_MFA` | none | Seals the authenticator secrets: 32 bytes as base64url, made like `AUTH_ENCRYPTION_KEY`. Losing it makes every authenticator unusable |
+| `AUTH_MFA_ISSUER` | No | `NetworthDB` | Name of this server in authenticator apps |
+| `AUTH_MFA_REQUIRED_ROLES` | No | none | Roles that cannot sign in without a second step, such as `administrator` |
+| `AUTH_MFA_WEBAUTHN` | No | `false` | `true` adds security keys and passkeys as a second step |
+| `AUTH_WEBAUTHN_RP_ID` | With `AUTH_MFA_WEBAUTHN` | none | Domain of the web app (`money.example.com`), or `localhost` |
+| `AUTH_WEBAUTHN_ORIGINS` | With `AUTH_MFA_WEBAUTHN` | none | Comma-separated origins of the web app (`https://money.example.com`) |
 | `AUTH_TRUSTED_PROXIES` | Behind a proxy | none | Addresses of the reverse proxy. Without it every client shares one address in the rate limits |
 
 The values in `.env.sample` are public. Make your own for every installation.
