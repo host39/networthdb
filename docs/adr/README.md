@@ -17,7 +17,6 @@ To add a new ADR:
 - [005 - Authentication With rsauth](./005-authentication-with-rsauth.md)
 - [006 - Ledger Without Summary Tables](./006-ledger-without-summaries.md)
 - [007 - Secrets Sealed on the Server](./007-secrets-sealed-on-the-server.md)
-- [008 - Import From the Node App](./008-import-from-the-node-app.md)
 - [009 - Reading Bank Statements](./009-reading-bank-statements.md)
 - [010 - Card Benefit Catalogs](./010-card-benefit-catalogs.md)
 - [011 - Statements From Mail](./011-statements-from-mail.md)

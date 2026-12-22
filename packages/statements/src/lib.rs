@@ -107,7 +107,7 @@ fn text(
             Some(text) => text(&Sheet::open(content, passwords)?, annual),
             None => return Ok(None),
         },
-        FileFormat::Zip | FileFormat::Txt | FileFormat::Transactions => return Ok(None),
+        FileFormat::Zip => return Ok(None),
     };
     Ok(Some(text))
 }

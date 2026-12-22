@@ -14,7 +14,7 @@ Banks send statements as protected PDFs, a few as CSV files, Excel workbooks or 
 - Each bank is a module with a `Layout`: functions that clean the text and find its dates, balances and rows. Adding a card means adding a `Variant` to `VARIANTS`.
 - PDFs are read with `hayro-interpret`, in Rust and without unsafe code of our own. Characters become lines by their position, the way pdf.js grouped them for the Node app, because the readers depend on it.
 - Files are stored as uploaded. A protected PDF stays protected, and the text is read again when it is needed instead of being stored beside the file.
-- A statement can have several files. Transactions come from the first one that has any: rows imported from the Node app, a workbook, the PDF, then a CSV file.
+- A statement can have several files. Transactions come from the first one that has any: a workbook, the PDF, then a CSV file.
 - The statement of a year replaces the rows of the months it covers, whichever was uploaded first.
 - Archives have limits on the number and size of their files, PDFs on their pages, workbooks on the rounds of their password hash. Reading runs on the blocking pool, and a file that makes a reader panic counts as broken.
 

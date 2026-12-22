@@ -25,7 +25,7 @@ classify() (
         rust=true image=true
         [[ "$path" != packages/contracts/* ]] || web=true ;;
       apps/web/*) web=true ;;
-      apps/api/*|apps/import/*|apps/mcp/*|packages/backup/*|packages/cards/*|packages/core/*|packages/database/*|packages/device/*|packages/logger/*|packages/mail/*|packages/middleware/*|\
+      apps/api/*|apps/mcp/*|packages/backup/*|packages/cards/*|packages/core/*|packages/database/*|packages/device/*|packages/logger/*|packages/mail/*|packages/middleware/*|\
       packages/routes/*|packages/security/*|packages/statements/*)
         rust=true ;;
       rustfmt.toml) rust=true ;;

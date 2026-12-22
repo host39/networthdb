@@ -1,20 +1,17 @@
-# Workflow Inventory and Migration Parity
+# Workflow Inventory and Parity
 
-What the Node app did, what the Rust service does with it, and which records prove that the move kept them. The Node app is kept whole on the [`v1` branch](https://github.com/host39/networthdb/tree/v1); paths marked `v1` below are on it.
+What the Node app did and what the Rust service does with it. Its data is not taken over: everybody starts with empty books. The Node app is kept whole on the [`v1` branch](https://github.com/host39/networthdb/tree/v1); paths marked `v1` below are on it.
 
 ## Product Requirements
 
 | Requirement ([requirements.md](product/requirements.md)) | Covered by |
 | --- | --- |
 | Inventory the workflows of the Node app and use them as the baseline | This document ([#3](https://github.com/host39/networthdb/issues/3)) |
-| Existing financial information stays available and recognizable | [Import](./import.md) and its reconciliation report |
-| Accounts, statements, calculations and summaries match the current app | Parity tests with the figures of the Node app's own tests; a check against the real data before the switch ([#6](https://github.com/host39/networthdb/issues/6)) |
+| Calculations and summaries match the Node app | Parity tests with the figures of the Node app's own tests |
 | Intentional behavior changes are product decisions | [Intentional Differences](#intentional-differences) |
 | RSAuth protects the app, and signing in reaches the owner's information | Service and web app |
-| Financial information stays private during the check | The import only reads its source and prints counts and differences; tests use made-up data |
 | No temporary compatibility layer | None is built; the Rust service replaces the Node app |
 | No new budget, reporting or bank integration roadmap | Out of scope; new ideas need their own issue |
-| A returning user signs in and sees the same figures | [#6](https://github.com/host39/networthdb/issues/6), because it needs the real data |
 
 ## Workflows
 
@@ -37,38 +34,20 @@ What the Node app did, what the Rust service does with it, and which records pro
 | Backup archive | `core/src/domains/account/backup` | Done |
 | MCP server | `mcp/src` | Done ([tools](./mcp.md)) |
 | Credit card benefit catalogs | `platform/data/credit-cards`, `platform/src/cards` | Done |
-| Web app: home, accounts, ledgers, statements, rules, categories and tags, card benefits, jobs, search and settings | `apps/web` | Done; the check against the real data is left ([#6](https://github.com/host39/networthdb/issues/6)) |
-
-## Representative Records
-
-The import and the parity tests use made-up records with these shapes. A check of real data covers the same list.
-
-| Record | What to compare |
-| --- | --- |
-| Open bank account with statements for several months | Label, number, dates, balance today, balance at each month end |
-| Credit card with a variant | Label, statement months, gaps |
-| Closed account | Hidden from the open list, shown with `status=closed` |
-| Loan or investment account | No statements, balance from transfers |
-| Transfer between two instrument accounts | Leaves one balance, enters the other, counts as neither income nor spending |
-| Spending to Unknown | Counts as uncategorized and as unknown counterpart |
-| Categorized and tagged transaction | Category, subcategory and tags kept |
-| Statement with a monthly gap and one with a wrong opening balance | Gap months, `mismatched` and `discontinuity` |
-| Annual statement by financial year (`FY24-2025`) and by calendar year (`2024`) | Months covered |
-| Rule group with nested conditions | Same matches, same changes, same warnings |
+| Web app: home, accounts, ledgers, statements, rules, categories and tags, card benefits, jobs, search and settings | `apps/web` | Done |
 
 ## Intentional Differences
 
 | Difference | Why |
 | --- | --- |
-| Passwords are not carried over: every imported person gets a one-time enrollment token and sets a new password | RSAuth never sees a password (OPAQUE), so an old password hash has no use there |
 | Account numbers, file passwords and statement files are sealed with a server key, not with a key in the browser | One key to back up instead of a second secret per person; statement reading and matching need the plain values on the server anyway |
 | Statement files live in Postgres instead of a folder | One place to back up, and a statement and its rows change in one transaction |
 | Balances are computed from the transactions; there is no monthly summary table | The same figures with nothing that can go stale |
 | Rules run before new rows are written | A row that a rule deletes is never stored, and a failure leaves nothing half done |
 | Applying a rule on demand answers with the result instead of starting a job | It takes seconds at most |
 | Dates of statement coverage are `YYYY-MM-DD` like every other date, not `DD-MM-YYYY` | One date format on the wire |
-| Rule patterns have no look-around or back-references | They run in linear time, so no pattern can stall the server. The import lists rules it could not take over |
-| Monthly statements are named after the month they cover, not the month they arrive in | One meaning of a month in the whole app. The import renames them |
+| Rule patterns have no look-around or back-references | They run in linear time, so no pattern can stall the server |
+| Monthly statements are named after the month they cover, not the month they arrive in | One meaning of a month in the whole app |
 | A statement is synced again with `POST .../statements/{id}/sync`; the general `transactions-sync` endpoint is gone | It only makes sense for one statement |
 | An uploaded file is read at once, not by a job, and an upload answers with a list | Reading takes less than a second, and an archive can hold several statements |
 | Mail sources are created, changed and deleted one by one. Their host, user name and password are sealed together | The old route replaced the whole list, passwords included |
@@ -82,7 +61,7 @@ The import and the parity tests use made-up records with these shapes. A check o
 | A protected PDF is stored as it came, and its text is not stored | Fewer copies of private data; the passwords are sealed beside it |
 | An Excel workbook is stored as a workbook, not as text named `.csv` | The download is the file the bank sent |
 | Card catalogs answer with a list of benefits instead of nested groups, and their fields are camelCase | One shape for every benefit, and the same names as the rest of the API |
-| A credit card changes its label only when its bank, variant or type changes | Labels of imported accounts stay |
+| A credit card changes its label only when its bank, variant or type changes | A label that somebody chose stays |
 | No warning when the PDF and the workbook of a month differ | The workbook wins, as before; the alerts of the Node app are gone |
 | The MCP server signs in with an access token of limited scope, not with a password in the chat | A password never reaches a model, and a token can be revoked |
 | The MCP server has no tools for backups, mail sources, the profile, users or files on the device | Too much to lose when a model is misled |

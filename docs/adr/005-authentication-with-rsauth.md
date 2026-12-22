@@ -14,7 +14,7 @@ NetworthDB holds the finances of several people. Each signs in and sees only the
 
 - rsauth does all sign-in, sessions, roles and account administration. NetworthDB has no code for any of it. It is pinned to a commit until rsauth publishes a release.
 - **Schema.** `rsauth::migrate` runs before the application migrations. Application tables reference `auth.users (id)`; there is no other user table.
-- **One adapter.** Outside the composition root and the import, only `packages/middleware` names rsauth types. It turns rsauth's caller into the `UserId` of the core and rsauth's errors into the error body of the API. The core does not know rsauth.
+- **One adapter.** Outside the composition root, only `packages/middleware` names rsauth types. It turns rsauth's caller into the `UserId` of the core and rsauth's errors into the error body of the API. The core does not know rsauth.
 - **Routes and guard.** rsauth's router is mounted under `/api`, and its guard in front of every `/api/v1` route. The guard reloads the account on each request, so a disabled account or a revoked session loses access at once.
 - **Passwords.** Sign-in uses OPAQUE: the server never sees a password.
 
