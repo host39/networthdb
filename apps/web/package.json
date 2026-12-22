@@ -11,21 +11,33 @@
     "check": "pnpm type-check && biome check .",
     "check:fix": "biome check --write .",
     "type-check": "tsc --noEmit",
-    "format": "biome format --write ."
+    "format": "biome format --write .",
+    "test": "rstest run"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "@fontsource/source-serif-4": "^5.3.2",
     "@networthdb/contracts": "workspace:*",
+    "@rsauth/contracts": "github:atb00ker/rsauth#a9a58dbf7df49645a9029dc4f34cbd503c69746e&path:packages/contracts",
+    "@serenity-kit/opaque": "^1.1.0",
     "@tailwindcss/postcss": "^4.3.5",
+    "@tanstack/react-query": "^5.108.7",
+    "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-icons": "^5.7.0",
     "react-router-dom": "^7.18.7",
-    "tailwindcss": "^4.3.5"
+    "tailwindcss": "^4.3.5",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
     "@rsbuild/core": "^2.3.8",
     "@rsbuild/plugin-react": "^2.1.1",
+    "@rstest/core": "^0.12.6",
     "@types/node": "catalog:",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "typescript": "catalog:"
