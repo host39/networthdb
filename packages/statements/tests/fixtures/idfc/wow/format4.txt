@@ -1,0 +1,20 @@
+Credit Card Statement
+18/03/2023 - 17/04/2023
+Statement Date 17/04/2023
+STATEMENT SUMMARY
+Total Amount Due
+Opening Purchases Other Debits Payments Other Total
+r4.00 CR Balance Credits Amount Due
+Minimum Amount Due
+r0.00 r0.00 r7,000.00 r0.00 r7,004.00 r0.00 r4.00 CR
+Payment Due Date
+05/05/2023
+Credit Limit Available Credit Limit Cash Limit
+r2,000 r9,000.00 r2,000
+YOUR TRANSACTIONS
+Transaction Date Transactional Details FX Transactions Amount ( r )
+Card Number: XXXX 0000
+06/04/2023 BillDeskPayment 7,000.00 CR
+06/04/2023 22743580 Payment Received Fund Transfer 4.00 CR
+06/04/2023 LIBERAPAY 90001, SACHSEN B. A. 7,000.00
+IMPORTANT INFORMATION

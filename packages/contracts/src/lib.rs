@@ -33,7 +33,7 @@ pub use crate::rules::{
 };
 pub use crate::statements::{
     BalanceGap, BalanceStatus, CalendarYear, CoverageGap, CoverageSegment, Statement,
-    StatementFile, StatementOverview, UploadOutcome, YearLayout,
+    StatementFile, StatementOverview, SupportedBank, UploadOutcome, YearLayout,
 };
 pub use crate::taxonomy::{
     Category, CreateCategoryRequest, CreateTagRequest, RenameRequest, Tag, TaxonomyRef,

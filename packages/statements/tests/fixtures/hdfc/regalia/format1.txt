@@ -1,0 +1,26 @@
+                                              Regalia Mastercard Credit Card Statement
+                    HDFC Bank Credit Cards GSTIN : 33AAACH2702H2Z6 HSN Code : 997113
+0  Name : PRIYA SHARMA                       Statement for HDFC Bank Credit Card
+0009079900000814126
+   Email : priya.sample@example.com                      Card No: 5522 60XX XXXX 3848
+0  Address : 14 Residency Road Bengaluru Statement Date:20/09/2021 AAN : 0009079900000814126
+        BENGALURU-560025 Karnataka
+                                     Payment Due Date  Total Dues  Minimum Amount Due
+   GST No :
+  In case you wish to update the personal details,please write a letter 10/10/2021 72,187.97 680.00
+  to The Manager, HDFC Bank Card Division, # 8, L B Road,
+  Thiruvanmiyur, Chennai   600041
+                                       Credit Limit Available Credit Limit Available Cash Limit
+                                        5,00,000        4,87,654       2,00,000
+                                                    Account Summary
+                                    Opening  Payment/  Purchase/ Finance
+                                                                         Total Dues
+                                    Balance   Credits   Debits   Charges
+                                      0.00     2.00    86,130.93  0.00    72,187.97
+                                  Domestic Transactions
+       Date    Transaction Description                               Amount (in Rs.)
+               PRIYA SHARMA
+  12/09/2021 07:18:22 HOSPITAL OUTPATIENT DEPOSIT                           341.00
+  13/09/2021 15:44:09 INSURANCE PREMIUM PAYMENT                          68,700.00
+  14/09/2021 11:03:51 LIBRARY ANNUAL MEMBERSHIP                              81.78
+                                      Page 1 of 2

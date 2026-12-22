@@ -1,0 +1,870 @@
+{
+  "bob/easy/format1.txt": {
+    "period": "2025-04",
+    "start": "2025-03-17",
+    "end": "2025-04-16",
+    "opening": "-1003.20",
+    "closing": "-590.60",
+    "rows": [
+      ["2025-03-17", "UPI-FOODCART", "0.00", "530.60", "F4659Z"],
+      ["2025-03-20", "UPI-SAMPLE PAYEE", "0.00", "12.00", "R4669Z"],
+      ["2025-04-04", "UPI-EXAMPLE VENDOR PV", "0.00", "429.00", "R7050Z"]
+    ]
+  },
+  "bob/easy/format2.txt": {
+    "period": "2025-04",
+    "start": "2025-03-17",
+    "end": "2025-04-16",
+    "opening": "0.00",
+    "closing": "12.00",
+    "rows": [
+      ["2025-04-01", "UPI MERCHANT PAYMENT", "0.00", "42.00", "R99101"],
+      ["2025-04-05", "ATM WITHDRAWAL FEE", "0.00", "42.00", "R99102"]
+    ]
+  },
+  "bob/easy/format3.txt": {
+    "period": "2024-08",
+    "start": "2024-07-17",
+    "end": "2024-08-16",
+    "opening": "99.00",
+    "closing": "34.10",
+    "rows": [
+      ["2024-07-14", "FUEL SURCHARGE WAIVER", "0.00", "90.00", "R77001"],
+      ["2024-07-28", "ONLINE SUBSCRIPTION", "0.00", "73.20", "R77002"]
+    ]
+  },
+  "bob/easy/format4.txt": {
+    "period": null,
+    "start": null,
+    "end": null,
+    "opening": null,
+    "closing": null,
+    "rows": [
+      ["2024-08-18", "SIGNAL FOUNDATION", "0.00", "200.00", "R92485"],
+      ["2024-09-10", "UPI-STAR HEALTH AND ALLIED IN", "0.00", "17590.00", "R8693Z"],
+      ["2024-08-19", "BBPS-PAYMENT", "1006.00", "0.00", null],
+      ["2024-08-22", "BBPS-PAYMENT", "1019.00", "0.00", null],
+      ["2024-09-13", "BBPS-PAYMENT", "6006.00", "0.00", null]
+    ]
+  },
+  "bob/easy/format5.txt": {
+    "period": null,
+    "start": null,
+    "end": null,
+    "opening": null,
+    "closing": null,
+    "rows": [
+      ["2024-09-16", "BBPS-PAYMENT", "9006.00", "0.00", null],
+      ["2024-09-18", "BBPS-PAYMENT", "61236.00", "0.00", null]
+    ]
+  },
+  "bob/easy/format6.txt": {
+    "period": "2025-11",
+    "start": "2025-10-17",
+    "end": "2025-11-16",
+    "opening": "9485.54",
+    "closing": "-1192.50",
+    "rows": [
+      ["2025-10-09", "AMAZON", "277.50", "0.00", "R76152"],
+      ["2025-10-09", "AMAZON", "755.40", "0.00", "R76152"],
+      ["2025-10-19", "BBPS-PAYMENT", "9485.54", "0.00", null]
+    ]
+  },
+  "bob/easy/format7.txt": {
+    "period": "2025-12",
+    "start": "2025-11-17",
+    "end": "2025-12-16",
+    "opening": "-1192.50",
+    "closing": "-364.30",
+    "rows": [["2025-12-10", "SWIGGY", "0.00", "169.00", "R00976"]]
+  },
+  "csb/edge/format1.txt": {
+    "period": "2021-04",
+    "start": "2021-03-22",
+    "end": "2021-04-16",
+    "opening": "0.00",
+    "closing": "3700.10",
+    "rows": [
+      ["2021-03-24", "MUNICIPAL SERVICE FEE", "0.00", "852.70", null],
+      ["2021-03-30", "REGISTRATION OFFICE FEE", "0.00", "905.00", null],
+      ["2021-04-06", "PUBLIC UTILITY PAYMENT", "0.00", "929.50", null],
+      ["2021-04-08", "GOVT FACILITY REGISTRATION", "0.00", "26.30", null],
+      ["2021-04-09", "STAMP DUTY CHARGE", "0.00", "821.71", null],
+      ["2021-04-14", "DOCUMENT PROCESSING FEE", "0.00", "552.44", null]
+    ]
+  },
+  "federal/edge/format1.txt": {
+    "period": "2021-01",
+    "start": "2020-12-21",
+    "end": "2021-01-20",
+    "opening": "0.00",
+    "closing": "-650.25",
+    "rows": [
+      ["2021-01-04", "LIBRARY MEMBERSHIP RENEWAL", "0.00", "790.00", null],
+      ["2021-01-05", "Repayment - Thank You", "830.00", "0.00", null],
+      ["2021-01-07", "Service charge adjustment", "0.00", "1.30", null],
+      ["2021-01-07", "Processing tax", "0.00", "0.80", null]
+    ]
+  },
+  "federal/edge/format2.txt": {
+    "period": "2024-06",
+    "start": "2024-05-21",
+    "end": "2024-06-20",
+    "opening": null,
+    "closing": "5886.81",
+    "rows": [
+      ["2024-06-13", "SAMPLE MERCHANT 0935516417 IN", "0.00", "5886.81", null],
+      ["2024-06-13", "Repayment - Thank You", "500.00", "0.00", null]
+    ]
+  },
+  "federal/edge/format3.txt": {
+    "period": "2026-01",
+    "start": "2025-12-21",
+    "end": "2026-01-20",
+    "opening": "-6908.88",
+    "closing": "0.00",
+    "rows": [["2026-01-18", "Excess Credit Reversal", "0.00", "5307.19", null]]
+  },
+  "federal/signet/format1.txt": {
+    "period": "2021-04",
+    "start": "2021-03-22",
+    "end": "2021-04-21",
+    "opening": "0.00",
+    "closing": "0.00",
+    "rows": [
+      ["2021-04-14", "COOPERATIVE STORE MEMBERSHIP", "0.00", "70.00", null],
+      ["2021-04-18", "PAYMENT RECEIVED THROUGH PG", "70.00", "0.00", null]
+    ]
+  },
+  "hdfc/default/format2.txt": {
+    "period": "FY24-2025",
+    "start": "2024-04-01",
+    "end": "2025-03-31",
+    "opening": null,
+    "closing": null,
+    "rows": [
+      ["2024-05-16", "SAMPLE MERCHANT ONE", "0.00", "300.00", null],
+      ["2024-05-22", "PAYMENT RECEIVED", "30.00", "0.00", null],
+      ["2024-06-05", "SAMPLE MERCHANT TWO", "0.00", "200.00", null],
+      ["2024-06-10", "PAYMENT RECEIVED", "110.00", "0.00", null]
+    ]
+  },
+  "hdfc/default/format3.txt": {
+    "period": "2026-05",
+    "start": "2026-04-21",
+    "end": "2026-05-20",
+    "opening": "-137.30",
+    "closing": "652.00",
+    "rows": [
+      ["2026-05-09", "SAMPLE MERCHANT ALPHA", "0.00", "2.00", null],
+      ["2026-05-17", "SAMPLE MERCHANT BETA", "0.00", "277.00", null],
+      ["2026-05-19", "SAMPLE CASHBACK CREDIT", "45.80", "0.00", null]
+    ]
+  },
+  "hdfc/diners-privilege/format1.txt": {
+    "period": "2021-03",
+    "start": "2021-02-21",
+    "end": "2021-03-20",
+    "opening": "0.00",
+    "closing": "-2418.16",
+    "rows": [
+      ["2021-02-19", "PASSPORT OFFICE FEE", "0.00", "5081.67", null],
+      [
+        "2021-02-20",
+        "IMPS PMT 659548796925 3847 (Ref# 00000000006535125367445)",
+        "9563.00",
+        "0.00",
+        null
+      ],
+      [
+        "2021-02-27",
+        "IMPS PMT 831316896174 3847 (Ref# 00000000004759237533677)",
+        "889.00",
+        "0.00",
+        null
+      ],
+      [
+        "2021-03-03",
+        "IMPS PMT 816187616620 3847 (Ref# 00000000002316635839232)",
+        "270.00",
+        "0.00",
+        null
+      ],
+      [
+        "2021-03-04",
+        "IMPS PMT 554787367208 3847 (Ref# 00000000002365636829533)",
+        "164.00",
+        "0.00",
+        null
+      ]
+    ]
+  },
+  "hdfc/diners-privilege/format2.txt": {
+    "period": "2024-01",
+    "start": "2023-12-21",
+    "end": "2024-01-20",
+    "opening": "0.00",
+    "closing": "-2400.00",
+    "rows": [
+      ["2023-12-23", "EXAMPLE MARKET MUMBAI", "0.00", "5580.00", null],
+      [
+        "2023-12-24",
+        "IMPS PMT 659548796925 3847 (Ref# 00000000006535125367445)",
+        "1900.00",
+        "0.00",
+        null
+      ]
+    ]
+  },
+  "hdfc/diners-privilege/format3.txt": {
+    "period": "FY25-2026",
+    "start": "2025-04-01",
+    "end": "2026-03-31",
+    "opening": null,
+    "closing": null,
+    "rows": [
+      ["2025-05-04", "EXAMPLE MARKET MUMBAI", "0.00", "72187.97", null],
+      ["2025-05-22", "ONLINE TRF - PYMT RECD - THANK YOU", "40000.00", "0.00", null],
+      ["2025-05-22", "ONLINE TRF - PYMT RECD - THANK YOU", "2564.46", "0.00", null]
+    ]
+  },
+  "hdfc/diners-privilege/format4.txt": {
+    "period": "2026-08",
+    "start": "2026-07-21",
+    "end": "2026-08-20",
+    "opening": "-99.99",
+    "closing": "9241.00",
+    "rows": [
+      ["2026-07-30", "DEAF BAL TFR TO ACT CRD 652926XXXXX", "0.00", "49.26", null],
+      [
+        "2026-08-07",
+        "EMI    EXAMPLE MARKETBANGALORE                                                        + 112",
+        "0.00",
+        "4236.84",
+        null
+      ]
+    ]
+  },
+  "hdfc/diners-privilege/format5.txt": {
+    "period": "2026-09",
+    "start": "2026-08-21",
+    "end": "2026-09-20",
+    "opening": "4236.84",
+    "closing": "0.00",
+    "rows": [
+      [
+        "2026-08-22",
+        "BPPY CC PAYMENT DP000000000000000000 (Ref# 000000000000000000)",
+        "9241.00",
+        "0.00",
+        null
+      ]
+    ]
+  },
+  "hdfc/regalia/format1.txt": {
+    "period": "2021-09",
+    "start": "2021-08-21",
+    "end": "2021-09-20",
+    "opening": "0.00",
+    "closing": "72187.97",
+    "rows": [
+      ["2021-09-12", "HOSPITAL OUTPATIENT DEPOSIT", "0.00", "341.00", null],
+      ["2021-09-13", "INSURANCE PREMIUM PAYMENT", "0.00", "68700.00", null],
+      ["2021-09-14", "LIBRARY ANNUAL MEMBERSHIP", "0.00", "81.78", null]
+    ]
+  },
+  "hdfc/regalia/format2.txt": {
+    "period": "2023-03",
+    "start": "2023-02-21",
+    "end": "2023-03-20",
+    "opening": "-9271.82",
+    "closing": "-7903.73",
+    "rows": [
+      ["2023-02-26", "AMAZON INDIA CYBS SI MUMBAI", "0.00", "939.00", null],
+      [
+        "2023-02-28",
+        "NETBANKING TRANSFER (Ref# 00000000000826081455099)",
+        "45505.00",
+        "0.00",
+        null
+      ],
+      ["2023-02-25", "LAPTOPS* R123452523 SPRINGFIELD", "0.00", "23808.13", null],
+      ["2023-06-30", "GAMES.example Prague", "0.00", "103.11", null]
+    ]
+  },
+  "hdfc/regalia-gold/format1.txt": {
+    "period": "2021-12",
+    "start": "2021-11-21",
+    "end": "2021-12-20",
+    "opening": "-500.55",
+    "closing": "-55.55",
+    "rows": [
+      [
+        "2021-11-18",
+        "IMPS PMT 339537431157 3849 (Ref# 00000000001636797691249)",
+        "690.00",
+        "0.00",
+        null
+      ],
+      ["2021-11-18", "MUNICIPAL TAX SETTLEMENT", "0.00", "78803.00", null],
+      ["2021-11-19", "TELE TRANSFER CREDIT (Ref# ST889900883000010191203)", "7730.00", "0.00", null]
+    ]
+  },
+  "hdfc/regalia-gold/format2.txt": {
+    "period": "2024-01",
+    "start": "2023-12-21",
+    "end": "2024-01-20",
+    "opening": "-41.84",
+    "closing": "-0.74",
+    "rows": [
+      ["2024-01-13", "EXAMPLE MARKET MUMBAI", "0.00", "70.00", null],
+      ["2024-01-02", "EXAMPLE MARKET US*TK4L55TK0 Market.example/bil", "0.00", "50381.22", null],
+      ["2024-01-07", "EXAMPLE MARKET US*RT3HT6C40 SEATTLE", "0.00", "701.44", null]
+    ]
+  },
+  "hdfc/swiggy/format1.txt": {
+    "period": "2021-05",
+    "start": "2021-04-21",
+    "end": "2021-05-20",
+    "opening": "0.00",
+    "closing": "320.00",
+    "rows": [
+      ["2021-05-14", "CHARITY TRUST DONATION", "0.00", "790.00", null],
+      ["2021-05-17", "TRAINING INSTITUTE FEE", "0.00", "860.00", null],
+      ["2021-05-18", "COOPERATIVE STORE PURCHASE", "0.00", "20.00", null]
+    ]
+  },
+  "hdfc/swiggy/format2.txt": {
+    "period": "2024-06",
+    "start": "2024-05-21",
+    "end": "2024-06-20",
+    "opening": "869.98",
+    "closing": "661.00",
+    "rows": []
+  },
+  "hdfc/swiggy/format3.txt": {
+    "period": "2026-05",
+    "start": "2026-04-21",
+    "end": "2026-05-20",
+    "opening": "-652.70",
+    "closing": "652.00",
+    "rows": [["2026-05-09", "SAMPLE MERCHANT PURCHASE", "0.00", "2.00", null]]
+  },
+  "hdfc/swiggy/format4.txt": {
+    "period": "2026-05",
+    "start": "2026-04-21",
+    "end": "2026-05-20",
+    "opening": "-137.30",
+    "closing": "652.00",
+    "rows": [
+      ["2026-05-09", "SAMPLE MERCHANT PURCHASE", "0.00", "2.00", null],
+      ["2026-05-19", "10% Swiggy CashBack", "45.80", "0.00", null]
+    ]
+  },
+  "hdfc/tata-neu-infinity/format1.txt": {
+    "period": "2021-11",
+    "start": "2021-10-02",
+    "end": "2021-11-01",
+    "opening": "0.00",
+    "closing": "3500.00",
+    "rows": [
+      ["2021-10-08", "GOVT FACILITY CHARGE", "0.00", "70.00", null],
+      ["2021-10-15", "INSURANCE PREMIUM", "0.00", "329.86", null]
+    ]
+  },
+  "hdfc/tata-neu-infinity/format2.txt": {
+    "period": "2025-11",
+    "start": "2025-10-02",
+    "end": "2025-11-01",
+    "opening": "0.00",
+    "closing": "4465.00",
+    "rows": [
+      ["2025-10-06", "AMAZONGIFTCARDSAMPLECITY", "0.00", "70.00", null],
+      ["2025-10-12", "BIGBASKETSAMPLECITY", "0.00", "329.86", null],
+      ["2025-10-12", "FOODCART LTDSAMPLECITY", "0.00", "2.00", null],
+      ["2025-10-12", "FOODCART LTDSAMPLECITY", "2.00", "0.00", null],
+      ["2025-10-15", "EMI SAMPLE HEALTH SOLUTIONSAMPLE", "0.00", "2306.00", null],
+      ["2025-10-20", "UPI-SAMPLE MERCHANT", "0.00", "920.00", null],
+      ["2025-10-23", "UPI-EXAMPLE VENDOR", "0.00", "880.00", null],
+      ["2025-10-25", "FOODCARTsamplecity + 2", "0.00", "741.50", null]
+    ]
+  },
+  "hdfc/tata-neu-infinity/format3.txt": {
+    "period": "2025-12",
+    "start": "2025-11-02",
+    "end": "2025-12-01",
+    "opening": "4492.92",
+    "closing": "0.00",
+    "rows": [
+      [
+        "2025-11-03",
+        "BPPY CC PAYMENT DP000000000000000000 (Ref# ST000000000000000000)",
+        "4465.00",
+        "0.00",
+        null
+      ],
+      ["2025-11-14", "UPI-SAMPLE PAYEE", "0.00", "300.00", null],
+      ["2025-11-25", "SAMPLE HEALTH SOLUTIONSAMPLECITY", "0.00", "2094.00", null],
+      [
+        "2025-12-01",
+        "CREDIT CARD PAYMENTNet Banking (Ref# 00000000000000000000000)",
+        "7291.93",
+        "0.00",
+        null
+      ]
+    ]
+  },
+  "icici/amazon/format1.txt": {
+    "period": "2021-10",
+    "start": "2021-09-13",
+    "end": "2021-10-12",
+    "opening": "0.00",
+    "closing": "484.60",
+    "rows": [
+      ["2021-09-15", "COOPERATIVE STORE MEMBERSHIP IN", "0.00", "484.60", "32239810566"],
+      ["2021-09-20", "BBPS Payment received", "2890.00", "0.00", "34226660397"],
+      ["2021-10-08", "CARD PAYMENT RECEIVED, THANK YOU", "2190.15", "0.00", "67691850853"]
+    ]
+  },
+  "icici/amazon/format2.txt": {
+    "period": null,
+    "start": null,
+    "end": null,
+    "opening": "0.00",
+    "closing": "960.00",
+    "rows": [
+      ["2024-04-10", "SAMPLE MERCHANT PURCHASE IN", "0.00", "960.00", "9000000005"],
+      ["2024-04-15", "UPI Payment Received", "400.00", "0.00", "8000000002"]
+    ]
+  },
+  "icici/amazon/format3.txt": {
+    "period": "2022-09",
+    "start": "2022-08-13",
+    "end": "2022-09-12",
+    "opening": "0.00",
+    "closing": "484.60",
+    "rows": [
+      ["2022-08-13", "SAMPLE MERCHANT PURCHASE IN", "0.00", "484.60", "3755858679"],
+      ["2022-08-14", "UPI Payment Received", "7000.00", "0.00", "6926488183"]
+    ]
+  },
+  "icici/coral/format1.txt": {
+    "period": "2022-05",
+    "start": "2021-04-03",
+    "end": "2022-05-02",
+    "opening": "-2626.26",
+    "closing": "-110.00",
+    "rows": [["2022-04-06", "UPI-PUBLIC-UTILITY-BOARD IN", "0.00", "1900.00", "18596530156"]]
+  },
+  "icici/csv/annual-fy22-sample.csv": {
+    "period": "FY22-2023",
+    "start": null,
+    "end": null,
+    "opening": null,
+    "closing": null,
+    "rows": [
+      ["2022-08-15", "SAMPLE RETAIL MART KOCHI IN", "0.00", "3500.00", null],
+      ["2022-09-20", "UPI Payment Received", "1400.00", "0.00", null],
+      ["2023-01-10", "ONLINE BOOKSTORE MUMBAI IN", "0.00", "150.50", null],
+      ["2023-02-20", "UPI Payment Received", "890.50", "0.00", null]
+    ]
+  },
+  "icici/csv/annual-fy25-sample.csv": {
+    "period": "FY25-2026",
+    "start": null,
+    "end": null,
+    "opening": null,
+    "closing": null,
+    "rows": [
+      ["2025-04-05", "SAMPLE MERCHANT NOIDA IN", "0.00", "7000.00", null],
+      ["2025-05-08", "SAMPLE SUBSCRIPTION MUMBAI IN", "0.00", "939.00", null],
+      ["2026-01-15", "SAMPLE PAYMENT RECEIVED", "500.00", "0.00", null],
+      ["2026-03-29", "SAMPLE GROCERY BANGALORE IN", "0.00", "900.00", null]
+    ]
+  },
+  "icici/csv/annual-sample.csv": {
+    "period": null,
+    "start": null,
+    "end": null,
+    "opening": null,
+    "closing": null,
+    "rows": [
+      ["2024-04-11", "SAMPLE GROCERY MART PUNE IN", "0.00", "8225.42", null],
+      ["2024-04-12", "UPI Payment Received", "1058.00", "0.00", null],
+      ["2024-04-15", "UPI Payment Received", "1003.00", "0.00", null],
+      ["2024-05-06", "ONLINE MARKETPLACE BANGALORE IN", "0.00", "4732.83", null],
+      ["2024-05-07", "UPI Payment Received", "1003.00", "0.00", null],
+      ["2024-05-08", "UPI Payment Received", "1000.00", "0.00", null],
+      ["2024-05-09", "ONLINE MARKETPLACE BANGALORE IN", "321.11", "0.00", null],
+      ["2024-05-09", "UPI Payment Received", "4000.00", "0.00", null],
+      ["2024-05-12", "ONLINE MARKETPLACE BANGALORE IN", "3301.09", "0.00", null]
+    ]
+  },
+  "icici/csv/monthly-sample.csv": {
+    "period": null,
+    "start": null,
+    "end": null,
+    "opening": null,
+    "closing": null,
+    "rows": [
+      ["2026-04-02", "TEST CHARITY ORG EXAMPLE.ORG US", "0.00", "200.00", "26765356760"],
+      ["2026-04-03", "DCC Fee", "0.00", "3.00", "39769328768"],
+      ["2026-04-03", "IGST-CI@18%", "0.00", "6.93", "77781225492"]
+    ]
+  },
+  "icici/platinum/format1.txt": {
+    "period": "2022-04",
+    "start": "2021-05-15",
+    "end": "2022-04-14",
+    "opening": "-3261.52",
+    "closing": "-8300.00",
+    "rows": [["2022-04-04", "PROFESSIONAL ASSOCIATION FEE US", "0.00", "200.00", "98366960952"]]
+  },
+  "idfc/wow/format1.txt": {
+    "period": "2023-08",
+    "start": "2023-07-18",
+    "end": "2023-08-17",
+    "opening": "-9536.08",
+    "closing": "-4215.84",
+    "rows": [
+      ["2023-07-16", "Example Hosting Ltd, Oslo", "0.00", "790.20", null],
+      ["2023-07-29", "BillDeskPayment", "7001.00", "0.00", null],
+      ["2023-07-31", "BillDeskPayment", "3027.00", "0.00", null],
+      ["2023-08-03", "BillDeskPayment", "2060.00", "0.00", null],
+      ["2023-08-06", "BillDeskPayment", "2060.00", "0.00", null],
+      ["2023-08-09", "BillDeskPayment", "7036.00", "0.00", null],
+      ["2023-08-12", "BillDeskPayment", "3027.00", "0.00", null],
+      ["2023-08-15", "BillDeskPayment", "1019.00", "0.00", null]
+    ]
+  },
+  "idfc/wow/format2.txt": {
+    "period": "2024-05",
+    "start": "2024-04-18",
+    "end": "2024-05-17",
+    "opening": "-3856.18",
+    "closing": "-3856.18",
+    "rows": []
+  },
+  "idfc/wow/format3.txt": {
+    "period": "2025-07",
+    "start": "2025-06-18",
+    "end": "2025-07-17",
+    "opening": "-2416.34",
+    "closing": "-8642.16",
+    "rows": [["2025-07-13", "GOOGLE *YouTube Super, g.co/helppay#", "0.00", "301.89", null]]
+  },
+  "idfc/wow/format4.txt": {
+    "period": "2023-04",
+    "start": "2023-03-18",
+    "end": "2023-04-17",
+    "opening": "0.00",
+    "closing": "-4.00",
+    "rows": [
+      ["2023-04-06", "BillDeskPayment", "7000.00", "0.00", null],
+      ["2023-04-06", "22743580 Payment Received Fund Transfer", "4.00", "0.00", null],
+      ["2023-04-06", "LIBERAPAY 90001, SACHSEN B. A.", "0.00", "7000.00", null]
+    ]
+  },
+  "idfc/wow/format5.txt": {
+    "period": "2024-12",
+    "start": null,
+    "end": "2024-12-17",
+    "opening": "-7759.53",
+    "closing": "-7759.53",
+    "rows": []
+  },
+  "indusind/amex-epay/format1.txt": {
+    "period": "2022-02",
+    "start": "2022-01-16",
+    "end": "2022-02-15",
+    "opening": "0.00",
+    "closing": "160.00",
+    "rows": [
+      ["2022-01-28", "REGISTRATION OFFICE FEE 356 GOVT SERVICES", "0.00", "890.00", null],
+      ["2022-02-05", "DOCUMENT PROCESSING CHARGE 356 GOVT SERVICES", "0.00", "400.00", null]
+    ]
+  },
+  "indusind/auraedge/format1.txt": {
+    "period": "2021-02",
+    "start": "2021-01-16",
+    "end": "2021-02-15",
+    "opening": "0.00",
+    "closing": "-430.00",
+    "rows": [
+      ["2021-02-03", "SWIFTPAY PAYMENT", "690.00", "0.00", null],
+      ["2021-01-29", "MUNICIPAL SERVICE FEE IN GOVT SERVICES", "0.00", "70.00", null]
+    ]
+  },
+  "indusind/auraedge/format2.txt": {
+    "period": "2023-04",
+    "start": "2023-03-16",
+    "end": "2023-04-15",
+    "opening": "-4100.00",
+    "closing": "-586.20",
+    "rows": [
+      ["2023-03-20", "SAMPLE PAYMENT A IN", "0.00", "9000.00", null],
+      ["2023-03-22", "TEST MERCHANT B IN", "0.00", "400.00", null]
+    ]
+  },
+  "indusind/auraedge/format3.txt": {
+    "period": "2025-08",
+    "start": "2025-07-16",
+    "end": "2025-08-15",
+    "opening": "-6600.00",
+    "closing": "-735.80",
+    "rows": [
+      ["2025-07-22", "SAMPLE DONATION SAMPLE.ORG US MISCELLANEOUS", "0.00", "800.00", null],
+      ["2025-07-22", "FOREIGN CURRENCY MARKUP FEE", "0.00", "9.00", null],
+      ["2025-07-22", "GST @ 18%", "0.00", "0.50", null]
+    ]
+  },
+  "onecard/default/format1.txt": {
+    "period": "2021-09",
+    "start": "2021-08-01",
+    "end": "2021-08-31",
+    "opening": "-5000.00",
+    "closing": "-1880.00",
+    "rows": [
+      ["2021-07-30", "SAMPLE PARK ADMISSION Entertainment POS Metro", "0.00", "69.00", null],
+      ["2021-07-30", "TEST DINING CORNER Food & Dining POS Metro", "0.00", "685.55", null],
+      ["2021-07-31", "TEST FOOD DELIVERY Food & Dining ECOM", "0.00", "824.00", null],
+      ["2021-07-31", "TEST MART SUPERMARKET Groceries POS Metro", "0.00", "920.00", null],
+      ["2021-08-15", "SAMPLE REPAY Repayments TOKEN-ECOM", "4100.00", "0.00", null]
+    ]
+  },
+  "onecard/default/format2.txt": {
+    "period": "2024-04",
+    "start": "2024-03-01",
+    "end": "2024-03-31",
+    "opening": "0.00",
+    "closing": "0.00",
+    "rows": []
+  },
+  "onecard/default/format3.txt": {
+    "period": "2022-08",
+    "start": "2022-07-17",
+    "end": "2022-07-31",
+    "opening": "0.00",
+    "closing": "-7854.99",
+    "rows": [
+      ["2022-07-18", "FOODCART Food & Dining ECOM", "0.00", "588.20", null],
+      ["2022-07-18", "Paid Via Debit Card Repayments", "588.20", "0.00", null],
+      ["2022-07-18", "Paylater Bills and Utilities ECOM", "0.00", "8068.15", null],
+      ["2022-07-18", "Paid Via Debit Card Repayments", "8068.15", "0.00", null],
+      ["2022-07-19", "Paid Via Debit Card Repayments", "5400.00", "0.00", null],
+      ["2022-07-21", "Sample Wallet Pv Transfers ECOM", "0.00", "7000.00", null],
+      ["2022-07-22", "Paylater Bills and Utilities ECOM", "0.00", "495.30", null],
+      ["2022-07-22", "Paid Via Debit Card Repayments", "6000.00", "0.00", null],
+      ["2022-07-25", "Paylater Bills and Utilities ECOM", "0.00", "9305.00", null],
+      ["2022-07-25", "Example Cloud Bills and Utilities ECOM", "0.00", "2.00", null],
+      ["2022-07-29", "Multi Mart Supermarket Groceries POS Sample City", "0.00", "20.00", null],
+      ["2022-07-29", "TicketDesk Entertainment ECOM", "0.00", "590.48", null],
+      ["2022-07-29", "Diner Food & Dining POS Sample City", "0.00", "813.00", null],
+      ["2022-07-29", "Diner Food & Dining POS Sample City", "0.00", "30.00", null],
+      [
+        "2022-07-29",
+        "Snack Bar - Sample Mall Food & Dining POS Sample City",
+        "0.00",
+        "751.00",
+        null
+      ],
+      ["2022-07-31", "Paid Via Debit Card Repayments", "3000.00", "0.00", null]
+    ]
+  },
+  "onecard/default/format4.txt": {
+    "period": "2023-03",
+    "start": "2023-02-01",
+    "end": "2023-02-28",
+    "opening": "-7641.15",
+    "closing": "-4528.12",
+    "rows": []
+  },
+  "onecard/default/format5.txt": {
+    "period": "2024-11",
+    "start": "2024-10-01",
+    "end": "2024-10-31",
+    "opening": "-368.45",
+    "closing": "-368.45",
+    "rows": []
+  },
+  "onecard/default/format6.txt": {
+    "period": "2022-09",
+    "start": "2022-08-01",
+    "end": "2022-08-31",
+    "opening": "-7854.99",
+    "closing": "-4022.95",
+    "rows": []
+  },
+  "onecard/default/format7.txt": {
+    "period": "2023-03",
+    "start": "2023-02-01",
+    "end": "2023-02-28",
+    "opening": "-7641.15",
+    "closing": "-4528.12",
+    "rows": [
+      ["2023-02-10", "Tata Aig General Insur Other ECOM", "0.00", "7143.00", null],
+      ["2023-02-20", "Cred Bills and Utilities TOKEN-ECOM", "0.00", "948.00", null],
+      [
+        "2023-02-20",
+        "Flying Dutchman Sample City Llp Food & Dining POS Sample City",
+        "0.00",
+        "7468.00",
+        null
+      ]
+    ]
+  },
+  "onecard/default/format8.txt": {
+    "period": "2024-11",
+    "start": "2024-10-01",
+    "end": "2024-10-31",
+    "opening": "-368.45",
+    "closing": "-368.45",
+    "rows": []
+  },
+  "onecard/default/format9.txt": {
+    "period": "2022-08",
+    "start": "2022-07-17",
+    "end": "2022-07-31",
+    "opening": "0.00",
+    "closing": "-7854.99",
+    "rows": [
+      ["2022-07-18", "FOODCART Food & Dining ECOM", "0.00", "588.20", null],
+      ["2022-07-18", "Paid Via Debit Card Repayments", "588.20", "0.00", null],
+      ["2022-07-18", "Paylater Bills and Utilities ECOM", "0.00", "8068.15", null],
+      ["2022-07-18", "Paid Via Debit Card Repayments", "8068.15", "0.00", null],
+      ["2022-07-19", "Paid Via Debit Card Repayments", "5400.00", "0.00", null],
+      ["2022-07-21", "Sample Wallet Pv Transfers ECOM", "0.00", "7000.00", null],
+      ["2022-07-22", "Paylater Bills and Utilities ECOM", "0.00", "495.30", null],
+      ["2022-07-22", "Paid Via Debit Card Repayments", "6000.00", "0.00", null],
+      ["2022-07-25", "Paylater Bills and Utilities ECOM", "0.00", "9305.00", null],
+      ["2022-07-25", "Example Cloud Bills and Utilities ECOM", "0.00", "2.00", null],
+      ["2022-07-29", "Multi Mart Supermarket Groceries POS Sample City", "0.00", "20.00", null],
+      ["2022-07-29", "TicketDesk Entertainment ECOM", "0.00", "590.48", null],
+      ["2022-07-29", "Diner Food & Dining POS Sample City", "0.00", "813.00", null],
+      ["2022-07-29", "Diner Food & Dining POS Sample City", "0.00", "30.00", null],
+      [
+        "2022-07-29",
+        "Snack Bar - Sample Mall Food & Dining POS Sample City",
+        "0.00",
+        "751.00",
+        null
+      ],
+      ["2022-07-31", "Paid Via Debit Card Repayments", "3000.00", "0.00", null]
+    ]
+  },
+  "pnb/platinum/format1.txt": {
+    "period": "2021-05",
+    "start": "2021-04-17",
+    "end": "2021-05-16",
+    "opening": "-750.00",
+    "closing": "-850.00",
+    "rows": [
+      ["2021-04-19", "Payment Recd", "920.00", "0.00", null],
+      ["2021-04-21", "GOVT FACILITY REGISTRATION FEE", "0.00", "530.00", null]
+    ]
+  },
+  "pnb/platinum/format10.txt": {
+    "period": "2024-03",
+    "start": "2024-02-17",
+    "end": "2024-03-16",
+    "opening": "100.00",
+    "closing": "250.00",
+    "rows": [
+      ["2024-02-28", "TEST MERCHANT ONE", "0.00", "60.00", null],
+      ["2024-03-10", "TEST MERCHANT TWO", "0.00", "20.00", null]
+    ]
+  },
+  "pnb/platinum/format11.txt": {
+    "period": "2024-03",
+    "start": null,
+    "end": "2024-03-16",
+    "opening": null,
+    "closing": "250.00",
+    "rows": [
+      ["2024-02-16", "TEST MERCHANT ONE", "0.00", "60.00", null],
+      ["2024-02-16", "SAMPLE PAYMENT", "390.00", "0.00", null],
+      ["2024-02-22", "TEST MERCHANT TWO", "0.00", "30.00", null]
+    ]
+  },
+  "pnb/platinum/format2.txt": {
+    "period": "2024-03",
+    "start": "2024-02-17",
+    "end": "2024-03-16",
+    "opening": "-4200.50",
+    "closing": "-2750.50",
+    "rows": [
+      ["2024-02-28", "SAMPLE MERCHANT ONE", "0.00", "890.00", null],
+      ["2024-03-10", "SAMPLE MERCHANT TWO", "0.00", "9000.00", null]
+    ]
+  },
+  "pnb/platinum/format3.txt": {
+    "period": "2024-04",
+    "start": "2024-03-17",
+    "end": "2024-04-16",
+    "opening": "-2750.50",
+    "closing": "-1900.00",
+    "rows": [
+      ["2024-03-22", "SAMPLE MERCHANT THREE", "0.00", "920.00", null],
+      ["2024-04-05", "SAMPLE MERCHANT FOUR", "0.00", "400.00", null]
+    ]
+  },
+  "pnb/platinum/format4.txt": {
+    "period": "2024-05",
+    "start": "2024-04-17",
+    "end": "2024-05-16",
+    "opening": "-1900.00",
+    "closing": "920.13",
+    "rows": [
+      ["2024-04-18", "SAMPLE MERCHANT FIVE", "0.00", "7163.00", null],
+      ["2024-05-02", "SAMPLE MERCHANT SIX", "0.00", "800.00", null]
+    ]
+  },
+  "pnb/platinum/format5.txt": {
+    "period": "2024-06",
+    "start": "2024-05-17",
+    "end": "2024-06-16",
+    "opening": "5000.00",
+    "closing": "1200.00",
+    "rows": [["2024-05-28", "SAMPLE MERCHANT ONE", "0.00", "600.00", null]]
+  },
+  "pnb/platinum/format6.txt": {
+    "period": "2024-07",
+    "start": "2024-06-17",
+    "end": "2024-07-16",
+    "opening": "1200.00",
+    "closing": "800.00",
+    "rows": [["2024-07-10", "SAMPLE MERCHANT TWO", "0.00", "900.00", null]]
+  },
+  "pnb/platinum/format7.txt": {
+    "period": "2024-03",
+    "start": null,
+    "end": "2024-03-16",
+    "opening": "-4200.50",
+    "closing": "-2750.50",
+    "rows": []
+  },
+  "pnb/platinum/format8.txt": {
+    "period": "2024-03",
+    "start": null,
+    "end": "2024-03-16",
+    "opening": "5000.00",
+    "closing": "1200.00",
+    "rows": []
+  },
+  "pnb/platinum/format9.txt": {
+    "period": "2024-02",
+    "start": null,
+    "end": "2024-02-16",
+    "opening": "5000.00",
+    "closing": "1200.00",
+    "rows": []
+  },
+  "yes/ace/format1.txt": {
+    "period": "2021-02",
+    "start": "2021-01-17",
+    "end": "2021-02-16",
+    "opening": "-390.00",
+    "closing": "-390.00",
+    "rows": []
+  }
+}

@@ -1,0 +1,21 @@
+Statement for HDFC Bank Credit Card
+Statement Date:20/01/2024
+Payment Due Date Total Dues Minimum Amount Due
+09/02/2024 -2,400.00 0.00
+Credit Limit Available Credit Limit Available Cash Limit
+8,00,000 8,02,500 3,20,000
+Account Summary
+Opening
+Payment/
+Purchase/
+Finance
+Total Dues
+Balance Credits Debits Charges
+0.00 7,730.00 5,580.00 0.00 -2,400.00
+Domestic Transactions
+Feature Reward
+Date Transaction Description Amount (in Rs.)
+Points
+SAMPLE CARDHOLDER
+23/12/2023 20:26:25 EXAMPLE MARKET MUMBAI 40 5,580.00
+24/12/2023 00:14:59 IMPS PMT 659548796925 3847 (Ref# 00000000006535125367445) 1,900.00 Cr

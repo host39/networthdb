@@ -1,0 +1,35 @@
+   INDUSIND BANK ePAY CREDIT CARD STATEMENT
+                                                                 Previous Balance
+                                                                    0.00 DR
+                                                              Purchases & Other Charges
+                                                                    160.00
+                                                                  Cash Advance
+                                                                     0.00
+                                                               Payment & Other Credits
+    Credit   Credit Limit Available Credit Limit Cash Limit Available Cash Limit 0.00
+   Summary
+              2,00,000.00   96,050.00   40,000.00    40,000.00
+                                                                 Total Amount Due
+   Minimum Amount Due (MAD) calculation on your IndusInd Bank Credit Card 160.00 DR
+                                                                Minimum Amount Due
+                                                                     60.00
+                          ACCOUNTSUMMARY
+                                                                 Statement Period
+     Date       TransactionDetails MerchantCategory Amount(in )
+                                             Points             16/01/2022 To 15/02/2022
+   Purchases & Cash Transactions for MS NEHA GUPTA (Credit Card No. 0377XXXXXXXX9148)
+   28/01/2022 REGISTRATION OFFICE FEE 356 GOVT SERVICES 0       890.00 DR
+                                   ADMIN                           Statement Date
+   05/02/2022 DOCUMENT PROCESSING CHARGE 356 GOVT SERVICES 0    400.00 DR
+                                   ADMIN                              15/02/2022
+   Total                                      0         160.00
+                                                                 Total Outstanding
+                                                                   (includingLoans)
+                                                                     160.00 DR
+   MS NEHA GUPTA
+   3 CG Road Ahmedabad
+   Ahmedabad
+   AHMEDABAD GJ - 380009
+   Invoice and Credit note No : 5764617841025244439
+     PaymentDueDate Min.AmountDue
+     07/03/2022 60.00

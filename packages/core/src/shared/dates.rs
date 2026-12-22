@@ -19,6 +19,14 @@ impl DateRange {
             _ => Err(DomainError::validation("Date range is invalid.").with_field("from")),
         }
     }
+
+    pub fn contains(self, date: Date) -> bool {
+        (self.from..=self.to).contains(&date)
+    }
+
+    pub fn overlaps(self, other: Self) -> bool {
+        self.from <= other.to && other.from <= self.to
+    }
 }
 
 pub fn day_before(date: Date) -> Date {

@@ -5,18 +5,30 @@ use jiff::Timestamp;
 use uuid::Uuid;
 
 use crate::domains::statements::period::Period;
+use crate::ports::statement_reader::StatementReading;
 use crate::shared::dates::DateRange;
+use crate::shared::errors::DomainError;
 use crate::shared::types::UserId;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum FileFormat {
     Pdf,
     Csv,
+    Xlsx,
     Zip,
     Txt,
     /// Transactions read from the other files, in the ledger's own CSV format.
     Transactions,
 }
+
+/// The files that transactions can come from, the best one first: a workbook has every value in a
+/// cell of its own, and a bank's CSV can be a shorter export.
+pub const SOURCES: [FileFormat; 4] = [
+    FileFormat::Transactions,
+    FileFormat::Xlsx,
+    FileFormat::Pdf,
+    FileFormat::Csv,
+];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StatementFileInfo {
@@ -43,6 +55,15 @@ pub struct Statement {
     pub created_at: Timestamp,
 }
 
+impl StatementFileInfo {
+    pub fn exists() -> DomainError {
+        DomainError::business_rule(
+            "A file already exists for that period.",
+            "STATEMENT_FILE_EXISTS",
+        )
+    }
+}
+
 impl Statement {
     pub fn new(user_id: UserId, account_id: Uuid, period: Period, now: Timestamp) -> Self {
         Self {
@@ -51,7 +72,7 @@ impl Statement {
             account_id,
             period,
             range: period.range(),
-            approximate: true,
+            approximate: !period.is_annual(),
             opening_balance: None,
             closing_balance: None,
             transactions_synced: false,
@@ -61,15 +82,35 @@ impl Statement {
         }
     }
 
+    /// Takes over what a new file says, unless a better file already said it.
+    pub fn describe(&mut self, reading: &StatementReading, format: FileFormat) {
+        let is_best = !SOURCES
+            .iter()
+            .take_while(|source| **source != format)
+            .any(|source| self.has(*source));
+        let choose = |new: Option<i64>, old: Option<i64>| {
+            if is_best { new.or(old) } else { old.or(new) }
+        };
+        self.opening_balance = choose(reading.opening_balance, self.opening_balance);
+        self.closing_balance = choose(reading.closing_balance, self.closing_balance);
+        if let Some(range) = reading.range
+            && (is_best || self.approximate)
+        {
+            self.range = range;
+            self.approximate = reading.approximate;
+        }
+    }
+
     pub fn has(&self, format: FileFormat) -> bool {
         self.files.iter().any(|file| file.format == format)
     }
 }
 
 impl FileFormat {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Pdf,
         Self::Csv,
+        Self::Xlsx,
         Self::Zip,
         Self::Txt,
         Self::Transactions,
@@ -79,6 +120,7 @@ impl FileFormat {
         match self {
             Self::Pdf => "pdf",
             Self::Csv => "csv",
+            Self::Xlsx => "xlsx",
             Self::Zip => "zip",
             Self::Txt => "txt",
             Self::Transactions => "transactions",
@@ -89,6 +131,7 @@ impl FileFormat {
         match self {
             Self::Pdf => "application/pdf",
             Self::Csv | Self::Transactions => "text/csv; charset=utf-8",
+            Self::Xlsx => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             Self::Zip => "application/zip",
             Self::Txt => "text/plain; charset=utf-8",
         }

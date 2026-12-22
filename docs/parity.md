@@ -32,7 +32,7 @@ What the Node app did, what the Rust service does with it, and which records pro
 | Statement transactions CSV into the ledger, replacing the earlier import of that statement | `core/.../ledger-ingest-service.ts` | Done |
 | Per-person app settings, such as the active period | `users.client_settings` | Done |
 | Sign-in, sessions, second factors, recovery, user administration | `core/src/domains/auth`, `user` | Done, by RSAuth |
-| Reading bank PDF, CSV and ZIP statements | `statements/src/banks` | Follow-up [#10](https://github.com/host39/networthdb/issues/10) |
+| Reading the PDF, CSV, Excel and ZIP statements of ten banks | `statements/src/banks` | Done |
 | Statements from mail, background jobs | `core/src/domains/sources`, `jobs` | Follow-up [#11](https://github.com/host39/networthdb/issues/11) |
 | Backup archive | `core/src/domains/account/backup` | Follow-up [#12](https://github.com/host39/networthdb/issues/12) |
 | MCP server | `mcp/src` | Follow-up [#13](https://github.com/host39/networthdb/issues/13) |
@@ -70,7 +70,10 @@ The import and the parity tests use made-up records with these shapes. A check o
 | Rule patterns have no look-around or back-references | They run in linear time, so no pattern can stall the server. The import lists rules it could not take over |
 | Monthly statements are named after the month they cover, not the month they arrive in | One meaning of a month in the whole app. The import renames them |
 | A statement is synced again with `POST .../statements/{id}/sync`; the general `transactions-sync` endpoint is gone | It only makes sense for one statement |
-| A ZIP upload is refused | The bank readers come with [#10](https://github.com/host39/networthdb/issues/10) |
+| An uploaded file is read at once, not by a job, and an upload answers with a list | Reading takes less than a second, and an archive can hold several statements |
+| A protected PDF is stored as it came, and its text is not stored | Fewer copies of private data; the passwords are sealed beside it |
+| An Excel workbook is stored as a workbook, not as text named `.csv` | The download is the file the bank sent |
+| No warning when the PDF and the workbook of a month differ | The workbook wins, as before; the alerts of the Node app are gone |
 | `mutated` counts only transactions that a rule really changed | The old count included rules that matched and changed nothing |
 | Replacing a transaction is a `PUT` with every field | The old `PATCH` needed every field too |
 | Categories, tags and rules are returned whole, without paging | A person has a few dozen |

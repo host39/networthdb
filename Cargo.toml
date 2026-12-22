@@ -19,6 +19,7 @@ networthdb-database = { path = "packages/database" }
 networthdb-logger = { path = "packages/logger" }
 networthdb-middleware = { path = "packages/middleware" }
 networthdb-security = { path = "packages/security" }
+networthdb-statements = { path = "packages/statements" }
 
 # External crates
 aes-gcm = "0.11.1"

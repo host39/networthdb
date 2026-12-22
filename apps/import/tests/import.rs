@@ -317,7 +317,7 @@ async fn check_alice(setup: &Setup) {
     };
     assert_eq!(annual.period.to_string(), "FY23-2024");
     assert_eq!(annual.range.to.to_string(), "2024-03-31");
-    assert!(annual.approximate && !annual.transactions_synced);
+    assert!(!annual.approximate && !annual.transactions_synced);
     assert_eq!(month.period.to_string(), "2024-06");
     assert!(!month.approximate && month.transactions_synced);
     assert_eq!(month.import_id, Some(IMPORT));

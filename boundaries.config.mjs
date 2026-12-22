@@ -30,6 +30,7 @@ export default {
         "networthdb-logger",
         "networthdb-middleware",
         "networthdb-security",
+        "networthdb-statements",
         "aes-gcm",
         "axum",
         "hyper",
@@ -61,6 +62,13 @@ export default {
       comment: "packages/security only seals bytes: no HTTP, database, or apps",
       from: "networthdb-security",
       to: ["networthdb-api", "networthdb-database", "axum", "sqlx"],
+    },
+    {
+      name: "statements-no-infrastructure",
+      severity: "error",
+      comment: "packages/statements only reads bytes: no HTTP, database, or apps",
+      from: "networthdb-statements",
+      to: ["networthdb-api", "networthdb-database", "axum", "hyper", "sqlx"],
     },
     {
       name: "import-no-http",

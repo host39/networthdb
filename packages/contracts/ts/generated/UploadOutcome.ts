@@ -3,6 +3,7 @@ import type { Statement } from "./Statement";
 
 export type UploadOutcome = { statement: Statement, 
 /**
- * How many transactions entered the ledger; `null` when none could be read from the file.
+ * How many transactions entered the ledger. `null` when the upload brought no new ones: the
+ * file could not be read, or another file of the statement already did.
  */
 transactions: number | null, };

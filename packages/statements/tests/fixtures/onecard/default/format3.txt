@@ -1,0 +1,58 @@
+OneCard Statement (17 Jul 2022 - 31 Jul 2022)
+SUMMARY
+Full Name
+Arjun Malhotra
+STATEMENT ILLUSTRATION
+(Rupees)
+Opening Balance (as on 17 Jul 2022)
+0.00
+Spends (in Jul)
++
+4,656.06
+OneCard Number
+4022-75XX-XXXX-0001
+Interest Charges (including taxes)
++
+0.00
+Statement Date
+Fees & Charges (including taxes)
++
+0.00
+01 Aug 2022
+Repayments & Refunds
+-
+36,640.76
+Payment Due Date
+18 Aug 2022
+New EMI
+-
+0.00
+Total Amount Due Paid via points - 0.00
+-7,854.99
+Minimum Amount Due
+0.00
+Total Amount Due
+-7,854.99
+=
+TRANSACTION HISTORY
+Date Merchant Name Txn Type Reward Points Amount (Rs.)
+18 Jul FOODCART Food & Dining ECOM 6.31 588.20
+18 Jul Paid Via Debit Card Repayments 588.20
+18 Jul Paylater Bills and Utilities ECOM 10.44 8,068.15
+18 Jul Paid Via Debit Card Repayments 8,068.15
+19 Jul Paid Via Debit Card Repayments 5,400.00
+21 Jul Sample Wallet Pv Transfers ECOM 7,000.00
+22 Jul Paylater Bills and Utilities ECOM 3.84
+495.30
+22 Jul Paid Via Debit Card Repayments 6,000.00
+25 Jul Paylater Bills and Utilities ECOM 72.02 9,305.00
+25 Jul Example Cloud Bills and Utilities ECOM 0.08 2.00
+29 Jul Multi Mart Supermarket Groceries POS Sample City 4.40 20.00
+29 Jul TicketDesk Entertainment ECOM 7.40 590.48
+29 Jul Diner Food & Dining POS Sample City 9.25 813.00
+29 Jul Diner Food & Dining POS Sample City 4.00 30.00
+29 Jul Snack Bar - Sample Mall Food & Dining POS Sample City 2.99 751.00
+31 Jul Paid Via Debit Card Repayments 3,000.00
+IMPORTANT INFORMATION
+Sample Illustration of Interest Calculations (dues not paid in full)
+Total Amount Due: Rs.10,000

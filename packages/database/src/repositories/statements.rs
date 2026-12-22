@@ -124,7 +124,8 @@ impl StatementRepository for SqlxStatementRepository {
                period_end, id, user_id, account_id, import_id, approximate, transactions_synced,
                period)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-             ON CONFLICT (id) DO UPDATE SET opening_balance = $2, closing_balance = $3",
+             ON CONFLICT (id) DO UPDATE SET opening_balance = $2, closing_balance = $3,
+               period_start = $4, period_end = $5, approximate = $10",
         )
         .bind(statement.created_at.to_sqlx())
         .bind(statement.opening_balance)
@@ -183,10 +184,7 @@ impl StatementRepository for SqlxStatementRepository {
 
 fn file_failed(key: &'static str) -> impl Fn(sqlx::Error) -> DomainError {
     move |error| match error.as_database_error() {
-        Some(database) if database.is_unique_violation() => DomainError::business_rule(
-            "A file already exists for that period.",
-            "STATEMENT_FILE_EXISTS",
-        ),
+        Some(database) if database.is_unique_violation() => StatementFileInfo::exists(),
         _ => failed(key)(error),
     }
 }

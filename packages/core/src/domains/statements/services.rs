@@ -9,10 +9,11 @@ use crate::domains::ledger::services::{
     CsvRow, LedgerService, is_transactions_csv, parse_transactions,
 };
 use crate::domains::statements::coverage::Coverage;
-use crate::domains::statements::entities::{FileFormat, Statement};
+use crate::domains::statements::entities::{FileFormat, SOURCES, Statement, StatementFileInfo};
 use crate::domains::statements::period::{Period, YearLayout, months_in};
 use crate::domains::statements::repositories::StatementRepository;
 use crate::ports::clock::Clock;
+use crate::ports::statement_reader::{NamedFile, StatementReader, StatementReading, SupportedBank};
 use crate::shared::dates::DateRange;
 use crate::shared::errors::{DomainError, DomainResult};
 use crate::shared::types::UserId;
@@ -21,8 +22,8 @@ use crate::shared::types::UserId;
 pub struct StatementUpload {
     pub file_name: String,
     pub content: Vec<u8>,
-    /// `2024-06`, `2024` or `FY24-2025`.
-    pub period: String,
+    /// `2024-06`, `2024` or `FY24-2025`. Only needed when the file does not say it.
+    pub period: Option<String>,
     pub opening_balance: Option<i64>,
     pub closing_balance: Option<i64>,
 }
@@ -49,14 +50,15 @@ pub struct StatementOverview {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UploadOutcome {
     pub statement: Statement,
-    /// How many transactions entered the ledger. `None` when the file is not in the ledger's CSV
-    /// format, so nothing could be read from it.
+    /// How many transactions entered the ledger. `None` when the upload brought no new ones: the
+    /// file could not be read, or another file of the statement already did.
     pub transactions: Option<usize>,
 }
 
 #[derive(Clone)]
 pub struct StatementService {
     statements: Arc<dyn StatementRepository>,
+    reader: Arc<dyn StatementReader>,
     accounts: AccountService,
     ledger: LedgerService,
     clock: Arc<dyn Clock>,
@@ -65,12 +67,14 @@ pub struct StatementService {
 impl StatementService {
     pub fn new(
         statements: Arc<dyn StatementRepository>,
+        reader: Arc<dyn StatementReader>,
         accounts: AccountService,
         ledger: LedgerService,
         clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
             statements,
+            reader,
             accounts,
             ledger,
             clock,
@@ -116,71 +120,121 @@ impl StatementService {
         })
     }
 
-    /// Stores the file. Transactions of a CSV file in the ledger's format enter the ledger.
+    /// The banks whose statements can be read.
+    pub fn banks(&self) -> Vec<SupportedBank> {
+        self.reader.banks()
+    }
+
+    /// Stores the file, or each one in a ZIP archive, and brings its transactions into the ledger.
+    /// Nothing is stored unless every file can be.
     pub async fn upload(
         &self,
         user: UserId,
         account: Uuid,
         upload: StatementUpload,
-    ) -> DomainResult<UploadOutcome> {
+    ) -> DomainResult<Vec<UploadOutcome>> {
         let account = self.accounts.get(user, account).await?;
         account.check_has_statements()?;
-        let format = upload_format(&upload.file_name)?;
         if upload.content.is_empty() {
             return Err(DomainError::validation("File is empty.").with_field("file"));
         }
-        let period: Period = upload.period.trim().parse().map_err(|_| {
-            DomainError::validation("Period must look like 2024-06, 2024 or FY24-2025.")
-                .with_field("period")
-        })?;
-        let rows = match format {
-            FileFormat::Csv => transactions_text(&upload.content)
-                .map(parse_transactions)
-                .transpose()?,
-            _ => None,
+        let period = upload.period.as_deref().map(parse_period).transpose()?;
+        let is_archive = extension(&upload.file_name) == "zip";
+        let files = if is_archive {
+            self.reader.unpack(&account, upload.content).await?
+        } else {
+            vec![NamedFile {
+                name: upload.file_name,
+                content: upload.content,
+            }]
         };
+        let has_values = period.is_some()
+            || upload.opening_balance.is_some()
+            || upload.closing_balance.is_some();
+        match files.len() {
+            0 => {
+                let message = "This archive has no statements in it.";
+                return Err(DomainError::validation(message).with_field("file"));
+            }
+            1 => {}
+            _ if has_values => {
+                let message = "An archive with several statements takes no period or balance.";
+                return Err(DomainError::validation(message).with_field("period"));
+            }
+            _ => {}
+        }
 
-        let existing = self.statements.list(user, account.id).await?;
-        let mut statement = existing
-            .into_iter()
-            .find(|statement| statement.period == period)
-            .unwrap_or_else(|| Statement::new(user, account.id, period, self.clock.now()));
-        statement.opening_balance = upload.opening_balance.or(statement.opening_balance);
-        statement.closing_balance = upload.closing_balance.or(statement.closing_balance);
-        self.statements
-            .add_file(&statement, format, &upload.content)
-            .await?;
+        let mut statements = self.statements.list(user, account.id).await?;
+        let mut additions: Vec<(usize, FileFormat, Vec<u8>)> = Vec::new();
+        for file in files {
+            let format = upload_format(&file.name)?;
+            let is_annual = period.is_some_and(Period::is_annual);
+            let reading = self
+                .read(&account, format, is_annual, file.content.clone())
+                .await?
+                .unwrap_or_default();
+            let period = period.or(reading.period).ok_or_else(|| {
+                DomainError::validation("This file does not say its period. Enter one.")
+                    .with_field("period")
+            })?;
+            let found = statements
+                .iter()
+                .position(|statement| statement.period == period);
+            let index = found.unwrap_or_else(|| {
+                let now = self.clock.now();
+                statements.push(Statement::new(user, account.id, period, now));
+                statements.len() - 1
+            });
+            let statement = &mut statements[index];
+            let is_added = |(other, added, _): &(usize, FileFormat, Vec<u8>)| {
+                (*other, *added) == (index, format)
+            };
+            if statement.has(format) || additions.iter().any(is_added) {
+                return Err(StatementFileInfo::exists());
+            }
+            statement.describe(&reading, format);
+            statement.opening_balance = upload.opening_balance.or(statement.opening_balance);
+            statement.closing_balance = upload.closing_balance.or(statement.closing_balance);
+            additions.push((index, format, file.content));
+        }
 
-        let transactions = match rows {
-            Some(rows) => Some(self.ingest(&statement, rows).await?),
-            None => None,
-        };
-        Ok(UploadOutcome {
-            statement: self.statement(user, account.id, statement.id).await?,
-            transactions,
-        })
+        for (index, format, content) in &additions {
+            self.statements
+                .add_file(&statements[*index], *format, content)
+                .await?;
+        }
+        // A year goes first: what it covers is left out of its months.
+        additions.sort_by_key(|(index, _, _)| (!statements[*index].period.is_annual(), *index));
+        let mut outcomes = Vec::new();
+        for added in additions.chunk_by(|left, right| left.0 == right.0) {
+            let id = statements[added[0].0].id;
+            let formats: Vec<FileFormat> = added.iter().map(|(_, format, _)| *format).collect();
+            let transactions = match self.transactions(&account, id).await? {
+                Some((format, rows)) if formats.contains(&format) => {
+                    Some(self.ingest(&account, id, rows).await?)
+                }
+                _ => None,
+            };
+            outcomes.push(UploadOutcome {
+                statement: self.statement(user, account.id, id).await?,
+                transactions,
+            });
+        }
+        Ok(outcomes)
     }
 
     /// Reads the transactions of a stored statement again, in place of those it brought before.
     pub async fn sync(&self, user: UserId, account: Uuid, id: Uuid) -> DomainResult<UploadOutcome> {
-        self.accounts.get(user, account).await?;
-        let statement = self.statement(user, account, id).await?;
-        for format in [FileFormat::Transactions, FileFormat::Csv] {
-            let Some(content) = self.statements.file(user, id, format).await? else {
-                continue;
-            };
-            let Some(text) = transactions_text(&content) else {
-                continue;
-            };
-            let count = self.ingest(&statement, parse_transactions(text)?).await?;
-            return Ok(UploadOutcome {
-                statement: self.statement(user, account, id).await?,
-                transactions: Some(count),
-            });
-        }
-        Err(DomainError::validation(
-            "This statement has no file with transactions.",
-        ))
+        let account = self.accounts.get(user, account).await?;
+        self.statement(user, account.id, id).await?;
+        let (_, rows) = self.transactions(&account, id).await?.ok_or_else(|| {
+            DomainError::validation("This statement has no file with transactions.")
+        })?;
+        let count = self.ingest(&account, id, rows).await?;
+        Ok(UploadOutcome {
+            statement: self.statement(user, account.id, id).await?,
+            transactions: Some(count),
+        })
     }
 
     /// The content of a file with the statement it belongs to.
@@ -199,16 +253,84 @@ impl StatementService {
         Ok((statement, content))
     }
 
-    async fn ingest(&self, statement: &Statement, rows: Vec<CsvRow>) -> DomainResult<usize> {
+    /// Replaces what a statement brought into the ledger. Months leave out what the statement of a
+    /// year has, whichever came first.
+    async fn ingest(&self, account: &Account, id: Uuid, rows: Vec<CsvRow>) -> DomainResult<usize> {
+        let user = account.user_id;
+        let statement = self.statement(user, account.id, id).await?;
+        let count = self.replace(&statement, rows).await?;
+        if statement.period.is_annual() {
+            for month in self.statements.list(user, account.id).await? {
+                let is_covered = !month.period.is_annual()
+                    && month.transactions_synced
+                    && month.range.overlaps(statement.range);
+                if is_covered && let Some((_, rows)) = self.transactions(account, month.id).await? {
+                    self.replace(&month, rows).await?;
+                }
+            }
+        }
+        Ok(count)
+    }
+
+    async fn replace(&self, statement: &Statement, mut rows: Vec<CsvRow>) -> DomainResult<usize> {
+        let (user, account) = (statement.user_id, statement.account_id);
+        if !statement.period.is_annual() {
+            let statements = self.statements.list(user, account).await?;
+            let years: Vec<DateRange> = statements
+                .iter()
+                .filter(|other| other.period.is_annual() && other.transactions_synced)
+                .map(|year| year.range)
+                .collect();
+            rows.retain(|row| !years.iter().any(|year| year.contains(row.date)));
+        }
+        rows.retain(|row| row.change != 0);
         self.ledger
-            .ingest(
-                statement.user_id,
-                statement.account_id,
-                statement.id,
-                statement.import_id,
-                rows,
-            )
+            .ingest(user, account, statement.id, statement.import_id, rows)
             .await
+    }
+
+    /// The rows of the first file that has any, and its format.
+    async fn transactions(
+        &self,
+        account: &Account,
+        id: Uuid,
+    ) -> DomainResult<Option<(FileFormat, Vec<CsvRow>)>> {
+        let statement = self.statement(account.user_id, account.id, id).await?;
+        let mut empty = None;
+        for format in SOURCES {
+            if !statement.has(format) {
+                continue;
+            }
+            let content = self.statements.file(account.user_id, id, format).await?;
+            let content = content.unwrap_or_default();
+            let is_annual = statement.period.is_annual();
+            match self.read(account, format, is_annual, content).await? {
+                Some(reading) if reading.rows.is_empty() => {
+                    empty = empty.or(Some((format, reading.rows)));
+                }
+                Some(reading) => return Ok(Some((format, reading.rows))),
+                None => {}
+            }
+        }
+        Ok(empty)
+    }
+
+    async fn read(
+        &self,
+        account: &Account,
+        format: FileFormat,
+        annual: bool,
+        content: Vec<u8>,
+    ) -> DomainResult<Option<StatementReading>> {
+        if let FileFormat::Csv | FileFormat::Transactions = format
+            && let Some(text) = transactions_text(&content)
+        {
+            return Ok(Some(StatementReading {
+                rows: parse_transactions(text)?,
+                ..StatementReading::default()
+            }));
+        }
+        self.reader.read(account, format, annual, content).await
     }
 
     async fn statement(&self, user: UserId, account: Uuid, id: Uuid) -> DomainResult<Statement> {
@@ -220,13 +342,28 @@ impl StatementService {
     }
 }
 
+fn parse_period(value: &str) -> DomainResult<Period> {
+    value.trim().parse().map_err(|_| {
+        DomainError::validation("Period must look like 2024-06, 2024 or FY24-2025.")
+            .with_field("period")
+    })
+}
+
+fn extension(file_name: &str) -> String {
+    file_name
+        .rsplit_once('.')
+        .map(|(_, extension)| extension.to_lowercase())
+        .unwrap_or_default()
+}
+
 fn upload_format(file_name: &str) -> DomainResult<FileFormat> {
-    let extension = file_name.rsplit_once('.').map(|(_, extension)| extension);
-    match extension.map(str::to_lowercase).as_deref() {
-        Some("pdf") => Ok(FileFormat::Pdf),
-        Some("csv") => Ok(FileFormat::Csv),
+    match extension(file_name).as_str() {
+        "pdf" => Ok(FileFormat::Pdf),
+        "csv" => Ok(FileFormat::Csv),
+        "xlsx" => Ok(FileFormat::Xlsx),
         _ => Err(
-            DomainError::validation("Only PDF and CSV files can be uploaded.").with_field("file"),
+            DomainError::validation("Only PDF, CSV, XLSX and ZIP files can be uploaded.")
+                .with_field("file"),
         ),
     }
 }

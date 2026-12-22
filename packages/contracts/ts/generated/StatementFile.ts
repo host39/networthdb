@@ -2,6 +2,6 @@
 
 export type StatementFile = { 
 /**
- * `pdf`, `csv`, `zip`, `txt` or `transactions`.
+ * `pdf`, `csv`, `xlsx`, `zip`, `txt` or `transactions`.
  */
 format: string, size: number, };

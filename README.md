@@ -78,6 +78,7 @@ See [local checks](CLAUDE.md#local-checks) for Postgres and Bruno integration te
 | `packages/database` | `networthdb-database` | Postgres pool, env, migrations, seed, sqlx repositories |
 | `packages/middleware` | `networthdb-middleware` | CORS, the rsauth adapter ([ADR-005](./docs/adr/005-authentication-with-rsauth.md)), error handler, request id, request logger |
 | `packages/security` | `networthdb-security` | Seals secrets and statement files with the server key |
+| `packages/statements` | `networthdb-statements` | Reads the PDF, CSV, Excel and ZIP files of ten banks ([ADR-009](./docs/adr/009-reading-bank-statements.md)) |
 | `packages/logger` | `networthdb-logger` | tracing subscriber (readable locally, JSON elsewhere) |
 | `packages/contracts` | `networthdb-contracts` + `@networthdb/contracts` | Shared DTOs: OpenAPI schemas, TypeScript bindings, Zod schemas |
 

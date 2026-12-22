@@ -34,6 +34,7 @@ import type { SeriesPoint } from "@contracts/generated/SeriesPoint";
 import type { Statement } from "@contracts/generated/Statement";
 import type { StatementFile } from "@contracts/generated/StatementFile";
 import type { StatementOverview } from "@contracts/generated/StatementOverview";
+import type { SupportedBank } from "@contracts/generated/SupportedBank";
 import type { SystemAccount } from "@contracts/generated/SystemAccount";
 import type { Tag } from "@contracts/generated/Tag";
 import type { TaxonomyRef } from "@contracts/generated/TaxonomyRef";
@@ -90,6 +91,7 @@ export type { SeriesPoint } from "@contracts/generated/SeriesPoint";
 export type { Statement } from "@contracts/generated/Statement";
 export type { StatementFile } from "@contracts/generated/StatementFile";
 export type { StatementOverview } from "@contracts/generated/StatementOverview";
+export type { SupportedBank } from "@contracts/generated/SupportedBank";
 export type { SystemAccount } from "@contracts/generated/SystemAccount";
 export type { Tag } from "@contracts/generated/Tag";
 export type { TaxonomyRef } from "@contracts/generated/TaxonomyRef";
@@ -345,6 +347,11 @@ export const statementFileSchema = z.object({
   format: z.string(),
   size: z.number().int(),
 }) satisfies z.ZodType<StatementFile>;
+
+export const supportedBankSchema = z.object({
+  bank: z.string(),
+  variants: z.array(z.string()),
+}) satisfies z.ZodType<SupportedBank>;
 
 export const statementSchema = z.object({
   id: z.string(),

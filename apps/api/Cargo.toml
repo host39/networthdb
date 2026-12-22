@@ -24,6 +24,7 @@ networthdb-database = { workspace = true }
 networthdb-logger = { workspace = true }
 networthdb-middleware = { workspace = true }
 networthdb-security = { workspace = true }
+networthdb-statements = { workspace = true }
 rsauth = { workspace = true, features = ["axum", "password", "postgres"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

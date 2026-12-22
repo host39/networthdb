@@ -26,6 +26,23 @@ pub enum YearLayout {
 }
 
 impl Period {
+    /// The fiscal year with the most months of the range, the first one when two have as many.
+    pub fn fiscal_year_of(range: DateRange) -> Self {
+        let mut years: Vec<(Self, usize)> = Vec::new();
+        for month in months_in(range) {
+            let year = YearLayout::Fiscal.year_of(month);
+            match years.last_mut() {
+                Some((last, months)) if *last == year => *months += 1,
+                _ => years.push((year, 1)),
+            }
+        }
+        years
+            .iter()
+            .rev()
+            .max_by_key(|(_, months)| *months)
+            .map_or_else(|| YearLayout::Fiscal.year_of(range.from), |(year, _)| *year)
+    }
+
     pub fn is_annual(self) -> bool {
         !matches!(self, Self::Month(_))
     }
@@ -126,6 +143,20 @@ mod tests {
             "2024-06-01",
         ] {
             assert!(text.parse::<Period>().is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn names_a_range_after_the_fiscal_year_it_fills_most() {
+        for (from, to, year) in [
+            (date(2024, 3, 17), date(2025, 3, 16), "FY24-2025"),
+            (date(2024, 1, 1), date(2024, 12, 31), "FY24-2025"),
+            (date(2024, 1, 1), date(2024, 6, 30), "FY23-2024"),
+        ] {
+            assert_eq!(
+                Period::fiscal_year_of(DateRange { from, to }).to_string(),
+                year
+            );
         }
     }
 

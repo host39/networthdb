@@ -13,6 +13,7 @@ use networthdb_database::repositories::{
     SqlxAccountRepository, SqlxDashboardRepository, SqlxLedgerRepository, SqlxRuleRepository,
     SqlxSettingsRepository, SqlxStatementRepository, SqlxTaxonomyRepository,
 };
+use networthdb_statements::BankStatementReader;
 
 /// Shared state handed to every handler via `State<AppState>`.
 #[derive(Clone)]
@@ -70,6 +71,7 @@ impl Services {
             settings: SettingsService::new(Arc::new(SqlxSettingsRepository::new(db.clone()))),
             statements: StatementService::new(
                 Arc::new(SqlxStatementRepository::new(db.clone(), secrets)),
+                Arc::new(BankStatementReader),
                 accounts.clone(),
                 ledger.clone(),
                 clock,

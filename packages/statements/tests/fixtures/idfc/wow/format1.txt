@@ -1,0 +1,28 @@
+Credit Card Statement
+18/07/2023 - 17/08/2023
+Statement Date 17/08/2023
+STATEMENT SUMMARY
+Total Amount Due
+Opening
+Purchases Other Debits Payments Other
+Total
+r 4,215.84 CR
+Balance Credits Amount Due
+Minimum Amount Due
+r 9,536.08 CR r 790.20 r 0.00 r 2,060.00 r 0.00 r 4,215.84 CR
+Payment Due Date
+04/09/2023
+Credit Limit Available Credit Limit Cash Limit
+r 2,000 r 2,000
+YOUR TRANSACTIONS
+Transaction Date Transactional Details FX Transactions Amount ( r )
+Card Number: XXXX 0000
+16/07/2023 Example Hosting Ltd, Oslo USD 2.00 790.20
+29/07/2023 BillDeskPayment 7,001.00 CR
+31/07/2023 BillDeskPayment 3,027.00 CR
+03/08/2023 BillDeskPayment 2,060.00 CR
+06/08/2023 BillDeskPayment 2,060.00 CR
+09/08/2023 BillDeskPayment 7,036.00 CR
+12/08/2023 BillDeskPayment 3,027.00 CR
+15/08/2023 BillDeskPayment 1,019.00 CR
+IMPORTANT INFORMATION

@@ -85,18 +85,35 @@ impl Owner {
     }
 
     async fn upload(&self, name: &str, period: &str, content: &str) -> (StatusCode, Value) {
-        let body = format!(
-            "--edge\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\r\n\
-             {content}\r\n--edge\r\nContent-Disposition: form-data; name=\"period\"\r\n\r\n\
+        self.upload_to(&self.bank, name, period, content.as_bytes())
+            .await
+    }
+
+    async fn upload_to(
+        &self,
+        account: &str,
+        name: &str,
+        period: &str,
+        content: &[u8],
+    ) -> (StatusCode, Value) {
+        let head = format!(
+            "--edge\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\r\n"
+        );
+        let tail = format!(
+            "\r\n--edge\r\nContent-Disposition: form-data; name=\"period\"\r\n\r\n\
              {period}\r\n--edge\r\nContent-Disposition: form-data; name=\"openingBalance\"\r\n\r\n\
              \r\n--edge--\r\n"
         );
+        let body = [head.as_bytes(), content, tail.as_bytes()].concat();
         let kind = "multipart/form-data; boundary=edge";
-        let response = self
-            .client
-            .call("POST", &self.path("statements"), kind, Body::from(body))
-            .await;
+        let uri = format!("/api/v1/accounts/{account}/statements");
+        let response = self.client.call("POST", &uri, kind, Body::from(body)).await;
         (response.status, response.body)
+    }
+
+    async fn transactions(&self, account: &str) -> Value {
+        let uri = format!("/api/v1/accounts/{account}/transactions");
+        self.client.get(&uri).await.ok()["total"].take()
     }
 }
 
@@ -350,8 +367,8 @@ async fn statements_enter_the_ledger_once() {
                2024-06-15,\"Rent, June\",,,400.50\n";
     let (status, body) = owner.upload("june.csv", "2024-06", csv).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    assert_eq!(body["data"]["transactions"], 2);
-    assert_eq!(body["data"]["statement"]["transactionsSynced"], true);
+    assert_eq!(body["items"][0]["transactions"], 2);
+    assert_eq!(body["items"][0]["statement"]["transactionsSynced"], true);
     assert_eq!(owner.balance("2024-06-30").await, 59950);
     let (status, body) = owner.upload("again.csv", "2024-06", csv).await;
     assert_eq!(
@@ -363,10 +380,10 @@ async fn statements_enter_the_ledger_once() {
     );
     let (status, _) = owner.upload("notes.txt", "2024-07", "hello").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    let (_, body) = owner
-        .upload("august.pdf", "2024-08", "%PDF-1.7 made up")
-        .await;
-    assert_eq!(body["data"]["transactions"], Value::Null);
+    let (status, body) = owner.upload("broken.pdf", "2024-08", "%PDF-1.7").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (_, body) = owner.upload("august.csv", "2024-08", "Other,columns").await;
+    assert_eq!(body["items"][0]["transactions"], 0);
 
     let overview = owner.client.get(&owner.path("statements")).await.ok();
     assert_eq!(
@@ -401,6 +418,84 @@ async fn statements_enter_the_ledger_once() {
         owner.client.get(&owner.path("transactions")).await.ok()["total"],
         2
     );
+    server.database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn files_of_banks_fill_their_statement() {
+    let server = Server::start().await;
+    let owner = Owner::new(&server, "owner").await;
+    let banks = owner.client.get("/api/v1/accounts/banks").await.ok();
+    assert_eq!(banks["total"], 10);
+    let mut card = bank("OneCard");
+    card["accountType"] = json!("credit_card");
+    let locked = id(&owner
+        .client
+        .post("/api/v1/accounts", card.clone())
+        .await
+        .ok());
+    card["passwords"] = json!(["example"]);
+    let card = id(&owner.client.post("/api/v1/accounts", card).await.ok());
+
+    let pdf = include_bytes!("../../../../packages/statements/tests/fixtures/files/onecard.pdf");
+    let (status, body) = owner.upload_to(&locked, "a.pdf", "", pdf).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, body) = owner.upload_to(&card, "a.pdf", "", pdf).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let item = &body["items"][0];
+    assert_eq!(item["transactions"], 5);
+    let statement = &item["statement"];
+    assert_eq!(statement["period"], "2021-08");
+    assert_eq!(statement["from"], "2021-08-01");
+    assert_eq!(statement["to"], "2021-08-31");
+    assert_eq!(statement["approximate"], false);
+    assert_eq!(statement["openingBalance"], -500_000);
+    assert_eq!(statement["closingBalance"], -188_000);
+    assert_eq!(owner.transactions(&card).await, 5);
+
+    let (status, body) = owner.upload_to(&card, "scan.csv", "", b"Other").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["field"], "period");
+    server.database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn the_statement_of_a_year_replaces_its_months() {
+    let server = Server::start().await;
+    let owner = Owner::new(&server, "owner").await;
+    let icici = &owner.other_bank;
+    let month = "\"Transaction Details:\"\n\
+        Date,Sr.No.,Transaction Details,Reward Point Header,Intl.Amount,Amount(in Rs)\n\
+        28/03/2026,1,Inside the year,0,0,10.00\n\
+        02/04/2026,2,After the year,0,0,20.00\n";
+    let (status, body) = owner
+        .upload_to(icici, "march.csv", "2026-03", month.as_bytes())
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["items"][0]["transactions"], 2);
+
+    let years = include_bytes!("../../../../packages/statements/tests/fixtures/files/icici.zip");
+    let (status, _) = owner.upload_to(icici, "years.zip", "2025", years).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, body) = owner.upload_to(icici, "years.zip", "", years).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let items = body["items"].as_array().expect("items").iter();
+    let periods: Vec<_> = items
+        .map(|item| (&item["statement"]["period"], &item["transactions"]))
+        .collect();
+    assert_eq!(
+        periods,
+        [
+            (&json!("FY22-2023"), &json!(4)),
+            (&json!("FY25-2026"), &json!(4))
+        ]
+    );
+    assert_eq!(owner.transactions(icici).await, 4 + 4 + 1);
+    let (status, body) = owner.upload_to(icici, "years.zip", "", years).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["code"], "STATEMENT_FILE_EXISTS");
     server.database.drop().await;
 }
 
