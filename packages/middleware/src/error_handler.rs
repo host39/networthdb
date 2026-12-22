@@ -31,7 +31,7 @@ pub enum HttpError {
     /// A transport-level rejection (for example an oversized body) with a ready-made body.
     Status {
         status: StatusCode,
-        body: ErrorResponse,
+        body: Box<ErrorResponse>,
     },
 }
 
@@ -52,7 +52,7 @@ impl IntoResponse for HttpError {
             }
             Self::Status { status, body } => {
                 log(&body.error, None, status, &body);
-                (status, body)
+                (status, *body)
             }
         };
         body.request_id = request_id::current();
@@ -64,7 +64,7 @@ impl IntoResponse for HttpError {
 pub async fn not_found() -> Response {
     HttpError::Status {
         status: StatusCode::NOT_FOUND,
-        body: ErrorResponse::new("Not found", "NOT_FOUND"),
+        body: Box::new(ErrorResponse::new("Not found", "NOT_FOUND")),
     }
     .into_response()
 }

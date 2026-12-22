@@ -81,10 +81,10 @@ impl<S: Send + Sync> FromRequest<S> for FormBody {
             Ok(form) => Ok(Self(form)),
             Err(_) => Err(HttpError::Status {
                 status: StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                body: ErrorResponse::new(
+                body: Box::new(ErrorResponse::new(
                     "Request body must be a form (Content-Type: multipart/form-data).",
                     "UNSUPPORTED_MEDIA_TYPE",
-                ),
+                )),
             }),
         }
     }
@@ -103,7 +103,10 @@ impl From<MultipartError> for HttpError {
 fn too_large() -> HttpError {
     HttpError::Status {
         status: StatusCode::PAYLOAD_TOO_LARGE,
-        body: ErrorResponse::new("Request body is too large.", "PAYLOAD_TOO_LARGE"),
+        body: Box::new(ErrorResponse::new(
+            "Request body is too large.",
+            "PAYLOAD_TOO_LARGE",
+        )),
     }
 }
 
@@ -112,10 +115,10 @@ fn reject(rejection: &JsonRejection) -> HttpError {
         StatusCode::PAYLOAD_TOO_LARGE => too_large(),
         StatusCode::UNSUPPORTED_MEDIA_TYPE => HttpError::Status {
             status: StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            body: ErrorResponse::new(
+            body: Box::new(ErrorResponse::new(
                 "Request body must be JSON (Content-Type: application/json).",
                 "UNSUPPORTED_MEDIA_TYPE",
-            ),
+            )),
         },
         _ => HttpError::Domain(DomainError::validation(rejection.body_text())),
     }
