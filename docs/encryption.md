@@ -35,20 +35,21 @@ There is nothing to set up, and each person decides for their own account. Encry
 
 ## Measurements
 
-One account with 2,000,000 made-up transactions on a desktop with 4 processor cores. The database takes 1 GB, and the app needs about 5 minutes to write it once.
+One account with 2,000,000 made-up transactions on a desktop with 4 processor cores. The database takes 1 GB, and the app needs about 4 minutes to write it once.
 
 | What | Time |
 | --- | --- |
-| Newest transactions, first time after a start | 14 ms |
-| Transactions of one account | 12 ms |
-| A word that every transaction has | 51 ms |
-| A rare word with a number | 0.6 s |
-| A word with an account, dates and amounts | 0.4 s |
+| Newest transactions, first time after a start | 8 ms |
+| Transactions of one account | 10 ms |
+| A word that every transaction has | 31 ms |
+| A rare word with a number | 0.35 s |
+| A word with an account, dates and amounts | 0.3 s |
+| A word that most have, with an account | 0.4 s |
 | An amount | 0.2 s |
 | A word that nothing has | 1 ms |
-| Dashboard over all time | 0.9 s |
-| Balances of all accounts | 0.7 s |
-| Totals of one account over all time | 1.9 s |
+| Dashboard over all time | 0.7 s |
+| Balances of all accounts | 0.5 s |
+| Totals of one account over all time | 1.5 s |
 
 The app counts at most 50,000 matches of a search and then says "More Than 50,000". No phone was measured yet, so start with fewer transactions there.
 

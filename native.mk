@@ -9,6 +9,8 @@ NATIVE := packages/native
 desktop:
 	pnpm --filter @networthdb/dap tauri:build
 
+# The OpenSSL in SQLCipher needs this tool of the NDK, and Tauri names only the others.
+apk: export RANLIB_aarch64_linux_android ?= $(firstword $(wildcard $(NDK_HOME)/toolchains/llvm/prebuilt/*/bin/llvm-ranlib))
 apk:
 	pnpm --filter @networthdb/apk tauri:build
 
