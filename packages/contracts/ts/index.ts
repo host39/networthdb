@@ -132,6 +132,7 @@ export type { SyncReport } from "@contracts/generated/SyncReport";
 export type { SystemAccount } from "@contracts/generated/SystemAccount";
 export type { Tag } from "@contracts/generated/Tag";
 export type { TaxonomyRef } from "@contracts/generated/TaxonomyRef";
+export type { TestRuleRequest } from "@contracts/generated/TestRuleRequest";
 export type { TextRules } from "@contracts/generated/TextRules";
 export type { Transaction } from "@contracts/generated/Transaction";
 export type { TransactionImport } from "@contracts/generated/TransactionImport";

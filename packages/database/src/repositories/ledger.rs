@@ -21,6 +21,14 @@ pub(super) const SELECT: &str = "SELECT transactions.*, ARRAY(
     ) AS tag_ids
     FROM transactions WHERE user_id = ";
 
+/// Like the dashboard: from an instrument account to one that takes spending
+/// (`AccountType::takes_spending`), which only system accounts do.
+const UNCATEGORIZED_SPEND: &str = " AND category_id IS NULL
+    AND EXISTS (SELECT FROM accounts WHERE id = source_account_id
+      AND account_type NOT IN ('unknown', 'revenue', 'expense', 'tumbler'))
+    AND EXISTS (SELECT FROM accounts WHERE id = destination_account_id
+      AND account_type IN ('unknown', 'expense', 'tumbler'))";
+
 #[derive(Clone)]
 pub struct SqlxLedgerRepository {
     pool: DbPool,
@@ -76,12 +84,18 @@ impl SqlxLedgerRepository {
 /// Continues a query that ends in `user_id = ` with the user and every condition of `filter`.
 fn push_filter(query: &mut QueryBuilder<Postgres>, user: UserId, filter: &TransactionFilter) {
     query.push_bind(user.uuid());
-    if let Some(id) = filter.account_id {
+    for id in [filter.account_id, filter.counterpart_account_id]
+        .into_iter()
+        .flatten()
+    {
         query.push(" AND (source_account_id = ").push_bind(id);
         query
             .push(" OR destination_account_id = ")
             .push_bind(id)
             .push(")");
+    }
+    if filter.uncategorized_spend {
+        query.push(UNCATEGORIZED_SPEND);
     }
     if let Some(range) = filter.range {
         query

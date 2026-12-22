@@ -8,7 +8,9 @@ use crate::domains::ledger::entities::{Transaction, TransactionInput};
 use crate::domains::ledger::repositories::{LedgerChange, LedgerRepository, TransactionFilter};
 use crate::domains::ledger::services::check_pair;
 use crate::domains::rules::engine::{RuleContext, RuleSet};
-use crate::domains::rules::entities::{Action, Rule, RuleGroup, RuleGroupInput, RuleInput};
+use crate::domains::rules::entities::{
+    Action, Condition, Rule, RuleGroup, RuleGroupInput, RuleInput,
+};
 use crate::domains::rules::repositories::RuleRepository;
 use crate::domains::taxonomy::services::TaxonomyService;
 use crate::ports::clock::Clock;
@@ -236,8 +238,50 @@ impl RuleService {
         values: TransactionInput,
         import: Option<Uuid>,
     ) -> DomainResult<RuleTest> {
-        let actions = self.rule(user, id).await?.values.actions;
         let rules = self.scoped_rules(user, RuleScope::Rule(id)).await?;
+        let actions = self.rule(user, id).await?.values.actions;
+        self.try_rules(user, &rules, actions, values, import).await
+    }
+
+    /// Runs a rule that is not saved on values that are not saved.
+    pub async fn test_draft(
+        &self,
+        user: UserId,
+        when: Condition,
+        actions: Vec<Action>,
+        values: TransactionInput,
+    ) -> DomainResult<RuleTest> {
+        let now = self.clock.now();
+        let group = RuleGroupInput {
+            title: "Test".to_owned(),
+            description: None,
+            sort_order: 0,
+            active: true,
+        };
+        let group = RuleGroup::new(user, group, now)?;
+        let rule = RuleInput {
+            title: "Test".to_owned(),
+            description: None,
+            sort_order: 0,
+            active: true,
+            stop_processing: false,
+            run_on_create: false,
+            when,
+            actions: actions.clone(),
+        };
+        let rule = Rule::new(user, group.id, rule, now)?;
+        let rules = RuleSet::new(vec![group], vec![rule]);
+        self.try_rules(user, &rules, actions, values, None).await
+    }
+
+    async fn try_rules(
+        &self,
+        user: UserId,
+        rules: &RuleSet,
+        actions: Vec<Action>,
+        values: TransactionInput,
+        import: Option<Uuid>,
+    ) -> DomainResult<RuleTest> {
         let context = self.context(user).await?;
         check_pair(
             &context.accounts,

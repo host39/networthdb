@@ -60,7 +60,14 @@ impl AppConfig {
         if secrets.is_err() || (secret_key == SAMPLE_SECRET_KEY && !environment.is_local()) {
             parser.reject("SECRET_KEY");
         }
-        let auth = AuthConfig::parse(env.vars());
+        // What authenticator apps and browsers call this app, unless the operator names it.
+        let mut auth_vars = env.vars().clone();
+        for name in ["AUTH_MFA_ISSUER", "AUTH_WEBAUTHN_RP_NAME"] {
+            auth_vars
+                .entry(name.to_owned())
+                .or_insert_with(|| "NetworthDB".to_owned());
+        }
+        let auth = AuthConfig::parse(&auth_vars);
         if let Err(error) = &auth {
             for field in &error.fields {
                 parser.reject(field);
