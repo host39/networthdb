@@ -79,7 +79,7 @@ export function StatementPanel({
             onClick={() => onUpload(statement?.period ?? month.slice(0, 7))}
           >
             <LuUpload size={13} aria-hidden />
-            {statement ? "Replace File" : "Upload Statement"}
+            {statement ? "Add File" : "Upload Statement"}
           </button>
         )}
         {statement && (

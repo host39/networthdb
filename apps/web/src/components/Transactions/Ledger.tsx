@@ -32,7 +32,9 @@ function byAccount<T>(
   const groups = new Map<string, T[]>();
   for (const row of rows) {
     const account = accountId ?? ownParty(row).id;
-    groups.set(account, [...(groups.get(account) ?? []), read(row, account)]);
+    const group = groups.get(account) ?? [];
+    group.push(read(row, account));
+    groups.set(account, group);
   }
   return [...groups];
 }

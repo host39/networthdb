@@ -258,6 +258,8 @@ function CounterpartSelect({
 }) {
   const directions = rows?.map((row) => effect(row, accountId ?? ownParty(row).id) > 0);
   const allows = (into: boolean) => !directions || directions.every((entry) => entry === into);
+  // No transaction goes from an account to itself.
+  const taken = new Set(accountId ? [accountId] : rows?.map((row) => ownParty(row).id));
   const system = choices.system.filter(
     (account) =>
       (account.accountType !== "revenue" || allows(true)) &&
@@ -266,7 +268,7 @@ function CounterpartSelect({
   const own = choices.own
     .map((group) => ({
       ...group,
-      options: group.options.filter((option) => option.value !== accountId),
+      options: group.options.filter((option) => !taken.has(option.value)),
     }))
     .filter((group) => group.options.length > 0);
   return (
