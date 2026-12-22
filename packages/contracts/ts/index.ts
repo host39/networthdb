@@ -11,10 +11,20 @@ import type { ApplyReport } from "@contracts/generated/ApplyReport";
 import type { Balance } from "@contracts/generated/Balance";
 import type { BalanceGap } from "@contracts/generated/BalanceGap";
 import type { BalanceStatus } from "@contracts/generated/BalanceStatus";
+import type { BenefitCondition } from "@contracts/generated/BenefitCondition";
+import type { BenefitConfidence } from "@contracts/generated/BenefitConfidence";
+import type { BenefitStatus } from "@contracts/generated/BenefitStatus";
 import type { Bucket } from "@contracts/generated/Bucket";
 import type { CalendarYear } from "@contracts/generated/CalendarYear";
+import type { CardBenefit } from "@contracts/generated/CardBenefit";
+import type { CardCatalog } from "@contracts/generated/CardCatalog";
+import type { CardSource } from "@contracts/generated/CardSource";
+import type { CardSummary } from "@contracts/generated/CardSummary";
 import type { Cashflow } from "@contracts/generated/Cashflow";
+import type { CatalogKind } from "@contracts/generated/CatalogKind";
 import type { Category } from "@contracts/generated/Category";
+import type { ComparedBenefit } from "@contracts/generated/ComparedBenefit";
+import type { ConditionKind } from "@contracts/generated/ConditionKind";
 import type { CoverageGap } from "@contracts/generated/CoverageGap";
 import type { CoverageSegment } from "@contracts/generated/CoverageSegment";
 import type { Dashboard } from "@contracts/generated/Dashboard";
@@ -26,6 +36,7 @@ import type { NamedAmount } from "@contracts/generated/NamedAmount";
 import type { NetWorth } from "@contracts/generated/NetWorth";
 import type { RangeSummary } from "@contracts/generated/RangeSummary";
 import type { ReadyResponse } from "@contracts/generated/ReadyResponse";
+import type { RewardKind } from "@contracts/generated/RewardKind";
 import type { RootResponse } from "@contracts/generated/RootResponse";
 import type { Rule } from "@contracts/generated/Rule";
 import type { RuleGroup } from "@contracts/generated/RuleGroup";
@@ -59,10 +70,20 @@ export type { Balance } from "@contracts/generated/Balance";
 export type { BalanceGap } from "@contracts/generated/BalanceGap";
 export type { BalanceStatus } from "@contracts/generated/BalanceStatus";
 export type { BatchTransactionsRequest } from "@contracts/generated/BatchTransactionsRequest";
+export type { BenefitCondition } from "@contracts/generated/BenefitCondition";
+export type { BenefitConfidence } from "@contracts/generated/BenefitConfidence";
+export type { BenefitStatus } from "@contracts/generated/BenefitStatus";
 export type { Bucket } from "@contracts/generated/Bucket";
 export type { CalendarYear } from "@contracts/generated/CalendarYear";
+export type { CardBenefit } from "@contracts/generated/CardBenefit";
+export type { CardCatalog } from "@contracts/generated/CardCatalog";
+export type { CardSource } from "@contracts/generated/CardSource";
+export type { CardSummary } from "@contracts/generated/CardSummary";
 export type { Cashflow } from "@contracts/generated/Cashflow";
+export type { CatalogKind } from "@contracts/generated/CatalogKind";
 export type { Category } from "@contracts/generated/Category";
+export type { ComparedBenefit } from "@contracts/generated/ComparedBenefit";
+export type { ConditionKind } from "@contracts/generated/ConditionKind";
 export type { CoverageGap } from "@contracts/generated/CoverageGap";
 export type { CoverageSegment } from "@contracts/generated/CoverageSegment";
 export type { CreateAccountRequest } from "@contracts/generated/CreateAccountRequest";
@@ -83,6 +104,7 @@ export type { NetWorth } from "@contracts/generated/NetWorth";
 export type { RangeSummary } from "@contracts/generated/RangeSummary";
 export type { ReadyResponse } from "@contracts/generated/ReadyResponse";
 export type { RenameRequest } from "@contracts/generated/RenameRequest";
+export type { RewardKind } from "@contracts/generated/RewardKind";
 export type { RootResponse } from "@contracts/generated/RootResponse";
 export type { Rule } from "@contracts/generated/Rule";
 export type { RuleGroup } from "@contracts/generated/RuleGroup";
@@ -224,6 +246,80 @@ export const calendarYearSchema = z.object({
   year: z.string(),
   months: z.array(z.string()),
 }) satisfies z.ZodType<CalendarYear>;
+
+export const cardSummarySchema = z.object({
+  bank: z.string(),
+  variant: z.string(),
+  displayName: z.string(),
+  kind: z.enum(["named", "sole_product", "parser_fallback"]) satisfies z.ZodType<CatalogKind>,
+  rewardKind: z.enum([
+    "points",
+    "cashback",
+    "partner_wallet",
+    "mixed",
+    "unknown",
+  ]) satisfies z.ZodType<RewardKind>,
+  tags: z.array(z.string()),
+  officialProductUrl: z.string().nullable(),
+  mitcUrl: z.string().nullable(),
+}) satisfies z.ZodType<CardSummary>;
+
+export const benefitConditionSchema = z.object({
+  kind: z.enum([
+    "spend",
+    "cap",
+    "channel",
+    "merchant",
+    "network",
+    "txn_range",
+    "other",
+  ]) satisfies z.ZodType<ConditionKind>,
+  summary: z.string(),
+}) satisfies z.ZodType<BenefitCondition>;
+
+export const cardBenefitSchema = z.object({
+  slot: z.string(),
+  group: z.string(),
+  label: z.string(),
+  status: z.enum([
+    "yes",
+    "conditional",
+    "depends",
+    "unknown",
+    "not_offered",
+  ]) satisfies z.ZodType<BenefitStatus>,
+  summary: z.string(),
+  confidence: z.enum([
+    "verified_mitc",
+    "verified_product_page",
+    "conflict",
+    "unknown",
+  ]) satisfies z.ZodType<BenefitConfidence>,
+  conditions: z.array(benefitConditionSchema),
+  notes: z.string().nullable(),
+}) satisfies z.ZodType<CardBenefit>;
+
+export const cardSourceSchema = z.object({
+  url: z.string(),
+  retrievedAt: z.string(),
+  label: z.string(),
+}) satisfies z.ZodType<CardSource>;
+
+export const cardCatalogSchema = cardSummarySchema.extend({
+  cobrand: z.string().nullable(),
+  networks: z.array(z.string()),
+  researchedAt: z.string(),
+  updatedAt: z.string(),
+  sources: z.array(cardSourceSchema),
+  conflicts: z.array(z.string()),
+  disclaimer: z.string(),
+  benefits: z.array(cardBenefitSchema),
+}) satisfies z.ZodType<CardCatalog>;
+
+export const comparedBenefitSchema = z.object({
+  card: cardSummarySchema,
+  benefit: cardBenefitSchema,
+}) satisfies z.ZodType<ComparedBenefit>;
 
 export const cashflowSchema = z.object({
   income: z.number().int(),

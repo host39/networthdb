@@ -71,7 +71,12 @@ pub async fn app_with(config: AppConfig) -> Router {
         .await
         .expect("rsauth starts");
     let db = networthdb_database::create_pool(&config.db);
-    create_app(AppDependencies { config, db, auth })
+    create_app(AppDependencies {
+        config,
+        db,
+        auth,
+        cards: networthdb_cards::load().expect("valid catalogs"),
+    })
 }
 
 pub async fn app() -> Router {
@@ -98,6 +103,7 @@ impl Server {
             config: config(),
             db: database.pool.clone(),
             auth,
+            cards: networthdb_cards::load().expect("valid catalogs"),
         };
         Self {
             app: create_app(dependencies),

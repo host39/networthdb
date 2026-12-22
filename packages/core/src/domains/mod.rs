@@ -1,6 +1,7 @@
 //! Business domains. Each owns its entities, its repository port and its service.
 
 pub mod accounts;
+pub mod cards;
 pub mod dashboard;
 pub mod ledger;
 pub mod rules;

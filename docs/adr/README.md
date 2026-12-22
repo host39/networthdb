@@ -19,3 +19,4 @@ To add a new ADR:
 - [007 - Secrets Sealed on the Server](./007-secrets-sealed-on-the-server.md)
 - [008 - Import From the Node App](./008-import-from-the-node-app.md)
 - [009 - Reading Bank Statements](./009-reading-bank-statements.md)
+- [010 - Card Benefit Catalogs](./010-card-benefit-catalogs.md)

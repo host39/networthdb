@@ -1,6 +1,7 @@
 //! Route modules. Each exposes `router()` with its OpenAPI-documented handlers; mount it here.
 
 pub mod accounts;
+pub mod cards;
 pub mod dashboard;
 #[cfg(feature = "docs")]
 pub mod docs;
@@ -34,6 +35,7 @@ const MAX_BODY_BYTES: usize = 20 * 1024 * 1024;
     tags(
         (name = "health", description = "Liveness and readiness checks"),
         (name = "accounts", description = "Instrument and system accounts"),
+        (name = "cards", description = "What credit cards offer"),
         (name = "transactions", description = "The ledger of an account"),
         (name = "statements", description = "Statement files and the periods they cover"),
         (name = "taxonomy", description = "Categories and tags"),
@@ -52,6 +54,7 @@ pub struct ApiDoc;
 /// - `/api/v1/*`: behind rsauth's guard
 pub fn router(auth: &RsAuth) -> OpenApiRouter<AppState> {
     let v1 = accounts::router()
+        .merge(cards::router())
         .merge(dashboard::router())
         .merge(rules::router())
         .merge(settings::router())

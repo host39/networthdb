@@ -1505,6 +1505,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "jiff",
+ "networthdb-cards",
  "networthdb-contracts",
  "networthdb-core",
  "networthdb-database",
@@ -1522,6 +1523,14 @@ dependencies = [
  "utoipa-axum",
  "utoipa-swagger-ui",
  "uuid",
+]
+
+[[package]]
+name = "networthdb-cards"
+version = "0.0.0"
+dependencies = [
+ "networthdb-core",
+ "networthdb-statements",
 ]
 
 [[package]]

@@ -13,6 +13,7 @@ license = "AGPL-3.0-only"
 
 [workspace.dependencies]
 # Internal crates
+networthdb-cards = { path = "packages/cards" }
 networthdb-contracts = { path = "packages/contracts" }
 networthdb-core = { path = "packages/core" }
 networthdb-database = { path = "packages/database" }

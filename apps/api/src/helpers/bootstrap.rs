@@ -43,6 +43,7 @@ impl ApiContext {
             config: config.clone(),
             db: db.clone(),
             auth,
+            cards: networthdb_cards::load()?,
         });
 
         Ok(Self { config, app, db })

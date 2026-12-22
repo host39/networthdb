@@ -118,7 +118,7 @@ pub fn amount_on_next_line(text: &str, label: &'static str) -> Option<i64> {
 
 /// The summary of an Edge card: eight amounts whose labels the file draws as pictures.
 pub mod edge {
-    use super::{parse_amount, pattern, window};
+    use super::*;
 
     const LABELS: [&str; 8] = [
         "Opening Balance",

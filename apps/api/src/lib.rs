@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::middleware::from_fn;
+use networthdb_core::domains::cards::services::CardService;
 use networthdb_database::DbPool;
 use networthdb_middleware::{
     CorsOptions, cors, deadline, not_found, request_id, request_logger, security_headers,
@@ -24,16 +25,22 @@ pub struct AppDependencies {
     pub db: DbPool,
     /// Its routes are mounted under `/api` and its guard stands in front of `/api/v1`.
     pub auth: RsAuth,
+    pub cards: CardService,
 }
 
 pub fn create_app(dependencies: AppDependencies) -> Router {
-    let AppDependencies { config, db, auth } = dependencies;
+    let AppDependencies {
+        config,
+        db,
+        auth,
+        cards,
+    } = dependencies;
 
     let cors_options = CorsOptions {
         allow_localhost: config.environment.is_local(),
         allowed_origins: config.cors_allowed_origins,
     };
-    let services = Services::new(&db, Arc::new(config.secrets));
+    let services = Services::new(&db, Arc::new(config.secrets), Arc::new(cards));
     let state = AppState {
         db,
         services: Arc::new(services),

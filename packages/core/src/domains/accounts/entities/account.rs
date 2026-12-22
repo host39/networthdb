@@ -12,7 +12,8 @@ use crate::shared::types::UserId;
 
 const MAX_ACCOUNT_NUMBER: usize = 2100;
 const MAX_NAME: usize = 200;
-const DEFAULT_VARIANT: &str = "default";
+/// Stands for every card or account of a bank without a variant of its own.
+pub const DEFAULT_VARIANT: &str = "default";
 
 /// Which mails carry statements of an account.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -112,13 +113,13 @@ impl Account {
         }
     }
 
-    /// The account with `draft`'s values. The label only follows a change of bank or variant.
+    /// The account with `draft`'s values. The label only follows a change of product.
     pub fn updated(&self, draft: AccountDraft, now: Timestamp) -> DomainResult<Self> {
         if self.account_type.is_system() || draft.account_type.is_system() {
             return Err(Self::system_refusal());
         }
         let draft = draft.checked()?;
-        let renamed = draft.bank != self.bank || draft.variant != self.variant;
+        let renamed = (draft.account_type, &draft.bank, &draft.variant) != self.product();
         Ok(Self {
             id: self.id,
             user_id: self.user_id,
@@ -136,6 +137,11 @@ impl Account {
             created_at: self.created_at,
             updated_at: now,
         })
+    }
+
+    /// What the owner has at the bank, which the label names.
+    pub fn product(&self) -> (AccountType, &String, &Option<String>) {
+        (self.account_type, &self.bank, &self.variant)
     }
 
     pub fn draft(&self) -> AccountDraft {

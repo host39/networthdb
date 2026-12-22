@@ -25,6 +25,7 @@ Dependencies point inward: adapters depend on the domain, never the reverse. See
 | `packages/contracts` (`networthdb-contracts` + `@networthdb/contracts`) | Request/response DTOs, OpenAPI schemas, TS bindings, Zod schemas | database, apps, `axum`, `sqlx` |
 | `packages/middleware` (`networthdb-middleware`) | CORS, the rsauth adapter, error handler, request id, request logger, `JsonBody` | database, `sqlx` |
 | `packages/security` (`networthdb-security`) | Sealing of secrets with the server key | HTTP, database, apps |
+| `packages/cards` (`networthdb-cards`) | Credit card catalogs | HTTP, database, apps |
 | `packages/statements` (`networthdb-statements`) | Reading the files of banks | HTTP, database, apps |
 | `packages/logger` (`networthdb-logger`) | tracing subscriber setup | database, `sqlx` |
 | `apps/api` (`networthdb-api`) | Composition root, OpenAPI routes, entrypoints | (may use every crate above) |

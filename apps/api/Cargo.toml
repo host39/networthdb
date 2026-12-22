@@ -18,6 +18,7 @@ axum = { workspace = true, features = ["multipart"] }
 hyper = { workspace = true, features = ["http1", "server"] }
 hyper-util = { workspace = true, features = ["http1", "server-graceful", "service", "tokio"] }
 jiff = { workspace = true }
+networthdb-cards = { workspace = true }
 networthdb-contracts = { workspace = true }
 networthdb-core = { workspace = true }
 networthdb-database = { workspace = true }

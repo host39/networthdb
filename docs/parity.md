@@ -36,7 +36,7 @@ What the Node app did, what the Rust service does with it, and which records pro
 | Statements from mail, background jobs | `core/src/domains/sources`, `jobs` | Follow-up [#11](https://github.com/host39/networthdb/issues/11) |
 | Backup archive | `core/src/domains/account/backup` | Follow-up [#12](https://github.com/host39/networthdb/issues/12) |
 | MCP server | `mcp/src` | Follow-up [#13](https://github.com/host39/networthdb/issues/13) |
-| Credit card benefit catalogs | `platform`, `database` | Follow-up [#14](https://github.com/host39/networthdb/issues/14) |
+| Credit card benefit catalogs | `platform/data/credit-cards`, `platform/src/cards` | Done |
 | Web app | `apps/web` | [#6](https://github.com/host39/networthdb/issues/6) |
 
 ## Representative Records
@@ -73,6 +73,8 @@ The import and the parity tests use made-up records with these shapes. A check o
 | An uploaded file is read at once, not by a job, and an upload answers with a list | Reading takes less than a second, and an archive can hold several statements |
 | A protected PDF is stored as it came, and its text is not stored | Fewer copies of private data; the passwords are sealed beside it |
 | An Excel workbook is stored as a workbook, not as text named `.csv` | The download is the file the bank sent |
+| Card catalogs answer with a list of benefits instead of nested groups, and their fields are camelCase | One shape for every benefit, and the same names as the rest of the API |
+| A credit card changes its label only when its bank, variant or type changes | Labels of imported accounts stay |
 | No warning when the PDF and the workbook of a month differ | The workbook wins, as before; the alerts of the Node app are gone |
 | `mutated` counts only transactions that a rule really changed | The old count included rules that matched and changed nothing |
 | Replacing a transaction is a `PUT` with every field | The old `PATCH` needed every field too |

@@ -219,6 +219,50 @@ async fn accounts_keep_what_a_patch_leaves_out() {
 
 #[tokio::test]
 #[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn credit_cards_get_the_name_in_their_catalog() {
+    let server = Server::start().await;
+    let owner = Owner::new(&server, "owner").await;
+    let mut card = bank("hdfc");
+    card["accountType"] = json!("credit_card");
+    card["variant"] = json!("regalia-gold");
+    let created = owner.client.post("/api/v1/accounts", card).await.ok();
+    assert_eq!(created["label"], "Regalia Gold");
+    let uri = format!("/api/v1/accounts/{}", id(&created));
+    for (patch, label) in [
+        (json!({ "variant": "another" }), "HDFC Bank Credit Card"),
+        (json!({ "bank": "Example" }), "Example (another)"),
+        (json!({ "bank": "HDFC", "variant": "swiggy" }), "Swiggy"),
+        (json!({ "accountType": "bank" }), "HDFC (swiggy)"),
+    ] {
+        let patched = owner.client.json("PATCH", &uri, patch).await.ok();
+        assert_eq!(patched["label"], label);
+    }
+
+    let catalog = "/api/v1/credit-cards/catalog";
+    let cards = owner.client.get(catalog).await.ok();
+    assert_eq!(cards["total"], 27);
+    assert_eq!(cards["items"][1]["displayName"], "Easy Shopping");
+    let tagged = owner.client.get(&format!("{catalog}?tag=rupay")).await.ok();
+    assert!(tagged["total"].as_u64() < cards["total"].as_u64());
+    let all = owner.client.get(&format!("{catalog}/bulk")).await.ok();
+    let easy = owner.client.get(&format!("{catalog}/bob/easy")).await.ok();
+    assert_eq!(all["items"][1], easy);
+    assert_eq!(easy["benefits"][0]["slot"], "fees.joining");
+    let slot = "/api/v1/credit-cards/benefits/fees.joining";
+    let joining = owner.client.get(slot).await.ok();
+    assert_eq!(joining["items"][1]["benefit"], easy["benefits"][0]);
+    for missing in [
+        format!("{catalog}/bob/none"),
+        slot.replace("joining", "none"),
+    ] {
+        let response = owner.client.get(&missing).await;
+        response.refused(StatusCode::NOT_FOUND, "ENTITY_NOT_FOUND");
+    }
+    server.database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
 async fn owners_never_see_each_other() {
     let server = Server::start().await;
     let owner = Owner::new(&server, "owner").await;

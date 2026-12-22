@@ -1,0 +1,17 @@
+[package]
+name = "networthdb-cards"
+description = "What the credit cards of each bank offer."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+networthdb-core = { workspace = true }
+
+[dev-dependencies]
+networthdb-statements = { workspace = true }
+
+[lints]
+workspace = true
