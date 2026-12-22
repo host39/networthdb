@@ -2882,6 +2882,7 @@ dependencies = [
  "keyring-core",
  "networthdb-device",
  "percent-encoding",
+ "serde_json",
  "tauri",
  "tauri-plugin-dialog",
  "tauri-plugin-fs",
