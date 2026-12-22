@@ -288,6 +288,58 @@ async fn ledger_changes_apply_as_one() {
 
 #[tokio::test]
 #[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn a_statement_enters_the_ledger_once_when_synced_twice_at_once() {
+    let database = TestDatabase::migrated().await;
+    let accounts = SqlxAccountRepository::new(database.pool.clone(), secrets());
+    let ledger = SqlxLedgerRepository::new(database.pool.clone());
+    let statements = SqlxStatementRepository::new(database.pool.clone(), secrets());
+    let user = database.user("owner").await;
+    let (bank, other) = (account(user, "HDFC"), account(user, "ICICI"));
+    accounts.insert(&bank).await.expect("inserted");
+    accounts.insert(&other).await.expect("inserted");
+    let period = "2024-06".parse().expect("period");
+    let statement = Statement::new(user, bank.id, period, SystemClock.now());
+    statements
+        .add_file(&statement, FileFormat::Csv, b"rows")
+        .await
+        .expect("stored");
+
+    let sync = |previous: Option<Uuid>| {
+        let import = TransactionImport::new(user, bank.id, SystemClock.now());
+        let mut item = transaction(&bank, &other, date(2024, 6, 1), 100);
+        item.import_id = Some(import.id);
+        LedgerChange {
+            remove_import: previous,
+            add_import: Some(import),
+            insert: vec![item],
+            synced_statement: Some(statement.id),
+            ..LedgerChange::default()
+        }
+    };
+    let total = async || {
+        let all = ledger.list(user, &TransactionFilter::default(), None).await;
+        all.expect("list").total
+    };
+    let first = sync(None);
+    let import = first.add_import.as_ref().map(|import| import.id);
+    ledger.apply(user, first).await.expect("first");
+    let error = ledger.apply(user, sync(None)).await.expect_err("too late");
+    assert_eq!(code(&error), "STALE");
+
+    let (left, right) = tokio::join!(
+        ledger.apply(user, sync(import)),
+        ledger.apply(user, sync(import))
+    );
+    assert_eq!(
+        [&left, &right].iter().filter(|done| done.is_ok()).count(),
+        1
+    );
+    assert_eq!(total().await, 1);
+    database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
 async fn names_are_unique_and_deleted_categories_leave_the_ledger() {
     let database = TestDatabase::migrated().await;
     let accounts = SqlxAccountRepository::new(database.pool.clone(), secrets());

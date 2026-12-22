@@ -287,22 +287,7 @@ impl LedgerService {
             let transactions = rows
                 .into_iter()
                 .map(|row| {
-                    let (source, destination) = if row.change < 0 {
-                        (account, unknown)
-                    } else {
-                        (unknown, account)
-                    };
-                    let input = TransactionInput {
-                        date: row.date,
-                        amount: row.change.abs(),
-                        source_account_id: source,
-                        destination_account_id: destination,
-                        description: row.description,
-                        ref_no: row.ref_no,
-                        category_id: None,
-                        subcategory_id: None,
-                        tag_ids: Vec::new(),
-                    };
+                    let input = row.into_input(account, unknown);
                     Transaction::new(user, input, Some(import.id), import.created_at)
                 })
                 .collect::<DomainResult<Vec<_>>>()?;
