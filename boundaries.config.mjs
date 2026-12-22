@@ -29,6 +29,7 @@ export default {
         "networthdb-contracts",
         "networthdb-database",
         "networthdb-logger",
+        "networthdb-mail",
         "networthdb-middleware",
         "networthdb-security",
         "networthdb-statements",
@@ -76,6 +77,13 @@ export default {
       severity: "error",
       comment: "packages/statements only reads bytes: no HTTP, database, or apps",
       from: "networthdb-statements",
+      to: ["networthdb-api", "networthdb-database", "axum", "hyper", "sqlx"],
+    },
+    {
+      name: "mail-no-infrastructure",
+      severity: "error",
+      comment: "packages/mail only finds mails: no HTTP, database, or apps",
+      from: "networthdb-mail",
       to: ["networthdb-api", "networthdb-database", "axum", "hyper", "sqlx"],
     },
     {

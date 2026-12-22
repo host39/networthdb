@@ -27,6 +27,7 @@ Dependencies point inward: adapters depend on the domain, never the reverse. See
 | `packages/security` (`networthdb-security`) | Sealing of secrets with the server key | HTTP, database, apps |
 | `packages/cards` (`networthdb-cards`) | Credit card catalogs | HTTP, database, apps |
 | `packages/statements` (`networthdb-statements`) | Reading the files of banks | HTTP, database, apps |
+| `packages/mail` (`networthdb-mail`) | IMAP mailboxes and Thunderbird profiles | HTTP, database, apps |
 | `packages/logger` (`networthdb-logger`) | tracing subscriber setup | database, `sqlx` |
 | `apps/api` (`networthdb-api`) | Composition root, OpenAPI routes, entrypoints | (may use every crate above) |
 | `apps/import` (`networthdb-import`) | One-time copy of the Node app's data through the core's ports | `apps/api`, contracts, middleware, `axum` |

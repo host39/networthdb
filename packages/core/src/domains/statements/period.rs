@@ -26,6 +26,11 @@ pub enum YearLayout {
 }
 
 impl Period {
+    /// The month that a statement covers which was made on `date`: the one before.
+    pub fn arriving_on(date: Date) -> Self {
+        Self::Month(date.first_of_month().saturating_sub(1.month()))
+    }
+
     /// The fiscal year with the most months of the range, the first one when two have as many.
     pub fn fiscal_year_of(range: DateRange) -> Self {
         let mut years: Vec<(Self, usize)> = Vec::new();

@@ -1,5 +1,7 @@
 //! API configuration parsed from environment variables. See `docs/env.md`.
 
+use std::path::PathBuf;
+
 use networthdb_core::{Environment, LogLevel};
 use networthdb_database::{DbConfig, Env, EnvError, EnvParser};
 use networthdb_middleware::origin;
@@ -19,6 +21,8 @@ pub struct AppConfig {
     pub auth: AuthConfig,
     /// Seals account numbers, passwords and statement files (`SECRET_KEY`).
     pub secrets: AesSecretBox,
+    /// The folder with the Thunderbird profiles that people here may read (`THUNDERBIRD_DIR`).
+    pub thunderbird: Option<PathBuf>,
     pub auto_migrate: bool,
     /// Exact origins browsers may call the API from, besides localhost in `local`.
     pub cors_allowed_origins: Vec<String>,
@@ -62,6 +66,11 @@ impl AppConfig {
                 parser.reject(field);
             }
         }
+        let thunderbird = parser.optional("THUNDERBIRD_DIR").map(PathBuf::from);
+        // A typo shows at startup, not as profiles that nobody finds.
+        if thunderbird.as_ref().is_some_and(|folder| !folder.is_dir()) {
+            parser.reject("THUNDERBIRD_DIR");
+        }
         parser.finish("api.config.env.invalid")?;
         let (Ok(secrets), Ok(auth)) = (secrets, auth) else {
             unreachable!("finish fails when a field was rejected");
@@ -74,6 +83,7 @@ impl AppConfig {
             log_level,
             auth,
             secrets,
+            thunderbird,
             auto_migrate,
             cors_allowed_origins,
             db: DbConfig::parse(env)?,
@@ -183,6 +193,22 @@ mod tests {
         ]))
         .expect_err("invalid");
         assert_eq!(error.fields, vec!["ENVIRONMENT", "PORT", "LOG_LEVEL"]);
+    }
+
+    #[test]
+    fn wants_an_existing_thunderbird_folder() {
+        let parse = |folder| {
+            AppConfig::parse(&env(&[
+                ("ENVIRONMENT", "local"),
+                ("THUNDERBIRD_DIR", folder),
+            ]))
+        };
+        assert_eq!(
+            parse("/").expect("valid").thunderbird,
+            Some(PathBuf::from("/"))
+        );
+        let error = parse("/does/not/exist").expect_err("refused");
+        assert_eq!(error.fields, ["THUNDERBIRD_DIR"]);
     }
 
     #[test]

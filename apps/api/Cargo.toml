@@ -23,6 +23,7 @@ networthdb-contracts = { workspace = true }
 networthdb-core = { workspace = true }
 networthdb-database = { workspace = true }
 networthdb-logger = { workspace = true }
+networthdb-mail = { workspace = true }
 networthdb-middleware = { workspace = true }
 networthdb-security = { workspace = true }
 networthdb-statements = { workspace = true }
@@ -39,9 +40,11 @@ utoipa-swagger-ui = { workspace = true, optional = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
+base64 = { workspace = true }
 http-body-util = { workspace = true }
 networthdb-database = { workspace = true, features = ["testing"] }
 rsauth = { workspace = true, features = ["testing"] }
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

@@ -31,7 +31,10 @@ import type { Dashboard } from "@contracts/generated/Dashboard";
 import type { DeletedTransactions } from "@contracts/generated/DeletedTransactions";
 import type { ErrorResponse } from "@contracts/generated/ErrorResponse";
 import type { HealthResponse } from "@contracts/generated/HealthResponse";
+import type { JobStatus } from "@contracts/generated/JobStatus";
 import type { MailRules } from "@contracts/generated/MailRules";
+import type { MailSource } from "@contracts/generated/MailSource";
+import type { MailSourceSettings } from "@contracts/generated/MailSourceSettings";
 import type { NamedAmount } from "@contracts/generated/NamedAmount";
 import type { NetWorth } from "@contracts/generated/NetWorth";
 import type { RangeSummary } from "@contracts/generated/RangeSummary";
@@ -46,6 +49,8 @@ import type { Statement } from "@contracts/generated/Statement";
 import type { StatementFile } from "@contracts/generated/StatementFile";
 import type { StatementOverview } from "@contracts/generated/StatementOverview";
 import type { SupportedBank } from "@contracts/generated/SupportedBank";
+import type { SyncJob } from "@contracts/generated/SyncJob";
+import type { SyncReport } from "@contracts/generated/SyncReport";
 import type { SystemAccount } from "@contracts/generated/SystemAccount";
 import type { Tag } from "@contracts/generated/Tag";
 import type { TaxonomyRef } from "@contracts/generated/TaxonomyRef";
@@ -97,8 +102,12 @@ export type { DeleteTransactionsRequest } from "@contracts/generated/DeleteTrans
 export type { DetailsResponse } from "@contracts/generated/DetailsResponse";
 export type { ErrorResponse } from "@contracts/generated/ErrorResponse";
 export type { HealthResponse } from "@contracts/generated/HealthResponse";
+export type { JobStatus } from "@contracts/generated/JobStatus";
 export type { ListResponse } from "@contracts/generated/ListResponse";
 export type { MailRules } from "@contracts/generated/MailRules";
+export type { MailSource } from "@contracts/generated/MailSource";
+export type { MailSourceInput } from "@contracts/generated/MailSourceInput";
+export type { MailSourceSettings } from "@contracts/generated/MailSourceSettings";
 export type { NamedAmount } from "@contracts/generated/NamedAmount";
 export type { NetWorth } from "@contracts/generated/NetWorth";
 export type { RangeSummary } from "@contracts/generated/RangeSummary";
@@ -109,11 +118,14 @@ export type { RootResponse } from "@contracts/generated/RootResponse";
 export type { Rule } from "@contracts/generated/Rule";
 export type { RuleGroup } from "@contracts/generated/RuleGroup";
 export type { RuleTest } from "@contracts/generated/RuleTest";
+export type { SaveMailSourceRequest } from "@contracts/generated/SaveMailSourceRequest";
 export type { SeriesPoint } from "@contracts/generated/SeriesPoint";
 export type { Statement } from "@contracts/generated/Statement";
 export type { StatementFile } from "@contracts/generated/StatementFile";
 export type { StatementOverview } from "@contracts/generated/StatementOverview";
 export type { SupportedBank } from "@contracts/generated/SupportedBank";
+export type { SyncJob } from "@contracts/generated/SyncJob";
+export type { SyncReport } from "@contracts/generated/SyncReport";
 export type { SystemAccount } from "@contracts/generated/SystemAccount";
 export type { Tag } from "@contracts/generated/Tag";
 export type { TaxonomyRef } from "@contracts/generated/TaxonomyRef";
@@ -530,6 +542,54 @@ export const uploadOutcomeSchema = z.object({
   statement: statementSchema,
   transactions: z.number().int().nullable(),
 }) satisfies z.ZodType<UploadOutcome>;
+
+export const mailSourceSettingsSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("imap"),
+    host: z.string(),
+    port: z.number().int(),
+    username: z.string(),
+    folder: z.string(),
+  }),
+  z.object({ kind: z.literal("thunderbird"), profile: z.string() }),
+]) satisfies z.ZodType<MailSourceSettings>;
+
+export const mailSourceSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  settings: mailSourceSettingsSchema,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}) satisfies z.ZodType<MailSource>;
+
+export const jobStatusSchema = z.enum([
+  "queued",
+  "running",
+  "completed",
+  "failed",
+  "cancelled",
+]) satisfies z.ZodType<JobStatus>;
+
+export const syncReportSchema = z.object({
+  found: z.number().int(),
+  read: z.number().int(),
+  matched: z.number().int(),
+  stored: z.number().int(),
+  known: z.number().int(),
+  other: z.number().int(),
+  skipped: z.number().int(),
+  warnings: z.array(z.string()),
+}) satisfies z.ZodType<SyncReport>;
+
+export const syncJobSchema = z.object({
+  id: z.string(),
+  accountId: z.string(),
+  status: jobStatusSchema,
+  report: syncReportSchema,
+  error: z.string().nullable(),
+  createdAt: z.string(),
+  finishedAt: z.string().nullable(),
+}) satisfies z.ZodType<SyncJob>;
 
 /** `{ items, total }` list envelope around `item`. */
 export function listResponseSchema<T extends z.ZodType>(item: T) {

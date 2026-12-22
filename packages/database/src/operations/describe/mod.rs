@@ -77,6 +77,19 @@ pub const SCHEMA_TABLES: &[TableDoc] = &[
         }],
     },
     TableDoc {
+        name: "mail_sources",
+        summary: "Mailboxes with statements",
+        omitted_columns: &[OmittedColumn {
+            name: "settings",
+            reason: SEALED,
+        }],
+    },
+    TableDoc {
+        name: "sync_jobs",
+        summary: "Fetching the statements of an account from mail: progress and results",
+        omitted_columns: &[],
+    },
+    TableDoc {
         name: "client_settings",
         summary: "Settings of the client apps",
         omitted_columns: &[],

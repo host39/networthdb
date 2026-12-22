@@ -11,6 +11,10 @@ use networthdb_core::domains::ledger::entities::{
 use networthdb_core::domains::ledger::repositories::{
     AccountTotals, LedgerChange, LedgerRepository, TransactionFilter,
 };
+use networthdb_core::domains::mail::entities::{
+    ImapSettings, JobStatus, MailSource, SettingsDraft, SourceDraft, SourceSettings, SyncJob,
+};
+use networthdb_core::domains::mail::repositories::{MailSourceRepository, SyncJobRepository};
 use networthdb_core::domains::statements::entities::{FileFormat, Statement};
 use networthdb_core::domains::statements::repositories::StatementRepository;
 use networthdb_core::domains::taxonomy::entities::{Category, Tag};
@@ -400,5 +404,136 @@ async fn statement_files_are_sealed_and_never_replaced() {
         .await
         .expect("content");
     assert!(!sealed.windows(4).any(|part| part == b"%PDF"));
+    database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn mail_sources_are_sealed_and_belong_to_their_owner() {
+    let database = TestDatabase::migrated().await;
+    let sources = SqlxMailSourceRepository::new(database.pool.clone(), secrets());
+    let (owner, other) = (database.user("owner").await, database.user("other").await);
+    let draft = SourceDraft {
+        label: "Mail".to_owned(),
+        settings: SettingsDraft::Imap {
+            host: "mail.example".to_owned(),
+            port: 993,
+            username: "someone".to_owned(),
+            password: Some("mail password".to_owned()),
+            folder: "INBOX".to_owned(),
+        },
+    };
+    let mut source = MailSource::new(owner, draft, SystemClock.now()).expect("valid");
+    sources.save(&source).await.expect("inserted");
+    source.label = "Home".to_owned();
+    sources.save(&source).await.expect("updated");
+    sources.delete(other, source.id).await.expect("no error");
+    assert_eq!(sources.list(owner).await.expect("list"), [source.clone()]);
+    assert_eq!(sources.list(other).await.expect("list"), []);
+    assert!(matches!(
+        &source.settings,
+        SourceSettings::Imap(ImapSettings { password, .. }) if password == "mail password"
+    ));
+
+    let stored: Vec<u8> = sqlx::query_scalar("SELECT settings FROM mail_sources")
+        .fetch_one(&database.pool)
+        .await
+        .expect("sealed");
+    for text in ["someone", "mail password"] {
+        let mut parts = stored.windows(text.len());
+        assert!(!parts.any(|part| part == text.as_bytes()));
+    }
+
+    let stolen = MailSource {
+        user_id: other,
+        ..source.clone()
+    };
+    assert!(sources.save(&stolen).await.is_err());
+    sources.delete(owner, source.id).await.expect("deleted");
+    assert_eq!(sources.list(owner).await.expect("list"), []);
+    database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn sync_jobs_run_one_by_one_for_each_owner() {
+    let database = TestDatabase::migrated().await;
+    let accounts = SqlxAccountRepository::new(database.pool.clone(), secrets());
+    let jobs = SqlxSyncJobRepository::new(database.pool.clone());
+    let mut queued = Vec::new();
+    for (user, bank) in [("owner", "HDFC"), ("owner", "ICICI"), ("other", "HDFC")] {
+        let user = match queued.first() {
+            Some((job, _)) if user == "owner" => SyncJob::clone(job).user_id,
+            _ => database.user(user).await,
+        };
+        let account = account(user, bank);
+        accounts.insert(&account).await.expect("inserted");
+        let job = SyncJob::new(user, account.id, SystemClock.now());
+        jobs.insert(&job).await.expect("queued");
+        queued.push((job, account));
+    }
+    let (first, second, foreign) = (&queued[0].0, &queued[1].0, &queued[2].0);
+    let again = SyncJob::new(first.user_id, first.account_id, SystemClock.now());
+    let error = jobs.insert(&again).await.expect_err("already queued");
+    assert_eq!(code(&error), "SYNC_ACTIVE");
+
+    let claim = async || jobs.claim().await.expect("claimed");
+    let mut running = claim().await.expect("the first one");
+    assert_eq!((running.id, running.attempts), (first.id, 1));
+    assert_eq!(claim().await.map(|job| job.id), Some(foreign.id));
+    assert_eq!(claim().await, None, "the owner has one running");
+
+    running.report.found = 3;
+    let progress = jobs.progress(running.id, &running.report).await;
+    assert!(progress.expect("saved"));
+    assert_eq!(jobs.requeue().await.expect("requeued"), 2);
+    let mut running = claim().await.expect("the first one again");
+    assert_eq!((running.id, running.attempts), (first.id, 2));
+    assert_eq!(running.report.found, 3);
+    running.finish(None, SystemClock.now());
+    jobs.finish(&running).await.expect("finished");
+    let last = jobs.last_completed(first.user_id, first.account_id).await;
+    assert_eq!(last.expect("read").map(|job| job.id), Some(first.id));
+
+    let mut cancelled = claim().await.expect("the second one");
+    assert_eq!(cancelled.id, second.id);
+    let now = SystemClock.now();
+    jobs.cancel(foreign.user_id, second.id, now)
+        .await
+        .expect("no error");
+    assert!(
+        jobs.progress(second.id, &cancelled.report)
+            .await
+            .expect("saved")
+    );
+    jobs.cancel(first.user_id, second.id, now)
+        .await
+        .expect("cancelled");
+    assert!(
+        !jobs
+            .progress(second.id, &cancelled.report)
+            .await
+            .expect("not saved")
+    );
+    cancelled.finish(None, now);
+    jobs.finish(&cancelled).await.expect("no error");
+    let stored = jobs.get(first.user_id, second.id).await.expect("read");
+    assert_eq!(stored.map(|job| job.status), Some(JobStatus::Cancelled));
+    assert_eq!(
+        jobs.get(foreign.user_id, second.id).await.expect("read"),
+        None
+    );
+
+    let listed = jobs.list(first.user_id, 10).await.expect("list");
+    let ids: Vec<Uuid> = listed.iter().map(|job| job.id).collect();
+    assert_eq!(ids, [second.id, first.id]);
+    let later = SystemClock.now();
+    assert_eq!(jobs.purge(later).await.expect("purged"), 2);
+    // The other owner's job is queued, and goes with its account.
+    accounts
+        .delete(foreign.user_id, foreign.account_id)
+        .await
+        .expect("deleted");
+    assert_eq!(claim().await, None);
     database.drop().await;
 }

@@ -20,3 +20,4 @@ To add a new ADR:
 - [008 - Import From the Node App](./008-import-from-the-node-app.md)
 - [009 - Reading Bank Statements](./009-reading-bank-statements.md)
 - [010 - Card Benefit Catalogs](./010-card-benefit-catalogs.md)
+- [011 - Statements From Mail](./011-statements-from-mail.md)

@@ -13,7 +13,6 @@ mod onecard;
 mod pnb;
 mod yes;
 
-use jiff::ToSpan;
 use jiff::civil::Date;
 use networthdb_core::domains::ledger::services::CsvRow;
 use networthdb_core::domains::statements::period::Period;
@@ -27,9 +26,9 @@ pub struct Variant {
     pub bank: &'static str,
     /// `default` serves every variant that has no reader of its own.
     pub name: &'static str,
-    #[expect(dead_code, reason = "for the mail sources, issue #11")]
+    /// What the subject of a mail with its statement says; one of them is enough.
     pub mail_subjects: &'static [&'static str],
-    #[expect(dead_code, reason = "for the mail sources, issue #11")]
+    /// What the mail itself says, when the subject is shared with other cards.
     pub mail_body: &'static [&'static str],
     pub layout: Layout,
 }
@@ -105,10 +104,7 @@ impl Layout {
 
     fn period(&self, text: &str) -> Option<Period> {
         match (self.annual)(text) {
-            Annual::No => (self.date)(text).map(|date| {
-                // A statement arrives after the month it covers.
-                Period::Month(date.first_of_month().saturating_sub(1.month()))
-            }),
+            Annual::No => (self.date)(text).map(Period::arriving_on),
             Annual::Unknown => None,
             Annual::Year(range) => Some(Period::fiscal_year_of(range)),
         }

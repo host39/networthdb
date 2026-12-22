@@ -4,6 +4,7 @@ pub mod accounts;
 pub mod cards;
 pub mod dashboard;
 pub mod ledger;
+pub mod mail;
 pub mod rules;
 pub mod settings;
 pub mod statements;

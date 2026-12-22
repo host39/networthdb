@@ -136,6 +136,19 @@ impl DomainError {
         self
     }
 
+    pub fn is_internal(&self) -> bool {
+        matches!(self, Self::Internal { .. })
+    }
+
+    /// The message that a client may see.
+    pub fn public_message(&self) -> String {
+        if self.is_internal() {
+            "An unexpected error occurred".to_owned()
+        } else {
+            self.to_string()
+        }
+    }
+
     /// Machine-readable error code for clients and log filters.
     pub fn code(&self) -> &str {
         match self {
@@ -208,5 +221,6 @@ mod tests {
         assert_eq!(error.code(), "INTERNAL_ERROR");
         assert!(error.context().is_empty());
         assert_eq!(error.to_string(), "database.users.insert.failed");
+        assert_eq!(error.public_message(), "An unexpected error occurred");
     }
 }

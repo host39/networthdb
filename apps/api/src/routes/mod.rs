@@ -6,6 +6,7 @@ pub mod dashboard;
 #[cfg(feature = "docs")]
 pub mod docs;
 pub mod health;
+pub mod mail;
 pub mod rules;
 pub mod settings;
 pub mod statements;
@@ -38,6 +39,7 @@ const MAX_BODY_BYTES: usize = 20 * 1024 * 1024;
         (name = "cards", description = "What credit cards offer"),
         (name = "transactions", description = "The ledger of an account"),
         (name = "statements", description = "Statement files and the periods they cover"),
+        (name = "mail", description = "Mailboxes with statements, and the jobs that read them"),
         (name = "taxonomy", description = "Categories and tags"),
         (name = "rules", description = "Rules that change transactions"),
         (name = "dashboard", description = "Cashflow and net worth"),
@@ -56,6 +58,7 @@ pub fn router(auth: &RsAuth) -> OpenApiRouter<AppState> {
     let v1 = accounts::router()
         .merge(cards::router())
         .merge(dashboard::router())
+        .merge(mail::router())
         .merge(rules::router())
         .merge(settings::router())
         .merge(statements::router())

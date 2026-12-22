@@ -33,6 +33,7 @@ pub fn config() -> AppConfig {
         log_level: LogLevel::Error,
         auth: AuthConfig::parse(&auth_vars(Fakes::SETUP)).expect("valid auth config"),
         secrets: AesSecretBox::parse(SECRET_KEY).expect("valid key"),
+        thunderbird: None,
         auto_migrate: false,
         cors_allowed_origins: Vec::new(),
         db: DbConfig {
@@ -77,6 +78,7 @@ pub async fn app_with(config: AppConfig) -> Router {
         auth,
         cards: networthdb_cards::load().expect("valid catalogs"),
     })
+    .0
 }
 
 pub async fn app() -> Router {
@@ -91,6 +93,10 @@ pub struct Server {
 
 impl Server {
     pub async fn start() -> Self {
+        Self::start_with(config()).await
+    }
+
+    pub async fn start_with(config: AppConfig) -> Self {
         let database = TestDatabase::migrated().await;
         let auth = AuthConfig::parse(&auth_vars(&generate_setup())).expect("valid auth config");
         let auth = RsAuth::builder()
@@ -100,15 +106,14 @@ impl Server {
             .await
             .expect("rsauth starts");
         let dependencies = AppDependencies {
-            config: config(),
+            config,
             db: database.pool.clone(),
             auth,
             cards: networthdb_cards::load().expect("valid catalogs"),
         };
-        Self {
-            app: create_app(dependencies),
-            database,
-        }
+        let (app, jobs) = create_app(dependencies);
+        tokio::spawn(jobs.run());
+        Self { app, database }
     }
 
     /// Registers an account with rsauth's OPAQUE client and returns its session.

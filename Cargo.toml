@@ -18,6 +18,7 @@ networthdb-contracts = { path = "packages/contracts" }
 networthdb-core = { path = "packages/core" }
 networthdb-database = { path = "packages/database" }
 networthdb-logger = { path = "packages/logger" }
+networthdb-mail = { path = "packages/mail" }
 networthdb-middleware = { path = "packages/middleware" }
 networthdb-security = { path = "packages/security" }
 networthdb-statements = { path = "packages/statements" }
@@ -42,6 +43,7 @@ serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.145"
 sqlx = { version = "0.9.1", default-features = false }
 thiserror = "2.0.17"
+tempfile = "3"
 tokio = { version = "1.48.0", features = ["macros", "rt-multi-thread", "net", "signal", "time"] }
 tower = "0.5.2"
 tower-http = "0.7.1"

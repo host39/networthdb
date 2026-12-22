@@ -6,6 +6,7 @@
 mod accounts;
 mod dashboard;
 mod ledger;
+mod mail;
 mod rules;
 mod settings;
 mod statements;
@@ -20,6 +21,7 @@ use uuid::Uuid;
 pub use crate::repositories::accounts::SqlxAccountRepository;
 pub use crate::repositories::dashboard::SqlxDashboardRepository;
 pub use crate::repositories::ledger::SqlxLedgerRepository;
+pub use crate::repositories::mail::{SqlxMailSourceRepository, SqlxSyncJobRepository};
 pub use crate::repositories::rules::SqlxRuleRepository;
 pub use crate::repositories::settings::SqlxSettingsRepository;
 pub use crate::repositories::statements::SqlxStatementRepository;

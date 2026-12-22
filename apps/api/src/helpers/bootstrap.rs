@@ -10,9 +10,10 @@ use networthdb_logger::LoggerOptions;
 use rsauth::RsAuth;
 
 use crate::config::AppConfig;
+use crate::helpers::jobs::JobRunner;
 use crate::{AppDependencies, create_app};
 
-/// How often expired sessions and old sign-in failures are deleted.
+/// How often expired sessions, old sign-in failures and old jobs are deleted.
 const PURGE_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
 pub struct ApiContext {
@@ -38,27 +39,28 @@ impl ApiContext {
             .config(config.auth.clone())
             .build()
             .await?;
-        purge_hourly(&auth);
-        let app = create_app(AppDependencies {
+        let (app, jobs) = create_app(AppDependencies {
             config: config.clone(),
             db: db.clone(),
-            auth,
+            auth: auth.clone(),
             cards: networthdb_cards::load()?,
         });
+        purge_hourly(auth, jobs.clone());
+        tokio::spawn(jobs.run());
 
         Ok(Self { config, app, db })
     }
 }
 
-fn purge_hourly(auth: &RsAuth) {
-    let service = auth.service().clone();
+fn purge_hourly(auth: RsAuth, jobs: JobRunner) {
     tokio::spawn(async move {
         let mut hourly = tokio::time::interval(PURGE_INTERVAL);
         loop {
             hourly.tick().await;
-            if let Err(error) = service.purge().await {
+            if let Err(error) = auth.service().purge().await {
                 tracing::warn!(error = %error, "api.auth.purge.failed");
             }
+            jobs.purge().await;
         }
     });
 }

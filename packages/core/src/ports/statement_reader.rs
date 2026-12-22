@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 
-use crate::domains::accounts::entities::Account;
+use crate::domains::accounts::entities::{Account, MailRules};
 use crate::domains::ledger::services::CsvRow;
 use crate::domains::statements::entities::FileFormat;
 use crate::domains::statements::period::Period;
@@ -25,6 +25,9 @@ pub struct StatementReading {
     pub opening_balance: Option<i64>,
     pub closing_balance: Option<i64>,
     pub rows: Vec<CsvRow>,
+    /// The text names another account, or breaks the text rules of this one. Only matters for files
+    /// that nobody picked.
+    pub foreign: bool,
 }
 
 /// A file with its name.
@@ -38,6 +41,9 @@ pub struct NamedFile {
 #[async_trait]
 pub trait StatementReader: Send + Sync {
     fn banks(&self) -> Vec<SupportedBank>;
+
+    /// Which mails carry the statements of such an account.
+    fn mail_rules(&self, account: &Account) -> MailRules;
 
     /// `None` when nothing reads this kind of file of the account's bank. `annual` says that the
     /// file is known to cover a year.

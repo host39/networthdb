@@ -3,7 +3,7 @@ use std::sync::Arc;
 use jiff::civil::Date;
 use uuid::Uuid;
 
-use crate::domains::accounts::entities::Account;
+use crate::domains::accounts::entities::{Account, MailRules};
 use crate::domains::accounts::services::AccountService;
 use crate::domains::ledger::services::{
     CsvRow, LedgerService, is_transactions_csv, parse_transactions,
@@ -53,6 +53,16 @@ pub struct UploadOutcome {
     /// How many transactions entered the ledger. `None` when the upload brought no new ones: the
     /// file could not be read, or another file of the statement already did.
     pub transactions: Option<usize>,
+}
+
+/// What became of a file that came by mail.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Mailed {
+    Stored,
+    /// The statement has a file of this kind.
+    Known,
+    /// It is no statement of the account.
+    Other,
 }
 
 #[derive(Clone)]
@@ -125,6 +135,11 @@ impl StatementService {
         self.reader.banks()
     }
 
+    /// Which mails carry the statements of the account, as far as its bank says.
+    pub fn mail_rules(&self, account: &Account) -> MailRules {
+        self.reader.mail_rules(account)
+    }
+
     /// Stores the file, or each one in a ZIP archive, and brings its transactions into the ledger.
     /// Nothing is stored unless every file can be.
     pub async fn upload(
@@ -173,18 +188,10 @@ impl StatementService {
                 .read(&account, format, is_annual, file.content.clone())
                 .await?
                 .unwrap_or_default();
-            let period = period.or(reading.period).ok_or_else(|| {
-                DomainError::validation("This file does not say its period. Enter one.")
-                    .with_field("period")
-            })?;
-            let found = statements
-                .iter()
-                .position(|statement| statement.period == period);
-            let index = found.unwrap_or_else(|| {
-                let now = self.clock.now();
-                statements.push(Statement::new(user, account.id, period, now));
-                statements.len() - 1
-            });
+            let period = period
+                .or(reading.period)
+                .ok_or_else(|| no_period("This file does not say its period. Enter one."))?;
+            let index = self.place(&account, &mut statements, period);
             let statement = &mut statements[index];
             let is_added = |(other, added, _): &(usize, FileFormat, Vec<u8>)| {
                 (*other, *added) == (index, format)
@@ -209,18 +216,69 @@ impl StatementService {
         for added in additions.chunk_by(|left, right| left.0 == right.0) {
             let id = statements[added[0].0].id;
             let formats: Vec<FileFormat> = added.iter().map(|(_, format, _)| *format).collect();
-            let transactions = match self.transactions(&account, id).await? {
-                Some((format, rows)) if formats.contains(&format) => {
-                    Some(self.ingest(&account, id, rows).await?)
-                }
-                _ => None,
-            };
             outcomes.push(UploadOutcome {
+                transactions: self.bring_in(&account, id, &formats).await?,
                 statement: self.statement(user, account.id, id).await?,
-                transactions,
             });
         }
         Ok(outcomes)
+    }
+
+    /// Stores a file that came by mail, or each one in a ZIP archive, unless it is there already.
+    /// `annual` says that the mail brought the statement of a year. `month` is for a statement that
+    /// does not say its own.
+    pub async fn add_mailed(
+        &self,
+        account: &Account,
+        file: NamedFile,
+        annual: bool,
+        month: Option<Period>,
+    ) -> DomainResult<Vec<Mailed>> {
+        let files = if extension(&file.name) == "zip" {
+            self.reader.unpack(account, file.content).await?
+        } else {
+            vec![file]
+        };
+        let mut results = Vec::new();
+        for file in files {
+            results.push(self.add_mailed_file(account, file, annual, month).await?);
+        }
+        Ok(results)
+    }
+
+    async fn add_mailed_file(
+        &self,
+        account: &Account,
+        file: NamedFile,
+        annual: bool,
+        month: Option<Period>,
+    ) -> DomainResult<Mailed> {
+        let format = upload_format(&file.name)?;
+        let reading = self
+            .read(account, format, annual, file.content.clone())
+            .await?;
+        let Some(reading) = reading.filter(|reading| !reading.foreign) else {
+            return Ok(Mailed::Other);
+        };
+        let has_values = !reading.rows.is_empty()
+            || reading.opening_balance.is_some()
+            || reading.closing_balance.is_some();
+        let period = reading
+            .period
+            .or(month.filter(|_| has_values && !annual))
+            .ok_or_else(|| no_period("This file does not say its period. Upload it yourself."))?;
+        let mut statements = self.statements.list(account.user_id, account.id).await?;
+        let index = self.place(account, &mut statements, period);
+        let statement = &mut statements[index];
+        if statement.has(format) {
+            return Ok(Mailed::Known);
+        }
+        statement.describe(&reading, format);
+        self.statements
+            .add_file(statement, format, &file.content)
+            .await?;
+        self.bring_in(account, statement.id, &[format]).await?;
+        Ok(Mailed::Stored)
     }
 
     /// Reads the transactions of a stored statement again, in place of those it brought before.
@@ -251,6 +309,34 @@ impl StatementService {
         let content = content
             .ok_or_else(|| DomainError::not_found("StatementFile", statement.id.to_string()))?;
         Ok((statement, content))
+    }
+
+    /// The position of the statement for `period`, which is new when there was none.
+    fn place(&self, account: &Account, statements: &mut Vec<Statement>, period: Period) -> usize {
+        let found = statements
+            .iter()
+            .position(|statement| statement.period == period);
+        found.unwrap_or_else(|| {
+            let now = self.clock.now();
+            statements.push(Statement::new(account.user_id, account.id, period, now));
+            statements.len() - 1
+        })
+    }
+
+    /// Brings the transactions of a statement into the ledger when they come from one of its new
+    /// files.
+    async fn bring_in(
+        &self,
+        account: &Account,
+        id: Uuid,
+        added: &[FileFormat],
+    ) -> DomainResult<Option<usize>> {
+        match self.transactions(account, id).await? {
+            Some((format, rows)) if added.contains(&format) => {
+                self.ingest(account, id, rows).await.map(Some)
+            }
+            _ => Ok(None),
+        }
     }
 
     /// Replaces what a statement brought into the ledger. Months leave out what the statement of a
@@ -347,6 +433,10 @@ fn parse_period(value: &str) -> DomainResult<Period> {
         DomainError::validation("Period must look like 2024-06, 2024 or FY24-2025.")
             .with_field("period")
     })
+}
+
+fn no_period(message: &str) -> DomainError {
+    DomainError::validation(message).with_field("period")
 }
 
 fn extension(file_name: &str) -> String {

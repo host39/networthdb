@@ -3,12 +3,13 @@
 mod archive;
 mod banks;
 mod error;
+mod ownership;
 mod pdf;
 mod text;
 mod workbook;
 
 use async_trait::async_trait;
-use networthdb_core::domains::accounts::entities::Account;
+use networthdb_core::domains::accounts::entities::{Account, MailRules};
 use networthdb_core::domains::statements::entities::FileFormat;
 use networthdb_core::ports::statement_reader::{
     NamedFile, StatementReader, StatementReading, SupportedBank,
@@ -18,6 +19,7 @@ use networthdb_core::{DomainError, DomainResult};
 
 use crate::banks::{Parsed, VARIANTS, Variant};
 use crate::error::FileError;
+use crate::ownership::Owner;
 use crate::text::dates::month_before;
 use crate::workbook::Sheet;
 
@@ -37,6 +39,18 @@ impl StatementReader for BankStatementReader {
             .collect()
     }
 
+    fn mail_rules(&self, account: &Account) -> MailRules {
+        let Some(variant) = banks::find(&account.bank, account.variant.as_deref()) else {
+            return MailRules::default();
+        };
+        let texts = |values: &[&str]| values.iter().map(|value| (*value).to_owned()).collect();
+        MailRules {
+            subjects: texts(variant.mail_subjects),
+            body_contains: texts(variant.mail_body),
+            from_addresses: Vec::new(),
+        }
+    }
+
     async fn read(
         &self,
         account: &Account,
@@ -47,9 +61,18 @@ impl StatementReader for BankStatementReader {
         let Some(variant) = banks::find(&account.bank, account.variant.as_deref()) else {
             return Ok(None);
         };
+        let owner = Owner::new(variant, account);
         let passwords = account.secrets.passwords.clone();
-        let parsed = blocking(move || parse(variant, format, annual, &content, &passwords)).await?;
-        Ok(parsed.map(reading))
+        blocking(move || {
+            let Some(text) = text(variant, format, annual, &content, &passwords)? else {
+                return Ok(None);
+            };
+            Ok(Some(StatementReading {
+                foreign: !owner.is_named_in(&text),
+                ..reading(variant.layout.parse(&text, annual))
+            }))
+        })
+        .await
     }
 
     async fn unpack(&self, account: &Account, content: Vec<u8>) -> DomainResult<Vec<NamedFile>> {
@@ -68,13 +91,14 @@ async fn blocking<T: Send + 'static>(
         .map_err(DomainError::from)
 }
 
-fn parse(
+/// The text of a statement, cleaned. `None` when the bank sends no such files.
+fn text(
     variant: &Variant,
     format: FileFormat,
     annual: bool,
     content: &[u8],
     passwords: &[String],
-) -> Result<Option<Parsed>, FileError> {
+) -> Result<Option<String>, FileError> {
     let layout = &variant.layout;
     let text = match format {
         FileFormat::Pdf => (layout.clean)(&pdf::text(content, passwords)?),
@@ -85,7 +109,7 @@ fn parse(
         },
         FileFormat::Zip | FileFormat::Txt | FileFormat::Transactions => return Ok(None),
     };
-    Ok(Some(layout.parse(&text, annual)))
+    Ok(Some(text))
 }
 
 fn reading(parsed: Parsed) -> StatementReading {
@@ -104,6 +128,7 @@ fn reading(parsed: Parsed) -> StatementReading {
         opening_balance: parsed.opening,
         closing_balance: parsed.closing,
         rows: parsed.rows,
+        foreign: false,
     }
 }
 

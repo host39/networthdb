@@ -1,12 +1,17 @@
 //! The API on Postgres with a signed-in owner. The amounts of the dashboard, the statement and the
 //! balances are those of the Node app's own tests (`docs/parity.md`).
 
+use std::time::Duration;
+
 use axum::body::Body;
 use axum::http::StatusCode;
 use axum::http::header::CONTENT_DISPOSITION;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
-use crate::helpers::testing::{Client, Server};
+use crate::config::AppConfig;
+use crate::helpers::testing::{Client, Server, config};
 
 const MISSING: &str = "0190a0a0-0000-7000-8000-000000000000";
 
@@ -632,5 +637,182 @@ async fn settings_are_replaced_whole() {
     let large = json!({ "text": "x".repeat(20_000) });
     let response = client.json("PUT", uri, large).await;
     response.refused(StatusCode::BAD_REQUEST, "VALIDATION_ERROR");
+    server.database.drop().await;
+}
+
+/// A Thunderbird profile with the mails of a card.
+fn profile_with_mails() -> tempfile::TempDir {
+    let shared = tempfile::tempdir().expect("a folder");
+    let folder = shared.path().join("home/Mail/Local Folders");
+    std::fs::create_dir_all(&folder).expect("folders");
+    let pdf = include_bytes!("../../../../packages/statements/tests/fixtures/files/onecard.pdf");
+    let mail = |subject: &str, content: &[u8]| {
+        format!(
+            "From - Thu Sep 02 10:00:00 2021\r\nFrom: Cards <cards@bank.example>\r\n\
+             Subject: {subject}\r\nDate: Thu, 2 Sep 2021 10:00:00 +0530\r\n\
+             Content-Type: application/pdf; name=\"statement.pdf\"\r\n\
+             Content-Disposition: attachment; filename=\"statement.pdf\"\r\n\
+             Content-Transfer-Encoding: base64\r\n\r\n{}\r\n\r\n",
+            STANDARD.encode(content)
+        )
+    };
+    let mails = [mail("Your card bill", pdf), mail("Lunch", b"%PDF-1.7")];
+    std::fs::write(folder.join("Bank"), mails.concat()).expect("written");
+    std::fs::write(folder.join("Bank.msf"), "").expect("written");
+    shared
+}
+
+impl Owner {
+    async fn card(&self, password: &str) -> String {
+        let mut card = bank("OneCard");
+        card["accountType"] = json!("credit_card");
+        card["passwords"] = json!([password]);
+        card["mail"] = json!({ "subjects": ["card bill"] });
+        id(&self.client.post("/api/v1/accounts", card).await.ok())
+    }
+
+    async fn ended(&self, job: &str) -> Value {
+        for _ in 0..200 {
+            let job = self.client.get(&format!("/api/v1/jobs/{job}")).await.ok();
+            if job["finishedAt"] != Value::Null {
+                return job;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the job does not end");
+    }
+
+    async fn sync_mail(&self, account: &str) -> Value {
+        let uri = format!("/api/v1/accounts/{account}/statements/sync");
+        let job = self.client.post(&uri, json!({})).await.ok();
+        self.ended(&id(&job)).await
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn mail_sources_never_show_their_password() {
+    let server = Server::start().await;
+    let owner = Owner::new(&server, "owner").await;
+    let mut source = json!({
+        "label": "Home",
+        "settings": { "kind": "imap", "host": "mail.example", "username": "someone" },
+    });
+    let refused = owner.client.post("/api/v1/sources", source.clone()).await;
+    assert_eq!(refused.body["field"], "password");
+    source["settings"]["password"] = json!("mail password");
+    let created = owner.client.post("/api/v1/sources", source.clone()).await;
+    assert_eq!(created.status, StatusCode::CREATED);
+    let created = created.ok();
+    assert_eq!(
+        created["settings"],
+        json!({
+            "kind": "imap",
+            "host": "mail.example",
+            "port": 993,
+            "username": "someone",
+            "folder": "INBOX",
+        })
+    );
+
+    let uri = format!("/api/v1/sources/{}", id(&created));
+    source["settings"]["password"] = Value::Null;
+    source["label"] = json!("Work");
+    let updated = owner.client.json("PUT", &uri, source.clone()).await.ok();
+    assert_eq!(updated["label"], "Work");
+    source["settings"]["host"] = json!("elsewhere.example");
+    let moved = owner.client.json("PUT", &uri, source).await;
+    assert_eq!(moved.body["field"], "password");
+
+    let profile = json!({
+        "label": "Mail program",
+        "settings": { "kind": "thunderbird", "profile": "home" },
+    });
+    let refused = owner.client.post("/api/v1/sources", profile).await;
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+
+    let stranger = server.sign_up("stranger").await;
+    let refused = stranger.delete(&uri).await;
+    refused.refused(StatusCode::NOT_FOUND, "ENTITY_NOT_FOUND");
+    assert_eq!(stranger.get("/api/v1/sources").await.ok()["total"], 0);
+    assert_eq!(
+        owner.client.delete(&uri).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(owner.client.get("/api/v1/sources").await.ok()["total"], 0);
+    server.database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn statements_arrive_from_mail_once() {
+    let shared = profile_with_mails();
+    let server = Server::start_with(AppConfig {
+        thunderbird: Some(shared.path().to_owned()),
+        ..config()
+    })
+    .await;
+    let owner = Owner::new(&server, "owner").await;
+    let (card, locked) = (owner.card("example").await, owner.card("other").await);
+    let start = format!("/api/v1/accounts/{card}/statements/sync");
+    let refused = owner.client.post(&start, json!({})).await;
+    assert_eq!(refused.body["error"], "Add a mail source first.");
+    let source = json!({
+        "label": "Mail program",
+        "settings": { "kind": "thunderbird", "profile": "home" },
+    });
+    owner.client.post("/api/v1/sources", source).await.ok();
+
+    let first = owner.sync_mail(&card).await;
+    assert_eq!(first["status"], "completed", "{first}");
+    let report = &first["report"];
+    assert_eq!(
+        (&report["found"], &report["stored"]),
+        (&json!(1), &json!(1))
+    );
+    let uri = format!("/api/v1/accounts/{card}/statements");
+    let statements = owner.client.get(&uri).await.ok();
+    assert_eq!(statements["statements"][0]["period"], "2021-08");
+    assert_eq!(owner.transactions(&card).await, 5);
+
+    let second = owner.sync_mail(&card).await;
+    assert_eq!(second["report"]["found"], 0, "{second}");
+    // Changed rules can match mails that were read before.
+    let rules = json!({ "mail": { "subjects": ["bill"] } });
+    let account = format!("/api/v1/accounts/{card}");
+    owner.client.json("PATCH", &account, rules).await.ok();
+    let third = owner.sync_mail(&card).await;
+    let report = &third["report"];
+    assert_eq!(
+        (&report["known"], &report["stored"]),
+        (&json!(1), &json!(0))
+    );
+    assert_eq!(owner.transactions(&card).await, 5);
+
+    // As a server leaves it that stops in the middle of a job.
+    let sql = "UPDATE sync_jobs SET status = 'running', finished_at = NULL
+               WHERE created_at = (SELECT max(created_at) FROM sync_jobs)";
+    server.database.execute(sql).await;
+    let refused = owner.client.post(&start, json!({})).await;
+    refused.refused(StatusCode::UNPROCESSABLE_ENTITY, "SYNC_ACTIVE");
+    let other = owner.sync_mail(&locked).await;
+    assert_eq!(owner.ended(&id(&third)).await["status"], "completed");
+    assert_eq!(other["status"], "completed");
+    assert_eq!(other["report"]["stored"], 0);
+    let warning = other["report"]["warnings"][0].as_str().expect("a warning");
+    assert!(
+        warning.starts_with("statement.pdf of 2021-09-02: "),
+        "{warning}"
+    );
+
+    let cancel = format!("/api/v1/jobs/{}/cancel", id(&other));
+    assert_eq!(
+        owner.client.post(&cancel, json!({})).await.ok()["status"],
+        "completed"
+    );
+    let stranger = server.sign_up("stranger").await;
+    let refused = stranger.post(&cancel, json!({})).await;
+    refused.refused(StatusCode::NOT_FOUND, "ENTITY_NOT_FOUND");
+    assert_eq!(owner.client.get("/api/v1/jobs").await.ok()["total"], 4);
     server.database.drop().await;
 }

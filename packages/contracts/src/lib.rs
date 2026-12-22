@@ -13,6 +13,7 @@ pub mod dashboard;
 pub mod envelopes;
 pub mod error;
 pub mod health;
+pub mod mail;
 pub mod rules;
 pub mod statements;
 pub mod taxonomy;
@@ -32,6 +33,10 @@ pub use crate::dashboard::{
 pub use crate::envelopes::{DetailsResponse, ListResponse};
 pub use crate::error::ErrorResponse;
 pub use crate::health::{HealthResponse, ReadyResponse, RootResponse};
+pub use crate::mail::{
+    JobStatus, MailSource, MailSourceInput, MailSourceSettings, SaveMailSourceRequest, SyncJob,
+    SyncReport,
+};
 pub use crate::rules::{
     ApplyReport, ApplyRulesRequest, CreateRuleGroupRequest, CreateRuleRequest, Rule, RuleGroup,
     RuleTest, UpdateRuleGroupRequest, UpdateRuleRequest,
