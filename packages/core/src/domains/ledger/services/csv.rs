@@ -1,7 +1,9 @@
 //! The transaction file format: `Date,Description,Ref,Credited,Debited`, further columns ignored.
 
 use jiff::civil::Date;
+use uuid::Uuid;
 
+use crate::domains::ledger::entities::TransactionInput;
 use crate::shared::errors::{DomainError, DomainResult};
 use crate::shared::money::parse_amount;
 
@@ -14,6 +16,28 @@ pub struct CsvRow {
     pub ref_no: Option<String>,
     /// Minor units: above zero for money in, below zero for money out.
     pub change: i64,
+}
+
+impl CsvRow {
+    /// What the row says about `account`, with `other` on the other side.
+    pub fn into_input(self, account: Uuid, other: Uuid) -> TransactionInput {
+        let (source, destination) = if self.change < 0 {
+            (account, other)
+        } else {
+            (other, account)
+        };
+        TransactionInput {
+            date: self.date,
+            amount: self.change.saturating_abs(),
+            source_account_id: source,
+            destination_account_id: destination,
+            description: self.description,
+            ref_no: self.ref_no,
+            category_id: None,
+            subcategory_id: None,
+            tag_ids: Vec::new(),
+        }
+    }
 }
 
 pub fn is_transactions_csv(text: &str) -> bool {

@@ -364,7 +364,8 @@ impl StatementService {
             let statements = self.statements.list(user, account).await?;
             let years: Vec<DateRange> = statements
                 .iter()
-                .filter(|other| other.period.is_annual() && other.transactions_synced)
+                // A year that nothing could be read from replaces nothing.
+                .filter(|other| other.period.is_annual() && other.import_id.is_some())
                 .map(|year| year.range)
                 .collect();
             rows.retain(|row| !years.iter().any(|year| year.contains(row.date)));
@@ -408,15 +409,26 @@ impl StatementService {
         annual: bool,
         content: Vec<u8>,
     ) -> DomainResult<Option<StatementReading>> {
-        if let FileFormat::Csv | FileFormat::Transactions = format
+        let reading = if let FileFormat::Csv | FileFormat::Transactions = format
             && let Some(text) = transactions_text(&content)
         {
-            return Ok(Some(StatementReading {
+            Some(StatementReading {
                 rows: parse_transactions(text)?,
                 ..StatementReading::default()
-            }));
+            })
+        } else {
+            self.reader.read(account, format, annual, content).await?
+        };
+        // Before the file is stored: one that the ledger refuses could never be replaced.
+        for row in reading.iter().flat_map(|reading| &reading.rows) {
+            if row.change != 0 {
+                let input = row.clone().into_input(account.id, Uuid::nil());
+                input
+                    .checked()
+                    .map_err(|error| error.with_context("date", row.date.to_string()))?;
+            }
         }
-        self.reader.read(account, format, annual, content).await
+        Ok(reading)
     }
 
     async fn statement(&self, user: UserId, account: Uuid, id: Uuid) -> DomainResult<Statement> {

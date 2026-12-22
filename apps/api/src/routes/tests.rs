@@ -448,6 +448,10 @@ async fn statements_enter_the_ledger_once() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let (status, body) = owner.upload("broken.pdf", "2024-08", "%PDF-1.7").await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let huge = csv.replace("1000.00", "99999999999999.00");
+    let (status, body) = owner.upload("huge.csv", "2024-08", &huge).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"], "Amount is too large.");
     let (_, body) = owner.upload("august.csv", "2024-08", "Other,columns").await;
     assert_eq!(body["items"][0]["transactions"], 0);
 
@@ -541,6 +545,28 @@ async fn the_statement_of_a_year_replaces_its_months() {
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert_eq!(body["items"][0]["transactions"], 2);
+    let empty = month.replace("Date,", "Day,");
+    let (status, body) = owner
+        .upload_to(icici, "empty.csv", "2026", empty.as_bytes())
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["items"][0]["transactions"], 0);
+    let uri = format!("/api/v1/accounts/{icici}/statements");
+    let listed = owner.client.get(&uri);
+    let listed = listed.await.ok();
+    let march = listed["statements"].as_array().expect("statements").iter();
+    let march = march
+        .filter(|statement| statement["period"] == "2026-03")
+        .map(id)
+        .next()
+        .expect("march");
+    let sync = format!("/api/v1/accounts/{icici}/statements/{march}/sync");
+    owner.client.post(&sync, json!({})).await.ok();
+    assert_eq!(
+        owner.transactions(icici).await,
+        2,
+        "an empty year hides nothing"
+    );
 
     let years = include_bytes!("../../../../packages/statements/tests/fixtures/files/icici.zip");
     let (status, _) = owner.upload_to(icici, "years.zip", "2025", years).await;

@@ -193,6 +193,20 @@ impl LedgerRepository for SqlxLedgerRepository {
     async fn apply(&self, user: UserId, change: LedgerChange) -> DomainResult<()> {
         let key = "database.transactions.apply.failed";
         let mut transaction = self.pool.begin().await.map_err(failed(key))?;
+        if let Some(id) = change.synced_statement {
+            // Two syncs at once would each add the transactions and remove only the old ones.
+            let import: Option<Option<Uuid>> = sqlx::query_scalar(
+                "SELECT import_id FROM statements WHERE user_id = $1 AND id = $2 FOR UPDATE",
+            )
+            .bind(user.uuid())
+            .bind(id)
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(failed(key))?;
+            if import != Some(change.remove_import) {
+                return Err(stale());
+            }
+        }
         if let Some(id) = change.remove_import {
             sqlx::query(
                 "UPDATE statements SET transactions_synced = false
