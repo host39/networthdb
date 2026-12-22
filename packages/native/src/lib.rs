@@ -7,6 +7,7 @@
 
 mod api;
 mod files;
+mod ipc;
 mod navigation;
 mod secrets;
 

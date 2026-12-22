@@ -5,7 +5,9 @@ use http::{Method, Request, Uri, header};
 use http_body_util::BodyExt;
 use networthdb_device::Device;
 use tauri::State;
-use tauri::ipc::{InvokeBody, Request as Invocation, Response};
+use tauri::ipc::{Request as Invocation, Response};
+
+use crate::ipc::{bytes, header as text};
 
 const METHOD: &str = "x-method";
 const PATH: &str = "x-path";
@@ -33,15 +35,12 @@ pub async fn api(
 }
 
 fn read(invocation: &Invocation<'_>) -> Result<Request<Bytes>, String> {
-    let InvokeBody::Raw(body) = invocation.body() else {
-        return Err("The body of the request is missing.".to_owned());
-    };
+    let body = bytes(invocation.body())?.into_owned();
     let headers = invocation.headers();
-    let text = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
-    let method: Method = text(METHOD)
+    let method: Method = text(invocation, METHOD)
         .and_then(|method| method.parse().ok())
         .ok_or("The method of the request is missing.")?;
-    let path: Uri = text(PATH)
+    let path: Uri = text(invocation, PATH)
         .filter(|path| path.starts_with('/'))
         .and_then(|path| path.parse().ok())
         .ok_or("The path of the request is missing.")?;
@@ -53,7 +52,5 @@ fn read(invocation: &Invocation<'_>) -> Result<Request<Bytes>, String> {
     if let Some(kind) = headers.get(TYPE) {
         request = request.header(header::CONTENT_TYPE, kind);
     }
-    request
-        .body(body.clone().into())
-        .map_err(|error| error.to_string())
+    request.body(body.into()).map_err(|error| error.to_string())
 }
