@@ -1,8 +1,10 @@
 //! Request extractors that fail with the shared error body instead of axum's plain text.
 
+use axum::extract::multipart::{Multipart, MultipartError};
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{FromRequest, Request};
+use axum::extract::{FromRequest, FromRequestParts, Path, Query, Request};
 use axum::http::StatusCode;
+use axum::http::request::Parts;
 use networthdb_contracts::ErrorResponse;
 use networthdb_core::DomainError;
 use serde::de::DeserializeOwned;
@@ -29,18 +31,94 @@ where
     }
 }
 
+/// Query string. Malformed values get a `400` with `code: VALIDATION_ERROR`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct QueryParams<T>(pub T);
+
+impl<S, T> FromRequestParts<S> for QueryParams<T>
+where
+    S: Send + Sync,
+    T: DeserializeOwned,
+{
+    type Rejection = HttpError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        match Query::<T>::from_request_parts(parts, state).await {
+            Ok(Query(value)) => Ok(Self(value)),
+            Err(rejection) => Err(DomainError::validation(rejection.body_text()).into()),
+        }
+    }
+}
+
+/// Path parameters. Malformed ones get a `400` with `code: VALIDATION_ERROR`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PathParams<T>(pub T);
+
+impl<S, T> FromRequestParts<S> for PathParams<T>
+where
+    S: Send + Sync,
+    T: DeserializeOwned + Send,
+{
+    type Rejection = HttpError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        match Path::<T>::from_request_parts(parts, state).await {
+            Ok(Path(value)) => Ok(Self(value)),
+            Err(rejection) => Err(DomainError::validation(rejection.body_text()).into()),
+        }
+    }
+}
+
+/// `multipart/form-data` body.
+#[derive(Debug)]
+pub struct FormBody(pub Multipart);
+
+impl<S: Send + Sync> FromRequest<S> for FormBody {
+    type Rejection = HttpError;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
+        match Multipart::from_request(request, state).await {
+            Ok(form) => Ok(Self(form)),
+            Err(_) => Err(HttpError::Status {
+                status: StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                body: Box::new(ErrorResponse::new(
+                    "Request body must be a form (Content-Type: multipart/form-data).",
+                    "UNSUPPORTED_MEDIA_TYPE",
+                )),
+            }),
+        }
+    }
+}
+
+impl From<MultipartError> for HttpError {
+    fn from(error: MultipartError) -> Self {
+        if error.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            too_large()
+        } else {
+            Self::Domain(DomainError::validation(error.body_text()))
+        }
+    }
+}
+
+fn too_large() -> HttpError {
+    HttpError::Status {
+        status: StatusCode::PAYLOAD_TOO_LARGE,
+        body: Box::new(ErrorResponse::new(
+            "Request body is too large.",
+            "PAYLOAD_TOO_LARGE",
+        )),
+    }
+}
+
 fn reject(rejection: &JsonRejection) -> HttpError {
     match rejection.status() {
-        StatusCode::PAYLOAD_TOO_LARGE => HttpError::Status {
-            status: StatusCode::PAYLOAD_TOO_LARGE,
-            body: ErrorResponse::new("Request body is too large.", "PAYLOAD_TOO_LARGE"),
-        },
+        StatusCode::PAYLOAD_TOO_LARGE => too_large(),
         StatusCode::UNSUPPORTED_MEDIA_TYPE => HttpError::Status {
             status: StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            body: ErrorResponse::new(
+            body: Box::new(ErrorResponse::new(
                 "Request body must be JSON (Content-Type: application/json).",
                 "UNSUPPORTED_MEDIA_TYPE",
-            ),
+            )),
         },
         _ => HttpError::Domain(DomainError::validation(rejection.body_text())),
     }

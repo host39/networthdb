@@ -1,4 +1,5 @@
-//! PostgreSQL schema migrations shared by startup and the manual commands.
+//! PostgreSQL schema migrations shared by startup and the manual commands: rsauth's `auth` schema
+//! first, since the application's tables refer to `auth.users`, then the application's own.
 
 mod command;
 pub mod seed;
@@ -12,6 +13,9 @@ use crate::types::DbPool;
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
 pub async fn prepare(pool: &DbPool, auto_migrate: bool) -> Result<(), BoxError> {
+    if auto_migrate {
+        rsauth::migrate(pool).await?;
+    }
     reconcile(pool, &MIGRATOR, auto_migrate).await?;
     tracing::info!(auto_migrate, "database.migrations.ready");
     Ok(())

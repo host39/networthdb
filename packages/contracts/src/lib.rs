@@ -7,10 +7,50 @@
 //! JSON fields are camelCase on the wire. This crate must not depend on core, database, or
 //! HTTP framework crates.
 
+pub mod accounts;
+pub mod dashboard;
 pub mod envelopes;
 pub mod error;
 pub mod health;
+pub mod rules;
+pub mod statements;
+pub mod taxonomy;
+pub mod transactions;
 
+pub use crate::accounts::{
+    Account, AccountDetails, AccountListItem, AccountType, CreateAccountRequest, MailRules,
+    SystemAccount, TextRules, UpdateAccountRequest,
+};
+pub use crate::dashboard::{
+    AccountAmount, Bucket, Cashflow, Dashboard, NamedAmount, NetWorth, SeriesPoint, TypeAmount,
+};
 pub use crate::envelopes::{DetailsResponse, ListResponse};
 pub use crate::error::ErrorResponse;
 pub use crate::health::{HealthResponse, ReadyResponse, RootResponse};
+pub use crate::rules::{
+    ApplyReport, ApplyRulesRequest, CreateRuleGroupRequest, CreateRuleRequest, Rule, RuleGroup,
+    RuleTest, UpdateRuleGroupRequest, UpdateRuleRequest,
+};
+pub use crate::statements::{
+    BalanceGap, BalanceStatus, CalendarYear, CoverageGap, CoverageSegment, Statement,
+    StatementFile, StatementOverview, UploadOutcome, YearLayout,
+};
+pub use crate::taxonomy::{
+    Category, CreateCategoryRequest, CreateTagRequest, RenameRequest, Tag, TaxonomyRef,
+};
+pub use crate::transactions::{
+    Balance, BatchTransactionsRequest, DeleteTransactionsRequest, DeletedTransactions,
+    RangeSummary, Transaction, TransactionImport, TransactionInput, TransactionParty,
+    TransactionUpdate, UpdateTransactionsRequest, UpdatedTransactions,
+};
+
+use serde::{Deserialize, Deserializer};
+
+/// Reads a field that is present, so `null` (clear it) differs from a missing field (keep it).
+fn nullable<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(deserializer).map(Some)
+}

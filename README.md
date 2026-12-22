@@ -26,7 +26,7 @@ make dev            # Postgres, API on :3000 + web on :4000
 
 The API applies pending PostgreSQL migrations before listening. For manual deployment, see [migration settings](./docs/deployment-container.md#migrations).
 
-Open <http://localhost:4000>. The home page calls the API's `/health` endpoint and shows its status. In `local`, the OpenAPI document is at <http://localhost:3000/doc> and Swagger UI at <http://localhost:3000/ui>.
+Open <http://localhost:4000>. The web app is still the template's page, which calls the API's `/health` endpoint and shows its status. In `local`, the OpenAPI document is at <http://localhost:3000/doc> and Swagger UI at <http://localhost:3000/ui>.
 
 For a single app:
 
@@ -72,10 +72,12 @@ See [local checks](CLAUDE.md#local-checks) for Postgres and Bruno integration te
 | Path | Package | Responsibility |
 | --- | --- | --- |
 | `apps/api` | `networthdb-api` | axum HTTP server, composition root, OpenAPI routes and manual migration command |
+| `apps/import` | `networthdb-import` | Copies the data of the Node app, once ([how](./docs/import.md)) |
 | `apps/web` | `@networthdb/web` | Rsbuild and React Router SPA |
 | `packages/core` | `networthdb-core` | Domain entities, services, ports, shared errors and types |
 | `packages/database` | `networthdb-database` | Postgres pool, env, migrations, seed, sqlx repositories |
-| `packages/middleware` | `networthdb-middleware` | CORS, auth guard (real authentication: rsauth, [ADR-005](./docs/adr/005-authentication-with-rsauth.md)), error handler, request id, request logger |
+| `packages/middleware` | `networthdb-middleware` | CORS, the rsauth adapter ([ADR-005](./docs/adr/005-authentication-with-rsauth.md)), error handler, request id, request logger |
+| `packages/security` | `networthdb-security` | Seals secrets and statement files with the server key |
 | `packages/logger` | `networthdb-logger` | tracing subscriber (readable locally, JSON elsewhere) |
 | `packages/contracts` | `networthdb-contracts` + `@networthdb/contracts` | Shared DTOs: OpenAPI schemas, TypeScript bindings, Zod schemas |
 
@@ -90,12 +92,14 @@ See [docs/env.md](./docs/env.md) for the full reference. `make setup` copies `ap
 ## Documentation
 
 - **Product**: [idea](./docs/product/idea.md) and [requirements](./docs/product/requirements.md)
-- **Move from the Node app**: [docs/parity.md](./docs/parity.md)
+- **Move from the Node app**: [workflow inventory](./docs/parity.md) and [import](./docs/import.md)
 - **Architecture**: [docs/adr/001-domain-driven-design.md](./docs/adr/001-domain-driven-design.md) (layering, dependency rules, adding a domain end to end)
 - **Rust backend stack**: [docs/adr/003-rust-backend-stack.md](./docs/adr/003-rust-backend-stack.md)
 - **Contracts shared with the web app**: [docs/adr/004-contracts-and-type-sharing.md](./docs/adr/004-contracts-and-type-sharing.md)
 - **Migrations and seed**: [docs/adr/002-database-migrations-and-seed.md](./docs/adr/002-database-migrations-and-seed.md)
-- **Authentication**: [docs/adr/005-authentication-with-rsauth.md](./docs/adr/005-authentication-with-rsauth.md) (use rsauth, never hand-rolled auth)
+- **Authentication**: [docs/adr/005-authentication-with-rsauth.md](./docs/adr/005-authentication-with-rsauth.md)
+- **Ledger**: [docs/adr/006-ledger-without-summaries.md](./docs/adr/006-ledger-without-summaries.md)
+- **Secrets at rest**: [docs/adr/007-secrets-sealed-on-the-server.md](./docs/adr/007-secrets-sealed-on-the-server.md)
 - **Environment variables**: [docs/env.md](./docs/env.md)
 - **OpenAPI / Swagger**: [docs/openapi.md](./docs/openapi.md)
 - [Deploy the API container](./docs/deployment-container.md) with PostgreSQL and a reverse proxy for TLS

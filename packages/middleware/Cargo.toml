@@ -8,9 +8,11 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-axum = { workspace = true }
+axum = { workspace = true, features = ["multipart"] }
 networthdb-contracts = { workspace = true }
 networthdb-core = { workspace = true }
+# The guard's caller and the error mapping (`auth.rs`).
+rsauth = { workspace = true, features = ["axum"] }
 serde = { workspace = true }
 tokio = { workspace = true }
 tower-http = { workspace = true, features = ["cors"] }

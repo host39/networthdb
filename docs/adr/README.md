@@ -15,3 +15,6 @@ To add a new ADR:
 - [003 - Rust Backend Stack](./003-rust-backend-stack.md)
 - [004 - Contracts and Type Sharing](./004-contracts-and-type-sharing.md)
 - [005 - Authentication With rsauth](./005-authentication-with-rsauth.md)
+- [006 - Ledger Without Summary Tables](./006-ledger-without-summaries.md)
+- [007 - Secrets Sealed on the Server](./007-secrets-sealed-on-the-server.md)
+- [008 - Import From the Node App](./008-import-from-the-node-app.md)

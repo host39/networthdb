@@ -1,0 +1,11 @@
+DROP TABLE client_settings;
+DROP TABLE statement_files;
+DROP TABLE statements;
+DROP TABLE rules;
+DROP TABLE rule_groups;
+DROP TABLE transaction_tags;
+DROP TABLE transactions;
+DROP TABLE transaction_imports;
+DROP TABLE tags;
+DROP TABLE categories;
+DROP TABLE accounts;

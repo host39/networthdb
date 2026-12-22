@@ -27,6 +27,10 @@ impl Env {
         std::env::vars().collect()
     }
 
+    pub fn vars(&self) -> &HashMap<String, String> {
+        &self.0
+    }
+
     pub fn get(&self, name: &str) -> Option<&str> {
         self.0
             .get(name)

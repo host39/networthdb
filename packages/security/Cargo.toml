@@ -1,0 +1,19 @@
+[package]
+name = "networthdb-security"
+description = "Seals what the database must not hold in the clear."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+aes-gcm = { workspace = true, features = ["zeroize"] }
+base64 = { workspace = true }
+getrandom = { workspace = true }
+networthdb-core = { workspace = true }
+thiserror = { workspace = true }
+zeroize = { workspace = true }
+
+[lints]
+workspace = true

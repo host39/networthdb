@@ -23,9 +23,11 @@ Dependencies point inward: adapters depend on the domain, never the reverse. See
 | `packages/core` (`networthdb-core`) | Entities, services, repository traits (ports), `DomainError`, shared types | `axum`, `sqlx`, `utoipa`, `tower*`, `hyper`, database, contracts, middleware, logger, apps |
 | `packages/database` (`networthdb-database`) | Postgres pool, env parsing, migrations, seed, sqlx repositories | apps, middleware, `axum`, `utoipa` |
 | `packages/contracts` (`networthdb-contracts` + `@networthdb/contracts`) | Request/response DTOs, OpenAPI schemas, TS bindings, Zod schemas | database, apps, `axum`, `sqlx` |
-| `packages/middleware` (`networthdb-middleware`) | CORS, auth guard, error handler, request id, request logger, `JsonBody` | database, `sqlx` |
+| `packages/middleware` (`networthdb-middleware`) | CORS, the rsauth adapter, error handler, request id, request logger, `JsonBody` | database, `sqlx` |
+| `packages/security` (`networthdb-security`) | Sealing of secrets with the server key | HTTP, database, apps |
 | `packages/logger` (`networthdb-logger`) | tracing subscriber setup | database, `sqlx` |
 | `apps/api` (`networthdb-api`) | Composition root, OpenAPI routes, entrypoints | (may use every crate above) |
+| `apps/import` (`networthdb-import`) | One-time copy of the Node app's data through the core's ports | `apps/api`, contracts, middleware, `axum` |
 | `apps/web` (`@networthdb/web`) | API clients, pages, components | Server internals. Use HTTP and `@networthdb/contracts` for product DTOs. See [ADR-005](../../../docs/adr/005-authentication-with-rsauth.md) for provider DTOs. |
 
 `boundaries.config.mjs` encodes these rules; `pnpm boundaries` checks them against `cargo metadata`. Read each rule's `comment` when unsure.

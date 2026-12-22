@@ -26,10 +26,12 @@ use crate::request_id;
 pub enum HttpError {
     /// A domain or infrastructure failure from a service.
     Domain(DomainError),
+    /// A refusal of rsauth, which answers with the same error body.
+    Auth(Box<rsauth::HttpError>),
     /// A transport-level rejection (for example an oversized body) with a ready-made body.
     Status {
         status: StatusCode,
-        body: ErrorResponse,
+        body: Box<ErrorResponse>,
     },
 }
 
@@ -41,12 +43,19 @@ impl From<DomainError> for HttpError {
 
 impl IntoResponse for HttpError {
     fn into_response(self) -> Response {
-        let (status, mut body) = match &self {
-            Self::Domain(error) => (status_code(error), format_error(error)),
-            Self::Status { status, body } => (*status, body.clone()),
+        let (status, mut body) = match self {
+            Self::Auth(error) => return error.into_response(),
+            Self::Domain(error) => {
+                let (status, body) = (status_code(&error), format_error(&error));
+                log(&error.to_string(), error.source(), status, &body);
+                (status, body)
+            }
+            Self::Status { status, body } => {
+                log(&body.error, None, status, &body);
+                (status, *body)
+            }
         };
         body.request_id = request_id::current();
-        log(&self, status, &body);
         (status, Json(body)).into_response()
     }
 }
@@ -55,7 +64,7 @@ impl IntoResponse for HttpError {
 pub async fn not_found() -> Response {
     HttpError::Status {
         status: StatusCode::NOT_FOUND,
-        body: ErrorResponse::new("Not found", "NOT_FOUND"),
+        body: Box::new(ErrorResponse::new("Not found", "NOT_FOUND")),
     }
     .into_response()
 }
@@ -89,18 +98,19 @@ fn format_error(error: &DomainError) -> ErrorResponse {
     }
 }
 
-fn log(error: &HttpError, status: StatusCode, body: &ErrorResponse) {
+fn log(
+    reason: &str,
+    source: Option<&(dyn std::error::Error + 'static)>,
+    status: StatusCode,
+    body: &ErrorResponse,
+) {
     let status_code = status.as_u16();
     let code = body.code.as_deref();
-    let request_id = body.request_id.as_deref();
+    let request_id = request_id::current();
+    let request_id = request_id.as_deref();
 
     if status.is_server_error() {
-        let (reason, source) = match error {
-            HttpError::Domain(error) => {
-                (error.to_string(), error.source().map(ToString::to_string))
-            }
-            HttpError::Status { body, .. } => (body.error.clone(), None),
-        };
+        let source = source.map(ToString::to_string);
         tracing::error!(
             status = status_code,
             code,
@@ -113,7 +123,7 @@ fn log(error: &HttpError, status: StatusCode, body: &ErrorResponse) {
         tracing::warn!(
             status = status_code,
             code,
-            reason = body.error,
+            reason,
             request_id,
             "middleware.error.client"
         );

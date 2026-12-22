@@ -45,18 +45,20 @@ mod tests {
 
     #[tokio::test]
     async fn serves_the_openapi_document() {
-        let response = get(app(), "/doc").await;
+        let response = get(app().await, "/doc").await;
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.body["info"]["title"], "NetworthDB API");
         assert_eq!(response.body["info"]["license"]["name"], "AGPL-3.0-only");
         assert!(response.body["paths"]["/health/ready"].is_object());
+        assert!(response.body["paths"]["/api/v1/accounts/{accountId}/transactions"].is_object());
+        assert!(response.body["paths"]["/api/auth/opaque/login/start"].is_object());
         assert!(response.body["components"]["schemas"]["ErrorResponse"].is_object());
     }
 
     #[tokio::test]
     async fn serves_swagger_ui_from_the_binary() {
         for path in ["/ui/", "/ui/swagger-ui-bundle.js", "/ui/swagger-ui.css"] {
-            let response = get(app(), path).await;
+            let response = get(app().await, path).await;
             assert_eq!(response.status, StatusCode::OK, "{path}");
             assert_eq!(response.headers[CONTENT_SECURITY_POLICY], SWAGGER_UI_POLICY);
         }
@@ -74,7 +76,7 @@ mod tests {
                 ..config()
             };
             for path in ["/doc", "/ui", "/ui/"] {
-                let response = get(app_with(settings.clone(), None), path).await;
+                let response = get(app_with(settings.clone()).await, path).await;
                 assert_eq!(response.status, StatusCode::NOT_FOUND, "{path}");
             }
         }

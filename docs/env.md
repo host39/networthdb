@@ -19,7 +19,7 @@ Invalid or missing variables stop the process with a dotted key and every offend
 | `HOST` | No | `127.0.0.1` | Bind address (`0.0.0.0` in containers) |
 | `PORT` | No | `3000` | HTTP port |
 | `LOG_LEVEL` | No | `info` | `debug`, `info`, `warn`, or `error` |
-| `AUTH_DISABLED` | No | `true` for `local`, else `false` | `true` accepts every request (`NoopTokenVerifier`); `false` uses the configured `TokenVerifier`. Refused outside `local` |
+| `SECRET_KEY` | Yes | none | Seals account numbers, file passwords and statement files: 32 bytes as base64 (`openssl rand -base64 32`). The sample's key is refused outside `local`. Losing it loses those values, so back it up apart from the database ([ADR-007](./adr/007-secrets-sealed-on-the-server.md)) |
 | `CORS_ALLOWED_ORIGINS` | No | none | Comma-separated origins browsers may call from, each exactly as the browser sends it: scheme, host, and a port unless it is the default (`https://app.example.com`, `tauri://localhost`). No wildcards, paths, or trailing slashes; an entry in another form stops the server at startup. `http://localhost` and `http://127.0.0.1` on any port are always allowed in `local` |
 | `AUTO_MIGRATE` | No | `true` | Apply pending migrations before listening. `false` requires [manually applied migrations](./deployment-container.md#migrations) and only verifies their history |
 | `DB_HOST` | Yes | none | Postgres host |
@@ -50,17 +50,27 @@ The manual commands and `seed` use the database connection settings above. Only 
 
 ## Authentication
 
-| `AUTH_DISABLED` | Behavior |
-| --- | --- |
-| `true` (default for `local`, refused elsewhere) | `NoopTokenVerifier`: every route passes; the caller is `dev-user` |
-| `false` | `RejectingTokenVerifier` placeholder: returns `401` until you wire a real provider |
+Sign-in is [rsauth](https://github.com/atb00ker/rsauth) ([ADR-005](./adr/005-authentication-with-rsauth.md)). Its routes are under `/api/auth` and `/api/admin`; every `/api/v1` route needs `Authorization: Bearer <session token>`. The first account becomes the administrator with the setup token. These are the settings you need; the [rsauth reference](https://github.com/atb00ker/rsauth/blob/main/docs/reference.md) has the rest.
 
-For applications that need sign-in, follow [ADR-005](./adr/005-authentication-with-rsauth.md) to integrate rsauth.
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `AUTH_OPAQUE_SETUP` | Yes | none | Server setup of password sign-in. `server opaque-setup` prints a new one. Every password depends on it, so keep it for good and back it up |
+| `AUTH_ENCRYPTION_KEY` | Yes | none | Seals display names: 32 bytes as base64url (`openssl rand -base64 32 \| tr '+/' '-_' \| tr -d '='`) |
+| `AUTH_SETUP_TOKEN` | No | random, logged once at startup | Makes the first account the administrator |
+| `AUTH_REGISTRATION` | No | `off` | Sign-ups after the first account: `off`, `pending` (an administrator approves) or `open` |
+| `AUTH_OPAQUE_ENROLL_HOURS` | No | `72` | How long an enrollment token is valid |
+| `AUTH_TRUSTED_PROXIES` | Behind a proxy | none | Addresses of the reverse proxy. Without it every client shares one address in the rate limits |
 
-Public routes (no token required): `/`, `/health`, `/health/ready`. In `local`, `/doc` and `/ui` are open too; elsewhere they do not exist ([OpenAPI](./openapi.md)).
+The values in `.env.sample` are public. Make your own for every installation.
+
+Public routes (no token required): `/`, `/health`, `/health/ready` and the sign-in routes of rsauth. In `local`, `/doc` and `/ui` are open too; elsewhere they do not exist ([OpenAPI](./openapi.md)).
 
 ## Web (`apps/web/.env.local`)
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `PUBLIC_API_URL` | No | `http://localhost:3000` | Base URL for API requests from the browser (inlined at build time) |
+
+## Import
+
+The [import](./import.md) reads the variables of the API and its own `SOURCE_*` variables.

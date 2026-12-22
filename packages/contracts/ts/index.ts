@@ -2,18 +2,111 @@
 // of truth: `make contracts` regenerates the types in `ts/generated/`, and each schema below must
 // satisfy its generated type, so drift fails `pnpm type-check`.
 
+import type { Account } from "@contracts/generated/Account";
+import type { AccountAmount } from "@contracts/generated/AccountAmount";
+import type { AccountDetails } from "@contracts/generated/AccountDetails";
+import type { AccountListItem } from "@contracts/generated/AccountListItem";
+import type { AccountType } from "@contracts/generated/AccountType";
+import type { ApplyReport } from "@contracts/generated/ApplyReport";
+import type { Balance } from "@contracts/generated/Balance";
+import type { BalanceGap } from "@contracts/generated/BalanceGap";
+import type { BalanceStatus } from "@contracts/generated/BalanceStatus";
+import type { Bucket } from "@contracts/generated/Bucket";
+import type { CalendarYear } from "@contracts/generated/CalendarYear";
+import type { Cashflow } from "@contracts/generated/Cashflow";
+import type { Category } from "@contracts/generated/Category";
+import type { CoverageGap } from "@contracts/generated/CoverageGap";
+import type { CoverageSegment } from "@contracts/generated/CoverageSegment";
+import type { Dashboard } from "@contracts/generated/Dashboard";
+import type { DeletedTransactions } from "@contracts/generated/DeletedTransactions";
 import type { ErrorResponse } from "@contracts/generated/ErrorResponse";
 import type { HealthResponse } from "@contracts/generated/HealthResponse";
+import type { MailRules } from "@contracts/generated/MailRules";
+import type { NamedAmount } from "@contracts/generated/NamedAmount";
+import type { NetWorth } from "@contracts/generated/NetWorth";
+import type { RangeSummary } from "@contracts/generated/RangeSummary";
 import type { ReadyResponse } from "@contracts/generated/ReadyResponse";
 import type { RootResponse } from "@contracts/generated/RootResponse";
+import type { Rule } from "@contracts/generated/Rule";
+import type { RuleGroup } from "@contracts/generated/RuleGroup";
+import type { RuleTest } from "@contracts/generated/RuleTest";
+import type { SeriesPoint } from "@contracts/generated/SeriesPoint";
+import type { Statement } from "@contracts/generated/Statement";
+import type { StatementFile } from "@contracts/generated/StatementFile";
+import type { StatementOverview } from "@contracts/generated/StatementOverview";
+import type { SystemAccount } from "@contracts/generated/SystemAccount";
+import type { Tag } from "@contracts/generated/Tag";
+import type { TaxonomyRef } from "@contracts/generated/TaxonomyRef";
+import type { TextRules } from "@contracts/generated/TextRules";
+import type { Transaction } from "@contracts/generated/Transaction";
+import type { TransactionImport } from "@contracts/generated/TransactionImport";
+import type { TransactionParty } from "@contracts/generated/TransactionParty";
+import type { TypeAmount } from "@contracts/generated/TypeAmount";
+import type { UpdatedTransactions } from "@contracts/generated/UpdatedTransactions";
+import type { UploadOutcome } from "@contracts/generated/UploadOutcome";
+import type { YearLayout } from "@contracts/generated/YearLayout";
 import { z } from "zod";
 
+export type { Account } from "@contracts/generated/Account";
+export type { AccountAmount } from "@contracts/generated/AccountAmount";
+export type { AccountDetails } from "@contracts/generated/AccountDetails";
+export type { AccountListItem } from "@contracts/generated/AccountListItem";
+export type { AccountType } from "@contracts/generated/AccountType";
+export type { ApplyReport } from "@contracts/generated/ApplyReport";
+export type { ApplyRulesRequest } from "@contracts/generated/ApplyRulesRequest";
+export type { Balance } from "@contracts/generated/Balance";
+export type { BalanceGap } from "@contracts/generated/BalanceGap";
+export type { BalanceStatus } from "@contracts/generated/BalanceStatus";
+export type { BatchTransactionsRequest } from "@contracts/generated/BatchTransactionsRequest";
+export type { Bucket } from "@contracts/generated/Bucket";
+export type { CalendarYear } from "@contracts/generated/CalendarYear";
+export type { Cashflow } from "@contracts/generated/Cashflow";
+export type { Category } from "@contracts/generated/Category";
+export type { CoverageGap } from "@contracts/generated/CoverageGap";
+export type { CoverageSegment } from "@contracts/generated/CoverageSegment";
+export type { CreateAccountRequest } from "@contracts/generated/CreateAccountRequest";
+export type { CreateCategoryRequest } from "@contracts/generated/CreateCategoryRequest";
+export type { CreateRuleGroupRequest } from "@contracts/generated/CreateRuleGroupRequest";
+export type { CreateRuleRequest } from "@contracts/generated/CreateRuleRequest";
+export type { CreateTagRequest } from "@contracts/generated/CreateTagRequest";
+export type { Dashboard } from "@contracts/generated/Dashboard";
+export type { DeletedTransactions } from "@contracts/generated/DeletedTransactions";
+export type { DeleteTransactionsRequest } from "@contracts/generated/DeleteTransactionsRequest";
 export type { DetailsResponse } from "@contracts/generated/DetailsResponse";
 export type { ErrorResponse } from "@contracts/generated/ErrorResponse";
 export type { HealthResponse } from "@contracts/generated/HealthResponse";
 export type { ListResponse } from "@contracts/generated/ListResponse";
+export type { MailRules } from "@contracts/generated/MailRules";
+export type { NamedAmount } from "@contracts/generated/NamedAmount";
+export type { NetWorth } from "@contracts/generated/NetWorth";
+export type { RangeSummary } from "@contracts/generated/RangeSummary";
 export type { ReadyResponse } from "@contracts/generated/ReadyResponse";
+export type { RenameRequest } from "@contracts/generated/RenameRequest";
 export type { RootResponse } from "@contracts/generated/RootResponse";
+export type { Rule } from "@contracts/generated/Rule";
+export type { RuleGroup } from "@contracts/generated/RuleGroup";
+export type { RuleTest } from "@contracts/generated/RuleTest";
+export type { SeriesPoint } from "@contracts/generated/SeriesPoint";
+export type { Statement } from "@contracts/generated/Statement";
+export type { StatementFile } from "@contracts/generated/StatementFile";
+export type { StatementOverview } from "@contracts/generated/StatementOverview";
+export type { SystemAccount } from "@contracts/generated/SystemAccount";
+export type { Tag } from "@contracts/generated/Tag";
+export type { TaxonomyRef } from "@contracts/generated/TaxonomyRef";
+export type { TextRules } from "@contracts/generated/TextRules";
+export type { Transaction } from "@contracts/generated/Transaction";
+export type { TransactionImport } from "@contracts/generated/TransactionImport";
+export type { TransactionInput } from "@contracts/generated/TransactionInput";
+export type { TransactionParty } from "@contracts/generated/TransactionParty";
+export type { TransactionUpdate } from "@contracts/generated/TransactionUpdate";
+export type { TypeAmount } from "@contracts/generated/TypeAmount";
+export type { UpdateAccountRequest } from "@contracts/generated/UpdateAccountRequest";
+export type { UpdatedTransactions } from "@contracts/generated/UpdatedTransactions";
+export type { UpdateRuleGroupRequest } from "@contracts/generated/UpdateRuleGroupRequest";
+export type { UpdateRuleRequest } from "@contracts/generated/UpdateRuleRequest";
+export type { UpdateTransactionsRequest } from "@contracts/generated/UpdateTransactionsRequest";
+export type { UploadOutcome } from "@contracts/generated/UploadOutcome";
+export type { YearLayout } from "@contracts/generated/YearLayout";
 
 export const REQUEST_ID_HEADER = "X-Request-Id";
 
@@ -37,6 +130,303 @@ export const errorResponseSchema = z.object({
   details: z.record(z.string(), z.json()).optional(),
   requestId: z.string().optional(),
 }) satisfies z.ZodType<ErrorResponse>;
+
+export const accountTypeSchema = z.enum([
+  "bank",
+  "credit_card",
+  "loan",
+  "stocks",
+  "bonds",
+  "mutual_funds",
+  "unknown",
+  "revenue",
+  "expense",
+  "tumbler",
+]) satisfies z.ZodType<AccountType>;
+
+export const accountSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  accountType: accountTypeSchema,
+  bank: z.string(),
+  variant: z.string().nullable(),
+  openingDate: z.string(),
+  closingDate: z.string().nullable(),
+  accountNumber: z.string(),
+  hasPasswords: z.boolean(),
+  hasMailSettings: z.boolean(),
+  hasStatementRules: z.boolean(),
+}) satisfies z.ZodType<Account>;
+
+export const accountAmountSchema = z.object({
+  accountId: z.string(),
+  label: z.string(),
+  accountType: accountTypeSchema,
+  amount: z.number().int(),
+  transactionCount: z.number().int(),
+}) satisfies z.ZodType<AccountAmount>;
+
+export const mailRulesSchema = z.object({
+  subjects: z.array(z.string()),
+  bodyContains: z.array(z.string()),
+  fromAddresses: z.array(z.string()),
+}) satisfies z.ZodType<MailRules>;
+
+export const textRulesSchema = z.object({
+  textContains: z.array(z.string()),
+  textNotContains: z.array(z.string()),
+}) satisfies z.ZodType<TextRules>;
+
+export const accountDetailsSchema = accountSchema.extend({
+  passwords: z.array(z.string()),
+  mail: mailRulesSchema.nullable(),
+  statement: textRulesSchema.nullable(),
+  id: z.string(),
+}) satisfies z.ZodType<AccountDetails>;
+
+export const accountListItemSchema = accountSchema.extend({
+  currentBalance: z.number().int(),
+  id: z.string(),
+}) satisfies z.ZodType<AccountListItem>;
+
+export const applyReportSchema = z.object({
+  matched: z.number().int(),
+  mutated: z.number().int(),
+  deleted: z.number().int(),
+  skipped: z.number().int(),
+  accountIds: z.array(z.string()),
+  earliestDate: z.string().nullable(),
+  warnings: z.array(z.string()),
+  dryRun: z.boolean(),
+}) satisfies z.ZodType<ApplyReport>;
+
+export const balanceSchema = z.object({
+  on: z.string(),
+  balance: z.number().int(),
+}) satisfies z.ZodType<Balance>;
+
+export const balanceStatusSchema = z.enum([
+  "matched",
+  "mismatched",
+  "discontinuity",
+]) satisfies z.ZodType<BalanceStatus>;
+
+export const balanceGapSchema = z.object({
+  month: z.string(),
+  status: balanceStatusSchema,
+}) satisfies z.ZodType<BalanceGap>;
+
+export const bucketSchema = z.enum(["day", "week", "month"]) satisfies z.ZodType<Bucket>;
+
+export const calendarYearSchema = z.object({
+  year: z.string(),
+  months: z.array(z.string()),
+}) satisfies z.ZodType<CalendarYear>;
+
+export const cashflowSchema = z.object({
+  income: z.number().int(),
+  spend: z.number().int(),
+  net: z.number().int(),
+  transfer: z.number().int(),
+  incomeCount: z.number().int(),
+  spendCount: z.number().int(),
+  transferCount: z.number().int(),
+  uncategorizedSpend: z.number().int(),
+  uncategorizedSpendCount: z.number().int(),
+  unknownCounterpart: z.number().int(),
+  unknownCounterpartCount: z.number().int(),
+}) satisfies z.ZodType<Cashflow>;
+
+export const categorySchema = z.object({
+  id: z.string(),
+  parentId: z.string().nullable(),
+  name: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}) satisfies z.ZodType<Category>;
+
+export const coverageGapSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  balancesMatch: z.boolean().nullable(),
+}) satisfies z.ZodType<CoverageGap>;
+
+export const coverageSegmentSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  approximate: z.boolean(),
+}) satisfies z.ZodType<CoverageSegment>;
+
+export const namedAmountSchema = z.object({
+  id: z.string().nullable(),
+  name: z.string(),
+  parentId: z.string().nullable(),
+  amount: z.number().int(),
+  transactionCount: z.number().int(),
+}) satisfies z.ZodType<NamedAmount>;
+
+export const typeAmountSchema = z.object({
+  accountType: accountTypeSchema,
+  amount: z.number().int(),
+}) satisfies z.ZodType<TypeAmount>;
+
+export const netWorthSchema = z.object({
+  opening: z.number().int(),
+  closing: z.number().int(),
+  change: z.number().int(),
+  byType: z.array(typeAmountSchema),
+}) satisfies z.ZodType<NetWorth>;
+
+export const seriesPointSchema = z.object({
+  bucketStart: z.string(),
+  income: z.number().int(),
+  spend: z.number().int(),
+}) satisfies z.ZodType<SeriesPoint>;
+
+export const dashboardSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  bucket: bucketSchema,
+  cashflow: cashflowSchema,
+  spendByCategory: z.array(namedAmountSchema),
+  spendBySubcategory: z.array(namedAmountSchema),
+  spendByAccount: z.array(accountAmountSchema),
+  incomeByCategory: z.array(namedAmountSchema),
+  series: z.array(seriesPointSchema),
+  netWorth: netWorthSchema,
+}) satisfies z.ZodType<Dashboard>;
+
+export const deletedTransactionsSchema = z.object({
+  deleted: z.number().int(),
+}) satisfies z.ZodType<DeletedTransactions>;
+
+export const rangeSummarySchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  opening: z.number().int(),
+  closing: z.number().int(),
+  amountCredit: z.number().int(),
+  amountDebit: z.number().int(),
+  transactionCount: z.number().int(),
+}) satisfies z.ZodType<RangeSummary>;
+
+export const ruleSchema = z.object({
+  id: z.string(),
+  groupId: z.string(),
+  sortOrder: z.number().int(),
+  active: z.boolean(),
+  stopProcessing: z.boolean(),
+  runOnCreate: z.boolean(),
+  title: z.string(),
+  description: z.string().nullable(),
+  when: z.json(),
+  actions: z.array(z.json()),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}) satisfies z.ZodType<Rule>;
+
+export const ruleGroupSchema = z.object({
+  id: z.string(),
+  sortOrder: z.number().int(),
+  active: z.boolean(),
+  title: z.string(),
+  description: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}) satisfies z.ZodType<RuleGroup>;
+
+export const ruleTestSchema = z.object({
+  matched: z.boolean(),
+  actions: z.array(z.json()),
+  warnings: z.array(z.string()),
+}) satisfies z.ZodType<RuleTest>;
+
+export const statementFileSchema = z.object({
+  format: z.string(),
+  size: z.number().int(),
+}) satisfies z.ZodType<StatementFile>;
+
+export const statementSchema = z.object({
+  id: z.string(),
+  period: z.string(),
+  from: z.string(),
+  to: z.string(),
+  approximate: z.boolean(),
+  openingBalance: z.number().int().nullable(),
+  closingBalance: z.number().int().nullable(),
+  transactionsSynced: z.boolean(),
+  importId: z.string().nullable(),
+  files: z.array(statementFileSchema),
+}) satisfies z.ZodType<Statement>;
+
+export const yearLayoutSchema = z.enum(["calendar", "fiscal"]) satisfies z.ZodType<YearLayout>;
+
+export const statementOverviewSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  layout: yearLayoutSchema,
+  years: z.array(calendarYearSchema),
+  statements: z.array(statementSchema),
+  segments: z.array(coverageSegmentSchema),
+  gaps: z.array(coverageGapSchema),
+  coveredMonths: z.array(z.string()),
+  balanceGaps: z.array(balanceGapSchema),
+}) satisfies z.ZodType<StatementOverview>;
+
+export const systemAccountSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  accountType: accountTypeSchema,
+}) satisfies z.ZodType<SystemAccount>;
+
+export const tagSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}) satisfies z.ZodType<Tag>;
+
+export const taxonomyRefSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+}) satisfies z.ZodType<TaxonomyRef>;
+
+export const transactionPartySchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  accountType: accountTypeSchema,
+}) satisfies z.ZodType<TransactionParty>;
+
+export const transactionSchema = z.object({
+  id: z.string(),
+  date: z.string(),
+  amount: z.number().int(),
+  source: transactionPartySchema,
+  destination: transactionPartySchema,
+  description: z.string(),
+  refNo: z.string().nullable(),
+  importId: z.string().nullable(),
+  category: taxonomyRefSchema.nullable(),
+  subcategory: taxonomyRefSchema.nullable(),
+  tags: z.array(taxonomyRefSchema),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}) satisfies z.ZodType<Transaction>;
+
+export const transactionImportSchema = z.object({
+  id: z.string(),
+  accountId: z.string(),
+  createdAt: z.string(),
+}) satisfies z.ZodType<TransactionImport>;
+
+export const updatedTransactionsSchema = z.object({
+  updated: z.number().int(),
+}) satisfies z.ZodType<UpdatedTransactions>;
+
+export const uploadOutcomeSchema = z.object({
+  statement: statementSchema,
+  transactions: z.number().int().nullable(),
+}) satisfies z.ZodType<UploadOutcome>;
 
 /** `{ items, total }` list envelope around `item`. */
 export function listResponseSchema<T extends z.ZodType>(item: T) {

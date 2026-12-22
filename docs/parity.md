@@ -7,10 +7,10 @@ What the Node app did, what the Rust service does with it, and which records pro
 | Requirement ([requirements.md](product/requirements.md)) | Covered by |
 | --- | --- |
 | Inventory the workflows of the Node app and use them as the baseline | This document ([#3](https://github.com/host39/networthdb/issues/3)) |
-| Existing financial information stays available and recognizable | Import and its reconciliation report ([#4](https://github.com/host39/networthdb/issues/4)) |
-| Accounts, statements, calculations and summaries match the current app | Parity fixtures ([#5](https://github.com/host39/networthdb/issues/5)); a check against the real data before the switch ([#6](https://github.com/host39/networthdb/issues/6)) |
+| Existing financial information stays available and recognizable | [Import](./import.md) and its reconciliation report |
+| Accounts, statements, calculations and summaries match the current app | Parity tests with the figures of the Node app's own tests; a check against the real data before the switch ([#6](https://github.com/host39/networthdb/issues/6)) |
 | Intentional behavior changes are product decisions | [Intentional Differences](#intentional-differences) |
-| RSAuth protects the app, and signing in reaches the owner's information | Service ([#4](https://github.com/host39/networthdb/issues/4)), web app ([#6](https://github.com/host39/networthdb/issues/6)) |
+| RSAuth protects the app, and signing in reaches the owner's information | Service, web app ([#6](https://github.com/host39/networthdb/issues/6)) |
 | Financial information stays private during the check | The import only reads its source and prints counts and differences; tests use made-up data |
 | No temporary compatibility layer | None is built; the Rust service replaces the Node app |
 | No new budget, reporting or bank integration roadmap | Out of scope; new ideas need their own issue |
@@ -20,18 +20,18 @@ What the Node app did, what the Rust service does with it, and which records pro
 
 | Workflow | `v1` source | In Rust |
 | --- | --- | --- |
-| Accounts of six kinds (bank, credit card, loan, stocks, bonds, mutual funds), open or closed, with search, sort and current balance | `core/src/domains/account` | [#5](https://github.com/host39/networthdb/issues/5) |
-| System accounts (Unknown, Revenue, Expense, Tumbler), one of each per person | `core/src/domains/account/helpers.ts` | [#5](https://github.com/host39/networthdb/issues/5) |
-| Account secrets: file passwords, mail rules, text rules | `core/src/domains/account/entities` | [#5](https://github.com/host39/networthdb/issues/5) |
-| Transactions between two accounts, filters, single, batch and bulk changes | `core/src/domains/account/transactions` | [#5](https://github.com/host39/networthdb/issues/5) |
-| Balance on a date and summary of a range | same | [#5](https://github.com/host39/networthdb/issues/5) |
-| Categories (two levels) and tags | `core/src/domains/account/taxonomy` | [#5](https://github.com/host39/networthdb/issues/5) |
-| Transaction rules, on new rows and on demand, with a dry run and a test | `core/src/domains/account/rules` | [#5](https://github.com/host39/networthdb/issues/5) |
-| Dashboard: cash flow, spending, income, series, net worth | `core/src/domains/account/dashboard` | [#5](https://github.com/host39/networthdb/issues/5) |
-| Statement files: upload, download, months covered, gaps and balance mismatches | `statements/src/storage`, `statements/src/pipeline/stages/metadata` | [#5](https://github.com/host39/networthdb/issues/5) |
-| Statement transactions CSV into the ledger, replacing the earlier import of that statement | `core/.../ledger-ingest-service.ts` | [#5](https://github.com/host39/networthdb/issues/5) |
-| Per-person app settings, such as the active period | `users.client_settings` | [#5](https://github.com/host39/networthdb/issues/5) |
-| Sign-in, sessions, second factors, recovery, user administration | `core/src/domains/auth`, `user` | RSAuth ([#4](https://github.com/host39/networthdb/issues/4)) |
+| Accounts of six kinds (bank, credit card, loan, stocks, bonds, mutual funds), open or closed, with search, sort and current balance | `core/src/domains/account` | Done |
+| System accounts (Unknown, Revenue, Expense, Tumbler), one of each per person | `core/src/domains/account/helpers.ts` | Done |
+| Account secrets: file passwords, mail rules, text rules | `core/src/domains/account/entities` | Done |
+| Transactions between two accounts, filters, single, batch and bulk changes | `core/src/domains/account/transactions` | Done |
+| Balance on a date and summary of a range | same | Done |
+| Categories (two levels) and tags | `core/src/domains/account/taxonomy` | Done |
+| Transaction rules, on new rows and on demand, with a dry run and a test | `core/src/domains/account/rules` | Done |
+| Dashboard: cash flow, spending, income, series, net worth | `core/src/domains/account/dashboard` | Done |
+| Statement files: upload, download, months covered, gaps and balance mismatches | `statements/src/storage`, `statements/src/pipeline/stages/metadata` | Done |
+| Statement transactions CSV into the ledger, replacing the earlier import of that statement | `core/.../ledger-ingest-service.ts` | Done |
+| Per-person app settings, such as the active period | `users.client_settings` | Done |
+| Sign-in, sessions, second factors, recovery, user administration | `core/src/domains/auth`, `user` | Done, by RSAuth |
 | Reading bank PDF, CSV and ZIP statements | `statements/src/banks` | Follow-up [#10](https://github.com/host39/networthdb/issues/10) |
 | Statements from mail, background jobs | `core/src/domains/sources`, `jobs` | Follow-up [#11](https://github.com/host39/networthdb/issues/11) |
 | Backup archive | `core/src/domains/account/backup` | Follow-up [#12](https://github.com/host39/networthdb/issues/12) |
@@ -68,3 +68,10 @@ The import and the parity tests use made-up records with these shapes. A check o
 | Applying a rule on demand answers with the result instead of starting a job | It takes seconds at most, and there are no jobs yet ([#11](https://github.com/host39/networthdb/issues/11)) |
 | Dates of statement coverage are `YYYY-MM-DD` like every other date, not `DD-MM-YYYY` | One date format on the wire |
 | Rule patterns have no look-around or back-references | They run in linear time, so no pattern can stall the server. The import lists rules it could not take over |
+| Monthly statements are named after the month they cover, not the month they arrive in | One meaning of a month in the whole app. The import renames them |
+| A statement is synced again with `POST .../statements/{id}/sync`; the general `transactions-sync` endpoint is gone | It only makes sense for one statement |
+| A ZIP upload is refused | The bank readers come with [#10](https://github.com/host39/networthdb/issues/10) |
+| `mutated` counts only transactions that a rule really changed | The old count included rules that matched and changed nothing |
+| Replacing a transaction is a `PUT` with every field | The old `PATCH` needed every field too |
+| Categories, tags and rules are returned whole, without paging | A person has a few dozen |
+| A name that is taken answers `422`, not `409` | One status for every business rule |

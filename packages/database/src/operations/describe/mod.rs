@@ -17,4 +17,68 @@ pub struct TableDoc {
     pub omitted_columns: &'static [OmittedColumn],
 }
 
-pub const SCHEMA_TABLES: &[TableDoc] = &[];
+const SEALED: &str = "sealed with SECRET_KEY";
+
+pub const SCHEMA_TABLES: &[TableDoc] = &[
+    TableDoc {
+        name: "accounts",
+        summary: "Instrument accounts, and the four system accounts of every owner",
+        omitted_columns: &[OmittedColumn {
+            name: "secrets",
+            reason: SEALED,
+        }],
+    },
+    TableDoc {
+        name: "categories",
+        summary: "Categories and, with a parent, subcategories",
+        omitted_columns: &[],
+    },
+    TableDoc {
+        name: "tags",
+        summary: "Tags of transactions",
+        omitted_columns: &[],
+    },
+    TableDoc {
+        name: "transaction_imports",
+        summary: "Batches of transactions that are replaced or deleted as one",
+        omitted_columns: &[],
+    },
+    TableDoc {
+        name: "transactions",
+        summary: "Money from a source account to a destination account, in minor units",
+        omitted_columns: &[],
+    },
+    TableDoc {
+        name: "transaction_tags",
+        summary: "Which transaction has which tag",
+        omitted_columns: &[],
+    },
+    TableDoc {
+        name: "rule_groups",
+        summary: "Groups of rules, in the order they run",
+        omitted_columns: &[],
+    },
+    TableDoc {
+        name: "rules",
+        summary: "Conditions and actions that change transactions",
+        omitted_columns: &[],
+    },
+    TableDoc {
+        name: "statements",
+        summary: "Periods of an account with their balances",
+        omitted_columns: &[],
+    },
+    TableDoc {
+        name: "statement_files",
+        summary: "Files of a statement",
+        omitted_columns: &[OmittedColumn {
+            name: "content",
+            reason: SEALED,
+        }],
+    },
+    TableDoc {
+        name: "client_settings",
+        summary: "Settings of the client apps",
+        omitted_columns: &[],
+    },
+];
