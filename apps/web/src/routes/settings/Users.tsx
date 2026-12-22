@@ -6,6 +6,7 @@ import {
   inviteUser,
   rejectUser,
   resetPassword,
+  stepped,
   unlockUser,
   updateUser,
 } from "@web/api/auth";
@@ -18,6 +19,7 @@ import { Dialog } from "@web/components/Ui/Dialog";
 import { Failure } from "@web/components/Ui/Failure";
 import { Loaded } from "@web/components/Ui/Page";
 import path from "@web/routes/path";
+import { NotProven, useProof } from "@web/routes/settings/useProof";
 import { dateTime, dayOf, longDate } from "@web/utils/dates";
 import { ROLES, roleName } from "@web/utils/roles";
 import { useState } from "react";
@@ -105,6 +107,17 @@ export function Users() {
   );
 }
 
+/** Changes to accounts need a recent second factor while the server has them on. */
+function useStepped() {
+  const { data: me } = useQuery(meQuery);
+  const { ask, dialog } = useProof(me?.mfa?.factors ?? []);
+  return { step: <T,>(change: () => Promise<T>) => stepped(ask, change), dialog };
+}
+
+/** Closing the question is no failure to show. */
+const reason = (error: Error | null) =>
+  error && !(error instanceof NotProven) ? describe(error) : undefined;
+
 function CreateUser({
   onCreated,
   onClose,
@@ -114,7 +127,11 @@ function CreateUser({
 }) {
   const [form, setForm] = useState({ username: "", displayName: "", role: "user" as UserRole });
   const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch });
-  const add = useWrite(inviteUser, { quiet: true, after: onCreated });
+  const { step, dialog } = useStepped();
+  const add = useWrite((input: Parameters<typeof inviteUser>[0]) => step(() => inviteUser(input)), {
+    quiet: true,
+    after: onCreated,
+  });
   return (
     <Dialog
       title="Create User"
@@ -164,7 +181,8 @@ function CreateUser({
           onChange={(role) => set({ role: role as UserRole })}
         />
       </div>
-      <Failure text={add.error ? describe(add.error) : undefined} />
+      <Failure text={reason(add.error)} />
+      {dialog}
     </Dialog>
   );
 }
@@ -184,14 +202,17 @@ function EditUser({
   const [name, setName] = useState(user.displayName);
   const [disabled, setDisabled] = useState(user.disabled);
   const [deleting, setDeleting] = useState(false);
-  const save = useWrite(() => updateUser(user.id, { role, disabled, displayName: name.trim() }), {
+  const { step, dialog } = useStepped();
+  const save = useWrite(
+    () => step(() => updateUser(user.id, { role, disabled, displayName: name.trim() })),
+    { quiet: true, done: "User saved", after: onClose }
+  );
+  const act = useWrite((run: () => Promise<unknown>) => step(run), { quiet: true, after: onClose });
+  const link = useWrite(() => step(() => resetPassword(user.id)), { quiet: true, after: onLink });
+  const drop = useWrite(() => step(() => deleteUser(user.id)), {
     quiet: true,
-    done: "User saved",
-    after: onClose,
+    done: "User deleted",
   });
-  const act = useWrite((run: () => Promise<unknown>) => run(), { quiet: true, after: onClose });
-  const link = useWrite(() => resetPassword(user.id), { quiet: true, after: onLink });
-  const drop = useWrite(() => deleteUser(user.id), { quiet: true, done: "User deleted" });
   const problem = save.error ?? act.error ?? link.error;
   return (
     <Dialog
@@ -288,7 +309,7 @@ function EditUser({
           </div>
         </div>
       )}
-      <Failure text={problem ? describe(problem) : undefined} />
+      <Failure text={reason(problem)} />
       {deleting && (
         <ConfirmDialog
           title={`Delete ${user.username}?`}
@@ -299,6 +320,7 @@ function EditUser({
           All their accounts, transactions and statements are deleted too. This cannot be undone.
         </ConfirmDialog>
       )}
+      {dialog}
     </Dialog>
   );
 }

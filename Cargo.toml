@@ -40,7 +40,7 @@ jiff-sqlx = { version = "0.2.2", features = ["postgres"] }
 regex = "1.13.0"
 # Sign-in, sessions and roles (docs/adr/005-authentication-with-rsauth.md), pinned to a commit until
 # its first release.
-rsauth = { git = "https://github.com/atb00ker/rsauth", rev = "a9a58dbf7df49645a9029dc4f34cbd503c69746e", default-features = false }
+rsauth = { git = "https://github.com/atb00ker/rsauth", rev = "2cf12dc00de6491a731037f6212d16d6ee1523e8", default-features = false }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.145"
 sqlx = { version = "0.9.1", default-features = false }
