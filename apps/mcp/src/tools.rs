@@ -65,10 +65,20 @@ impl Tool {
         segment.strip_prefix('{')?.strip_suffix('}')
     }
 
-    pub fn accepts(&self, argument: &str) -> bool {
-        self.segments()
-            .any(|segment| Self::parameter(segment) == Some(argument))
-            || self.input["properties"].get(argument).is_some()
+    /// The first argument that the tool does not take, at any depth.
+    pub fn unknown<'a>(&self, arguments: &'a Map<String, Value>) -> Option<&'a str> {
+        arguments.iter().find_map(|(name, value)| {
+            if self
+                .segments()
+                .any(|segment| Self::parameter(segment) == Some(name))
+            {
+                return None;
+            }
+            match self.input["properties"].get(name) {
+                Some(schema) => unknown_field(schema, value),
+                None => Some(name.as_str()),
+            }
+        })
     }
 
     /// As `tools/list` shows it.
@@ -100,6 +110,24 @@ impl Tool {
                 "openWorldHint": false,
             },
         })
+    }
+}
+
+/// A schema without `properties` takes any field, such as the condition of a rule.
+fn unknown_field<'a>(schema: &Value, value: &'a Value) -> Option<&'a str> {
+    match value {
+        Value::Array(items) => items
+            .iter()
+            .find_map(|item| unknown_field(&schema["items"], item)),
+        Value::Object(fields) => {
+            let known = schema["properties"].as_object()?;
+            fields.iter().find_map(|(name, value)| {
+                known
+                    .get(name)
+                    .map_or(Some(name.as_str()), |schema| unknown_field(schema, value))
+            })
+        }
+        _ => None,
     }
 }
 
@@ -597,6 +625,10 @@ mod tests {
         }
     }
 
+    fn one(name: &str) -> Map<String, Value> {
+        Map::from_iter([(name.to_owned(), Value::Null)])
+    }
+
     #[test]
     fn definitions_have_unique_names_and_know_their_arguments() {
         let tools = tools();
@@ -613,9 +645,9 @@ mod tests {
                     "{} {name}",
                     tool.name
                 );
-                assert!(tool.accepts(name));
+                assert_eq!(tool.unknown(&one(name)), None);
             }
-            assert!(!tool.accepts("dryrun"));
+            assert_eq!(tool.unknown(&one("dryrun")), Some("dryrun"));
         }
     }
 }

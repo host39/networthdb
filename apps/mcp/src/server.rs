@@ -104,7 +104,7 @@ impl Server {
 
     async fn call(&self, tool: &Tool, mut arguments: Map<String, Value>) -> Result<Value, String> {
         // The API ignores fields it does not know. A misspelled `dryRun` must not change anything.
-        if let Some(unknown) = arguments.keys().find(|name| !tool.accepts(name)) {
+        if let Some(unknown) = tool.unknown(&arguments) {
             return Err(format!("There is no argument `{unknown}`."));
         }
         let mut path = Vec::new();
@@ -253,6 +253,9 @@ mod tests {
     async fn checks_arguments_before_it_sends_them() {
         let text = call("rules_apply", json!({ "id": "a", "dryrun": true })).await;
         assert_eq!(text, "There is no argument `dryrun`.");
+        let item = json!({ "id": "a", "categryId": "b" });
+        let text = call("transactions_bulk", json!({ "id": "a", "items": [item] })).await;
+        assert_eq!(text, "There is no argument `categryId`.");
         for id in [json!(null), json!(""), json!("..")] {
             let text = call("accounts_get", json!({ "id": id })).await;
             assert_eq!(text, "`id` is missing or invalid.");
