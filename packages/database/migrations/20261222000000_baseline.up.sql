@@ -168,7 +168,7 @@ CREATE TABLE statement_files (
   size         bigint NOT NULL,
   user_id      uuid   NOT NULL,
   statement_id uuid   NOT NULL,
-  format       text   NOT NULL CHECK (format IN ('pdf', 'csv', 'xlsx', 'zip', 'txt', 'transactions')),
+  format       text   NOT NULL CHECK (format IN ('pdf', 'csv', 'xlsx', 'zip')),
   -- Sealed with SECRET_KEY.
   content      bytea  NOT NULL,
   PRIMARY KEY (statement_id, format),

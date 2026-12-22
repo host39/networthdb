@@ -18,19 +18,11 @@ pub enum FileFormat {
     Csv,
     Xlsx,
     Zip,
-    Txt,
-    /// Transactions read from the other files, in the ledger's own CSV format.
-    Transactions,
 }
 
 /// The files that transactions can come from, the best one first: a workbook has every value in a
 /// cell of its own, and a bank's CSV can be a shorter export.
-pub const SOURCES: [FileFormat; 4] = [
-    FileFormat::Transactions,
-    FileFormat::Xlsx,
-    FileFormat::Pdf,
-    FileFormat::Csv,
-];
+pub const SOURCES: [FileFormat; 3] = [FileFormat::Xlsx, FileFormat::Pdf, FileFormat::Csv];
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -112,14 +104,7 @@ impl Statement {
 }
 
 impl FileFormat {
-    pub const ALL: [Self; 6] = [
-        Self::Pdf,
-        Self::Csv,
-        Self::Xlsx,
-        Self::Zip,
-        Self::Txt,
-        Self::Transactions,
-    ];
+    pub const ALL: [Self; 4] = [Self::Pdf, Self::Csv, Self::Xlsx, Self::Zip];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -127,26 +112,20 @@ impl FileFormat {
             Self::Csv => "csv",
             Self::Xlsx => "xlsx",
             Self::Zip => "zip",
-            Self::Txt => "txt",
-            Self::Transactions => "transactions",
         }
     }
 
     pub fn content_type(self) -> &'static str {
         match self {
             Self::Pdf => "application/pdf",
-            Self::Csv | Self::Transactions => "text/csv; charset=utf-8",
+            Self::Csv => "text/csv; charset=utf-8",
             Self::Xlsx => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             Self::Zip => "application/zip",
-            Self::Txt => "text/plain; charset=utf-8",
         }
     }
 
     pub fn file_name(self, period: Period) -> String {
-        match self {
-            Self::Transactions => format!("transactions-{period}.csv"),
-            _ => format!("{period}.{self}"),
-        }
+        format!("{period}.{self}")
     }
 }
 

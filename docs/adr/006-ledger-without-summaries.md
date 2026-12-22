@@ -19,7 +19,7 @@ The Node app kept a monthly summary per account next to the transactions. Every 
 
 ### Positive
 
-- A balance cannot be stale, and the import can compare its result with the summaries of the Node app.
+- A balance cannot be stale.
 - No locks, no rebuild jobs, no repair command.
 
 ### Negative

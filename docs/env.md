@@ -89,7 +89,3 @@ The AI client passes these to the [MCP server](./mcp.md) that it starts.
 | --- | --- | --- | --- |
 | `NETWORTHDB_URL` | Yes | none | Address of the API, `https://money.example.com`. `http://` works for `localhost` only |
 | `NETWORTHDB_TOKEN` | Yes | none | Access token |
-
-## Import
-
-The [import](./import.md) reads the variables of the API and its own `SOURCE_*` variables.

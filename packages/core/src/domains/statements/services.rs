@@ -409,7 +409,7 @@ impl StatementService {
         annual: bool,
         content: Vec<u8>,
     ) -> DomainResult<Option<StatementReading>> {
-        let reading = if let FileFormat::Csv | FileFormat::Transactions = format
+        let reading = if let FileFormat::Csv = format
             && let Some(text) = transactions_text(&content)
         {
             Some(StatementReading {

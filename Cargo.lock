@@ -1952,26 +1952,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "networthdb-import"
-version = "0.0.0"
-dependencies = [
- "aes-gcm",
- "base64 0.23.1",
- "jiff",
- "jiff-sqlx",
- "networthdb-core",
- "networthdb-database",
- "networthdb-security",
- "rsauth",
- "serde",
- "serde_json",
- "sqlx",
- "tokio",
- "uuid",
- "zeroize",
-]
-
-[[package]]
 name = "networthdb-logger"
 version = "0.0.0"
 dependencies = [

@@ -64,14 +64,7 @@ export default {
       severity: "error",
       comment: "packages/database must not depend on apps or HTTP crates",
       from: "networthdb-database",
-      to: [
-        "networthdb-api",
-        "networthdb-import",
-        "networthdb-middleware",
-        "axum",
-        "tower-http",
-        "utoipa",
-      ],
+      to: ["networthdb-api", "networthdb-middleware", "axum", "tower-http", "utoipa"],
     },
     {
       name: "security-no-infrastructure",
@@ -107,13 +100,6 @@ export default {
       comment: "packages/mail only finds mails: no HTTP, database, or apps",
       from: "networthdb-mail",
       to: ["networthdb-api", "networthdb-database", "axum", "hyper", "sqlx"],
-    },
-    {
-      name: "import-no-http",
-      severity: "error",
-      comment: "apps/import writes through the core's ports: it must not depend on the API or HTTP",
-      from: "networthdb-import",
-      to: ["networthdb-api", "networthdb-contracts", "networthdb-middleware", "axum"],
     },
     {
       name: "mcp-no-server",
