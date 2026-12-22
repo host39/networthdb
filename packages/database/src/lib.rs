@@ -8,6 +8,8 @@ pub mod config;
 pub mod env;
 pub mod operations;
 pub mod repositories;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub mod types;
 
 pub use crate::client::{create_pool, ping};

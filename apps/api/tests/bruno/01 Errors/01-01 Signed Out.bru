@@ -1,0 +1,27 @@
+meta {
+  name: 01-01 Signed Out
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/v1/accounts
+  body: none
+  auth: none
+}
+
+headers {
+  X-Request-Id: bruno-signed-out
+}
+
+assert {
+  res.status: eq 401
+  res.body.code: isDefined
+  res.body.requestId: eq bruno-signed-out
+}
+
+docs {
+  **Endpoint:** `GET /api/v1/accounts`
+
+  **This test verifies:** the guard refuses a request without a session.
+}

@@ -14,24 +14,32 @@ default = ["docs"]
 docs = ["dep:utoipa-swagger-ui"]
 
 [dependencies]
-axum = { workspace = true }
+axum = { workspace = true, features = ["multipart"] }
 hyper = { workspace = true, features = ["http1", "server"] }
 hyper-util = { workspace = true, features = ["http1", "server-graceful", "service", "tokio"] }
+jiff = { workspace = true }
 networthdb-contracts = { workspace = true }
 networthdb-core = { workspace = true }
 networthdb-database = { workspace = true }
 networthdb-logger = { workspace = true }
 networthdb-middleware = { workspace = true }
+networthdb-security = { workspace = true }
+rsauth = { workspace = true, features = ["axum", "password", "postgres"] }
+serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
+# `ServiceExt::map_request`: the peer address on each request (`helpers::serve`).
+tower = { workspace = true, features = ["util"] }
 tracing = { workspace = true }
-utoipa = { workspace = true }
+utoipa = { workspace = true, features = ["axum_extras", "jiff_0_2", "uuid"] }
 utoipa-axum = { workspace = true }
 utoipa-swagger-ui = { workspace = true, optional = true }
+uuid = { workspace = true }
 
 [dev-dependencies]
 http-body-util = { workspace = true }
-tower = { workspace = true, features = ["util"] }
+networthdb-database = { workspace = true, features = ["testing"] }
+rsauth = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

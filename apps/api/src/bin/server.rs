@@ -1,5 +1,7 @@
-//! HTTP server and one-shot migration command.
+//! HTTP server and one-shot commands: `migrate`, and `opaque-setup`, which prints a new value for
+//! `AUTH_OPAQUE_SETUP`.
 
+use std::io::Write;
 use std::process::ExitCode;
 
 use networthdb_api::helpers::bootstrap::ApiContext;
@@ -14,7 +16,11 @@ async fn main() -> Result<ExitCode, BoxError> {
     match (args.next(), args.next()) {
         (None, None) => Ok(run().await),
         (Some(command), None) if command == "migrate" => Ok(migrate::execute().await),
-        _ => Err("usage: server [migrate]".into()),
+        (Some(command), None) if command == "opaque-setup" => {
+            writeln!(std::io::stdout(), "{}", rsauth::opaque::generate_setup())?;
+            Ok(ExitCode::SUCCESS)
+        }
+        _ => Err("usage: server [migrate | opaque-setup]".into()),
     }
 }
 

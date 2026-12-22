@@ -1,0 +1,21 @@
+meta {
+  name: 00-03 Sign-In Setup
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/auth/setup
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  **Endpoint:** `GET /api/auth/setup`
+
+  **This test verifies:** rsauth's routes are mounted and public.
+}

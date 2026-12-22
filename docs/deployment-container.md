@@ -10,7 +10,7 @@ Build from the repository root after reviewing the embedded SQL in `packages/dat
 docker build -f apps/api/Dockerfile -t networthdb-api .
 ```
 
-Create the PostgreSQL database first. Store the [API environment](./env.md) outside the repository, for example in a protected `/etc/networthdb/api.env` file. Set `ENVIRONMENT=production`, keep authentication enabled and supply `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD`. Use a hostname reachable from the container. PostgreSQL TLS verification defaults to on in production. For a private CA, mount its certificate read-only and set `DB_SSL_ROOT_CERT` to the path inside the container.
+Create the PostgreSQL database first. Store the [API environment](./env.md) outside the repository, for example in a protected `/etc/networthdb/api.env` file. Set `ENVIRONMENT=production` and supply your own `SECRET_KEY`, `AUTH_OPAQUE_SETUP` and `AUTH_ENCRYPTION_KEY`, `AUTH_TRUSTED_PROXIES`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD`. Use a hostname reachable from the container. PostgreSQL TLS verification defaults to on in production. For a private CA, mount its certificate read-only and set `DB_SSL_ROOT_CERT` to the path inside the container.
 
 For a reverse proxy running on the host, publish the HTTP port on loopback.
 

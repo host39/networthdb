@@ -1,29 +1,77 @@
 //! Route modules. Each exposes `router()` with its OpenAPI-documented handlers; mount it here.
 
+pub mod accounts;
+pub mod dashboard;
 #[cfg(feature = "docs")]
 pub mod docs;
 pub mod health;
+pub mod rules;
+pub mod settings;
+pub mod statements;
+pub mod taxonomy;
+#[cfg(test)]
+mod tests;
+pub mod transactions;
 
-use networthdb_contracts::ErrorResponse;
+use axum::extract::DefaultBodyLimit;
+use networthdb_contracts::{DetailsResponse, ErrorResponse, ListResponse};
+use rsauth::RsAuth;
 use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::config::AppState;
+
+/// A statement file, or a full batch of transactions.
+const MAX_BODY_BYTES: usize = 20 * 1024 * 1024;
 
 #[derive(OpenApi)]
 #[openapi(
     info(
         title = "NetworthDB API",
         version = "0.0.0",
-        description = "Accounts, statements, transactions and net worth."
+        description = "Accounts, statements, transactions and net worth. Amounts are integers in minor units."
     ),
-    tags((name = "health", description = "Liveness and readiness checks")),
+    tags(
+        (name = "health", description = "Liveness and readiness checks"),
+        (name = "accounts", description = "Instrument and system accounts"),
+        (name = "transactions", description = "The ledger of an account"),
+        (name = "statements", description = "Statement files and the periods they cover"),
+        (name = "taxonomy", description = "Categories and tags"),
+        (name = "rules", description = "Rules that change transactions"),
+        (name = "dashboard", description = "Cashflow and net worth"),
+        (name = "settings", description = "Settings of the client apps")
+    ),
     components(schemas(ErrorResponse))
 )]
 pub struct ApiDoc;
 
-/// Every documented route, collected into one router plus the OpenAPI document.
-pub fn router() -> OpenApiRouter<AppState> {
+/// Every documented route, collected into one router plus the OpenAPI document:
+///
+/// - `/`, `/health`, `/health/ready`: public
+/// - `/api/auth/*`, `/api/admin/*`: rsauth's own routes
+/// - `/api/v1/*`: behind rsauth's guard
+pub fn router(auth: &RsAuth) -> OpenApiRouter<AppState> {
+    let v1 = accounts::router()
+        .merge(dashboard::router())
+        .merge(rules::router())
+        .merge(settings::router())
+        .merge(statements::router())
+        .merge(taxonomy::router())
+        .merge(transactions::router())
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .route_layer(auth.guard());
     // utoipa fills `info.license` from the workspace `license` in Cargo.toml.
-    OpenApiRouter::with_openapi(ApiDoc::openapi()).merge(health::router())
+    OpenApiRouter::with_openapi(ApiDoc::openapi())
+        .merge(health::router())
+        .nest("/api", auth.router())
+        .nest("/api/v1", v1)
+}
+
+fn details<T>(data: T) -> axum::Json<DetailsResponse<T>> {
+    axum::Json(DetailsResponse { data })
+}
+
+fn list<T>(items: Vec<T>) -> axum::Json<ListResponse<T>> {
+    let total = items.len() as u64;
+    axum::Json(ListResponse { items, total })
 }

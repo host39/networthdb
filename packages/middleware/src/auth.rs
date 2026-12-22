@@ -1,119 +1,28 @@
-//! Authentication guard backed by the core `TokenVerifier` port.
+//! The rsauth adapter: the signed-in caller for handlers, and rsauth's errors as this API's.
 //!
-//! Wire it with `axum::middleware::from_fn_with_state(verifier, auth)`. Paths in [`PUBLIC_PATHS`]
-//! skip verification; every other request must pass the verifier or gets a `401`.
-//!
-//! Projects that need real authentication use rsauth's router and guard in place of this module,
-//! with one adapter here for the caller and error mapping (`docs/adr/005-authentication-with-rsauth.md`).
+//! The API mounts rsauth's router under `/api` and its guard in front of `/api/v1`. Handlers
+//! behind the guard take a [`Caller`], so they never name rsauth types.
 
-use std::sync::Arc;
+use axum::extract::FromRequestParts;
+use axum::http::request::Parts;
+use networthdb_core::UserId;
+use rsauth::AuthUser;
 
-use axum::Json;
-use axum::extract::{Request, State};
-use axum::http::StatusCode;
-use axum::http::header::AUTHORIZATION;
-use axum::middleware::Next;
-use axum::response::{IntoResponse, Response};
-use networthdb_contracts::ErrorResponse;
-use networthdb_core::TokenVerifier;
+use crate::error_handler::HttpError;
 
-use crate::request_id;
+/// The signed-in caller of a guarded route. The guard reads the account and the session on every
+/// request, so a disabled account or a revoked session loses access at once.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Caller(pub UserId);
 
-/// Routes that never require a token.
-pub const PUBLIC_PATHS: [&str; 3] = ["/", "/health", "/health/ready"];
+impl<S: Send + Sync> FromRequestParts<S> for Caller {
+    type Rejection = HttpError;
 
-/// The verified caller, available to handlers as `Extension<UserId>`.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct UserId(pub String);
-
-pub async fn auth(
-    State(verifier): State<Arc<dyn TokenVerifier>>,
-    mut request: Request,
-    next: Next,
-) -> Response {
-    if PUBLIC_PATHS.contains(&request.uri().path()) {
-        return next.run(request).await;
-    }
-
-    let header = request
-        .headers()
-        .get(AUTHORIZATION)
-        .and_then(|value| value.to_str().ok());
-
-    match verifier.verify(header).await {
-        Ok(principal) => {
-            request.extensions_mut().insert(UserId(principal.user_id));
-            next.run(request).await
-        }
-        Err(error) => {
-            tracing::warn!(
-                path = request.uri().path(),
-                reason = %error,
-                request_id = request_id::current().as_deref(),
-                "middleware.auth.rejected"
-            );
-            let body = ErrorResponse {
-                request_id: request_id::current(),
-                ..ErrorResponse::new("Unauthorized", "UNAUTHORIZED")
-            };
-            (StatusCode::UNAUTHORIZED, Json(body)).into_response()
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use axum::Router;
-    use axum::body::Body;
-    use axum::routing::get;
-    use networthdb_core::{NoopTokenVerifier, RejectingTokenVerifier};
-    use tower::ServiceExt;
-
-    use super::*;
-
-    fn app(verifier: Arc<dyn TokenVerifier>) -> Router {
-        Router::new()
-            .route("/health", get(|| async { "ok" }))
-            .route(
-                "/private",
-                get(|axum::Extension(user): axum::Extension<UserId>| async move { user.0 }),
-            )
-            .layer(axum::middleware::from_fn_with_state(verifier, auth))
-    }
-
-    async fn status(verifier: Arc<dyn TokenVerifier>, uri: &str) -> StatusCode {
-        let request = Request::builder()
-            .uri(uri)
-            .body(Body::empty())
-            .expect("request");
-        app(verifier)
-            .oneshot(request)
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        // On a route without the guard this answers `500` and logs `rsauth.guard.missing`.
+        AuthUser::from_request_parts(parts, state)
             .await
-            .expect("response")
-            .status()
-    }
-
-    #[tokio::test]
-    async fn public_paths_skip_the_verifier() {
-        assert_eq!(
-            status(Arc::new(RejectingTokenVerifier), "/health").await,
-            StatusCode::OK
-        );
-    }
-
-    #[tokio::test]
-    async fn rejects_when_the_verifier_fails() {
-        assert_eq!(
-            status(Arc::new(RejectingTokenVerifier), "/private").await,
-            StatusCode::UNAUTHORIZED
-        );
-    }
-
-    #[tokio::test]
-    async fn passes_the_user_to_handlers() {
-        assert_eq!(
-            status(Arc::new(NoopTokenVerifier), "/private").await,
-            StatusCode::OK
-        );
+            .map(|user| Self(UserId::new(user.user_id.as_uuid())))
+            .map_err(|error| HttpError::Auth(Box::new(error)))
     }
 }

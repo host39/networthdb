@@ -1,0 +1,260 @@
+use axum::Json;
+use axum::extract::State;
+use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
+use axum::http::{HeaderName, StatusCode};
+use networthdb_contracts::{
+    BalanceGap, BalanceStatus, CalendarYear, CoverageGap, CoverageSegment, DetailsResponse,
+    ErrorResponse, Statement, StatementFile, StatementOverview, UploadOutcome, YearLayout,
+};
+use networthdb_core::DomainError;
+use networthdb_core::domains::statements::entities::{self, FileFormat};
+use networthdb_core::domains::statements::services::{self, StatementUpload};
+use networthdb_core::domains::statements::{coverage, period};
+use networthdb_middleware::{Caller, FormBody, HttpError, PathParams};
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+use uuid::Uuid;
+
+use crate::config::AppState;
+use crate::routes::details;
+
+pub fn router() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(statement_overview, upload_statement))
+        .routes(routes!(download_file))
+        .routes(routes!(sync_statement))
+}
+
+#[derive(ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[expect(dead_code, reason = "only documents the form")]
+struct UploadForm {
+    /// A PDF, or a CSV; one with `Date,Description,Ref,Credited,Debited` enters the ledger.
+    #[schema(value_type = String, format = Binary)]
+    file: Vec<u8>,
+    /// `2024-06`, `2024` or `FY24-2025`.
+    period: String,
+    opening_balance: Option<i64>,
+    closing_balance: Option<i64>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/accounts/{accountId}/statements",
+    tag = "statements",
+    security(("bearerAuth" = [])),
+    params(("accountId" = Uuid, Path)),
+    responses(
+        (status = OK, description = "Statements of the account and what they cover", body = DetailsResponse<StatementOverview>),
+        (status = "4XX", description = "Refused", body = ErrorResponse)
+    )
+)]
+async fn statement_overview(
+    State(state): State<AppState>,
+    Caller(user): Caller,
+    PathParams(account): PathParams<Uuid>,
+) -> Result<Json<DetailsResponse<StatementOverview>>, HttpError> {
+    let overview = state.services.statements.overview(user, account).await?;
+    Ok(details(overview_contract(overview)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/accounts/{accountId}/statements",
+    tag = "statements",
+    security(("bearerAuth" = [])),
+    params(("accountId" = Uuid, Path)),
+    request_body(content = UploadForm, content_type = "multipart/form-data"),
+    responses(
+        (status = CREATED, description = "Stored", body = DetailsResponse<UploadOutcome>),
+        (status = "4XX", description = "Refused", body = ErrorResponse)
+    )
+)]
+async fn upload_statement(
+    State(state): State<AppState>,
+    Caller(user): Caller,
+    PathParams(account): PathParams<Uuid>,
+    form: FormBody,
+) -> Result<(StatusCode, Json<DetailsResponse<UploadOutcome>>), HttpError> {
+    let upload = read_upload(form).await?;
+    let statements = &state.services.statements;
+    let outcome = statements.upload(user, account, upload).await?;
+    Ok((StatusCode::CREATED, details(outcome_contract(outcome))))
+}
+
+#[utoipa::path(
+    get,
+    path = "/accounts/{accountId}/statements/{statementId}/files/{format}",
+    tag = "statements",
+    security(("bearerAuth" = [])),
+    params(("accountId" = Uuid, Path), ("statementId" = Uuid, Path), ("format" = String, Path)),
+    responses(
+        (status = OK, description = "The file"),
+        (status = "4XX", description = "Refused", body = ErrorResponse)
+    )
+)]
+async fn download_file(
+    State(state): State<AppState>,
+    Caller(user): Caller,
+    PathParams((account, id, format)): PathParams<(Uuid, Uuid, String)>,
+) -> Result<([(HeaderName, String); 2], Vec<u8>), HttpError> {
+    let format: FileFormat = format
+        .parse()
+        .map_err(|_| DomainError::validation("Format is invalid.").with_field("format"))?;
+    let statements = &state.services.statements;
+    let (statement, content) = statements.download(user, account, id, format).await?;
+    let file_name = format.file_name(statement.period);
+    let headers = [
+        (CONTENT_TYPE, format.content_type().to_owned()),
+        (
+            CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{file_name}\""),
+        ),
+    ];
+    Ok((headers, content))
+}
+
+#[utoipa::path(
+    post,
+    path = "/accounts/{accountId}/statements/{statementId}/sync",
+    tag = "statements",
+    security(("bearerAuth" = [])),
+    params(("accountId" = Uuid, Path), ("statementId" = Uuid, Path)),
+    responses(
+        (status = OK, description = "Its transactions read again, in place of those it brought before", body = DetailsResponse<UploadOutcome>),
+        (status = "4XX", description = "Refused", body = ErrorResponse)
+    )
+)]
+async fn sync_statement(
+    State(state): State<AppState>,
+    Caller(user): Caller,
+    PathParams((account, id)): PathParams<(Uuid, Uuid)>,
+) -> Result<Json<DetailsResponse<UploadOutcome>>, HttpError> {
+    let outcome = state.services.statements.sync(user, account, id).await?;
+    Ok(details(outcome_contract(outcome)))
+}
+
+async fn read_upload(FormBody(mut form): FormBody) -> Result<StatementUpload, HttpError> {
+    let mut file = None;
+    let mut period = None;
+    let mut opening_balance = None;
+    let mut closing_balance = None;
+    while let Some(field) = form.next_field().await? {
+        match field.name() {
+            Some("file") => {
+                let name = field.file_name().unwrap_or_default().to_owned();
+                file = Some((name, field.bytes().await?.to_vec()));
+            }
+            Some("period") => period = Some(field.text().await?),
+            Some("openingBalance") => {
+                opening_balance = balance(&field.text().await?, "openingBalance")?;
+            }
+            Some("closingBalance") => {
+                closing_balance = balance(&field.text().await?, "closingBalance")?;
+            }
+            _ => {}
+        }
+    }
+    let missing = |field| DomainError::validation("A field is missing.").with_field(field);
+    let (file_name, content) = file.ok_or_else(|| missing("file"))?;
+    Ok(StatementUpload {
+        file_name,
+        content,
+        period: period.ok_or_else(|| missing("period"))?,
+        opening_balance,
+        closing_balance,
+    })
+}
+
+/// An amount in minor units. Browsers send an empty field for one left blank.
+fn balance(value: &str, field: &str) -> Result<Option<i64>, DomainError> {
+    match value.trim() {
+        "" => Ok(None),
+        value => value
+            .parse()
+            .map(Some)
+            .map_err(|_| DomainError::validation("Balance is invalid.").with_field(field)),
+    }
+}
+
+fn overview_contract(overview: services::StatementOverview) -> StatementOverview {
+    let coverage = overview.coverage;
+    StatementOverview {
+        from: overview.calendar.from,
+        to: overview.calendar.to,
+        layout: match overview.layout {
+            period::YearLayout::Calendar => YearLayout::Calendar,
+            period::YearLayout::Fiscal => YearLayout::Fiscal,
+        },
+        years: overview
+            .years
+            .into_iter()
+            .map(|year| CalendarYear {
+                year: year.year.to_string(),
+                months: year.months,
+            })
+            .collect(),
+        statements: overview.statements.into_iter().map(contract).collect(),
+        segments: coverage
+            .segments
+            .into_iter()
+            .map(|segment| CoverageSegment {
+                from: segment.range.from,
+                to: segment.range.to,
+                approximate: segment.approximate,
+            })
+            .collect(),
+        gaps: coverage
+            .gaps
+            .into_iter()
+            .map(|gap| CoverageGap {
+                from: gap.range.from,
+                to: gap.range.to,
+                balances_match: gap.balances_match,
+            })
+            .collect(),
+        covered_months: coverage.months,
+        balance_gaps: coverage
+            .balance_gaps
+            .into_iter()
+            .map(|gap| BalanceGap {
+                month: gap.month,
+                status: match gap.status {
+                    coverage::BalanceStatus::Matched => BalanceStatus::Matched,
+                    coverage::BalanceStatus::Mismatched => BalanceStatus::Mismatched,
+                    coverage::BalanceStatus::Discontinuity => BalanceStatus::Discontinuity,
+                },
+            })
+            .collect(),
+    }
+}
+
+fn outcome_contract(outcome: services::UploadOutcome) -> UploadOutcome {
+    UploadOutcome {
+        statement: contract(outcome.statement),
+        transactions: outcome.transactions.map(|count| count as u64),
+    }
+}
+
+fn contract(statement: entities::Statement) -> Statement {
+    Statement {
+        id: statement.id,
+        period: statement.period.to_string(),
+        from: statement.range.from,
+        to: statement.range.to,
+        approximate: statement.approximate,
+        opening_balance: statement.opening_balance,
+        closing_balance: statement.closing_balance,
+        transactions_synced: statement.transactions_synced,
+        import_id: statement.import_id,
+        files: statement
+            .files
+            .into_iter()
+            .map(|file| StatementFile {
+                format: file.format.to_string(),
+                size: file.size,
+            })
+            .collect(),
+    }
+}

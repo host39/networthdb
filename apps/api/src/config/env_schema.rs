@@ -3,14 +3,22 @@
 use networthdb_core::{Environment, LogLevel};
 use networthdb_database::{DbConfig, Env, EnvError, EnvParser};
 use networthdb_middleware::origin;
+use networthdb_security::AesSecretBox;
+use rsauth::AuthConfig;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+/// The key of `.env.sample`, which everyone can read.
+const SAMPLE_SECRET_KEY: &str = "bmV0d29ydGhkYi1sb2NhbC1kZXZlbG9wbWVudC1rZXk=";
+
+#[derive(Clone, Debug)]
 pub struct AppConfig {
     pub environment: Environment,
     pub host: String,
     pub port: u16,
     pub log_level: LogLevel,
-    pub auth_disabled: bool,
+    /// rsauth's `AUTH_*` variables.
+    pub auth: AuthConfig,
+    /// Seals account numbers, passwords and statement files (`SECRET_KEY`).
+    pub secrets: AesSecretBox,
     pub auto_migrate: bool,
     /// Exact origins browsers may call the API from, besides localhost in `local`.
     pub cors_allowed_origins: Vec<String>,
@@ -26,7 +34,6 @@ impl AppConfig {
             .unwrap_or_else(|| "127.0.0.1".to_owned());
         let port = parser.parse_or::<u16>("PORT", 3000);
         let log_level = parser.parse_or("LOG_LEVEL", LogLevel::Info);
-        let auth_disabled = parser.parse_or("AUTH_DISABLED", environment.is_local());
         let auto_migrate = parser.parse_or("AUTO_MIGRATE", true);
         let cors_entries = parser
             .optional("CORS_ALLOWED_ORIGINS")
@@ -44,18 +51,29 @@ impl AppConfig {
         if cors_allowed_origins.len() != cors_entries.len() {
             parser.reject("CORS_ALLOWED_ORIGINS");
         }
-        // Only a developer's machine may skip token checks; a deployed server never runs open.
-        if auth_disabled && !environment.is_local() {
-            parser.reject("AUTH_DISABLED");
+        let secret_key = parser.required("SECRET_KEY");
+        let secrets = AesSecretBox::parse(&secret_key);
+        if secrets.is_err() || (secret_key == SAMPLE_SECRET_KEY && !environment.is_local()) {
+            parser.reject("SECRET_KEY");
+        }
+        let auth = AuthConfig::parse(env.vars());
+        if let Err(error) = &auth {
+            for field in &error.fields {
+                parser.reject(field);
+            }
         }
         parser.finish("api.config.env.invalid")?;
+        let (Ok(secrets), Ok(auth)) = (secrets, auth) else {
+            unreachable!("finish fails when a field was rejected");
+        };
 
         Ok(Self {
             environment,
             host,
             port,
             log_level,
-            auth_disabled,
+            auth,
+            secrets,
             auto_migrate,
             cors_allowed_origins,
             db: DbConfig::parse(env)?,
@@ -74,18 +92,23 @@ fn comma_list(value: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use rsauth::testing::Fakes;
+
     use super::*;
 
-    const DB: [(&str, &str); 5] = [
+    const REQUIRED: [(&str, &str); 7] = [
         ("DB_HOST", "localhost"),
         ("DB_PORT", "5432"),
         ("DB_NAME", "networthdb"),
         ("DB_USER", "postgres"),
         ("DB_PASSWORD", "postgres"),
+        ("SECRET_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+        ("AUTH_OPAQUE_SETUP", Fakes::SETUP),
     ];
 
     fn env(extra: &[(&str, &str)]) -> Env {
-        DB.iter()
+        REQUIRED
+            .iter()
             .chain(extra)
             .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
             .collect()
@@ -97,7 +120,6 @@ mod tests {
         assert_eq!(config.host, "127.0.0.1");
         assert_eq!(config.port, 3000);
         assert_eq!(config.log_level, LogLevel::Info);
-        assert!(config.auth_disabled);
         assert!(config.auto_migrate);
         assert!(config.cors_allowed_origins.is_empty());
     }
@@ -119,22 +141,37 @@ mod tests {
     }
 
     #[test]
-    fn requires_auth_outside_local_by_default() {
-        let config = AppConfig::parse(&env(&[("ENVIRONMENT", "staging")])).expect("valid");
-        assert!(!config.auth_disabled);
+    fn refuses_the_sample_key_outside_local() {
+        let parse = |environment| {
+            AppConfig::parse(&env(&[
+                ("ENVIRONMENT", environment),
+                ("SECRET_KEY", SAMPLE_SECRET_KEY),
+            ]))
+        };
+        assert!(parse("local").is_ok());
+        for environment in ["development", "staging", "production"] {
+            let error = parse(environment).expect_err("refused");
+            assert_eq!(error.key, "api.config.env.invalid");
+            assert_eq!(error.fields, ["SECRET_KEY"], "{environment}");
+        }
     }
 
     #[test]
-    fn refuses_disabled_auth_outside_local() {
-        for environment in ["development", "staging", "production"] {
-            let error = AppConfig::parse(&env(&[
-                ("ENVIRONMENT", environment),
-                ("AUTH_DISABLED", "true"),
-            ]))
-            .expect_err("refused");
-            assert_eq!(error.key, "api.config.env.invalid");
-            assert_eq!(error.fields, vec!["AUTH_DISABLED"], "{environment}");
-        }
+    fn the_sample_key_is_the_one_in_the_sample() {
+        let sample = include_str!("../../.env.sample");
+        assert!(sample.contains(&format!("SECRET_KEY={SAMPLE_SECRET_KEY}\n")));
+    }
+
+    #[test]
+    fn reports_invalid_auth_variables_with_the_others() {
+        let error = AppConfig::parse(&env(&[
+            ("ENVIRONMENT", "local"),
+            ("PORT", "0"),
+            ("SECRET_KEY", "short"),
+            ("AUTH_REGISTRATION", "maybe"),
+        ]))
+        .expect_err("invalid");
+        assert_eq!(error.fields, ["PORT", "SECRET_KEY", "AUTH_REGISTRATION"]);
     }
 
     #[test]

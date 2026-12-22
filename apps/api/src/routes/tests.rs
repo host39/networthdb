@@ -1,0 +1,497 @@
+//! The API on Postgres with a signed-in owner. The amounts of the dashboard, the statement and the
+//! balances are those of the Node app's own tests (`docs/parity.md`).
+
+use axum::body::Body;
+use axum::http::StatusCode;
+use axum::http::header::CONTENT_DISPOSITION;
+use serde_json::{Value, json};
+
+use crate::helpers::testing::{Client, Server};
+
+const MISSING: &str = "0190a0a0-0000-7000-8000-000000000000";
+
+struct Owner {
+    client: Client,
+    bank: String,
+    other_bank: String,
+    unknown: String,
+    revenue: String,
+    expense: String,
+}
+
+fn id(value: &Value) -> String {
+    value["id"].as_str().expect("id").to_owned()
+}
+
+fn bank(name: &str) -> Value {
+    json!({
+        "accountType": "bank",
+        "bank": name,
+        "openingDate": "2020-01-01",
+        "accountNumber": "1111111111",
+    })
+}
+
+impl Owner {
+    async fn new(server: &Server, username: &str) -> Self {
+        let client = server.sign_up(username).await;
+        let first = client.post("/api/v1/accounts", bank("HDFC")).await.ok();
+        let second = client.post("/api/v1/accounts", bank("ICICI")).await.ok();
+        let system = client.get("/api/v1/accounts/system").await.ok();
+        let system = |kind: &str| {
+            let items = system["items"].as_array().expect("items");
+            let found = items.iter().find(|item| item["accountType"] == kind);
+            id(found.expect("system account"))
+        };
+        Self {
+            bank: id(&first),
+            other_bank: id(&second),
+            unknown: system("unknown"),
+            revenue: system("revenue"),
+            expense: system("expense"),
+            client,
+        }
+    }
+
+    fn path(&self, rest: &str) -> String {
+        format!("/api/v1/accounts/{}/{rest}", self.bank)
+    }
+
+    async fn category(&self, name: &str, parent: Option<&str>) -> String {
+        let body = json!({ "name": name, "parentId": parent });
+        id(&self.client.post("/api/v1/categories", body).await.ok())
+    }
+
+    fn payment(&self, date: &str, amount: i64, target: &str) -> Value {
+        json!({
+            "date": date,
+            "amount": amount,
+            "sourceAccountId": self.bank,
+            "destinationAccountId": target,
+            "description": "Payment",
+        })
+    }
+
+    async fn add(&self, body: Value) -> Value {
+        self.client
+            .post(&self.path("transactions"), body)
+            .await
+            .ok()
+    }
+
+    async fn balance(&self, on: &str) -> Value {
+        let uri = self.path(&format!("transactions/balance?on={on}"));
+        self.client.get(&uri).await.ok()["balance"].take()
+    }
+
+    async fn upload(&self, name: &str, period: &str, content: &str) -> (StatusCode, Value) {
+        let body = format!(
+            "--edge\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\r\n\
+             {content}\r\n--edge\r\nContent-Disposition: form-data; name=\"period\"\r\n\r\n\
+             {period}\r\n--edge\r\nContent-Disposition: form-data; name=\"openingBalance\"\r\n\r\n\
+             \r\n--edge--\r\n"
+        );
+        let kind = "multipart/form-data; boundary=edge";
+        let response = self
+            .client
+            .call("POST", &self.path("statements"), kind, Body::from(body))
+            .await;
+        (response.status, response.body)
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn the_dashboard_matches_the_node_app() {
+    let server = Server::start().await;
+    let owner = Owner::new(&server, "owner").await;
+    let food = owner.category("Eating", None).await;
+    let groceries = owner.category("Weekly shop", Some(&food)).await;
+    let salary = owner.category("Wages", None).await;
+
+    let mut spend = owner.payment("2024-06-10", 10000, &owner.expense);
+    spend["categoryId"] = json!(food);
+    spend["subcategoryId"] = json!(groceries);
+    owner.add(spend).await;
+    owner
+        .add(owner.payment("2024-06-11", 2000, &owner.unknown))
+        .await;
+    let income = json!({
+        "date": "2024-06-12",
+        "amount": 50000,
+        "sourceAccountId": owner.revenue,
+        "destinationAccountId": owner.bank,
+        "description": "Salary",
+        "categoryId": salary,
+    });
+    owner.add(income).await;
+    owner
+        .add(owner.payment("2024-06-13", 1000, &owner.other_bank))
+        .await;
+
+    let june = "/api/v1/dashboard?from=2024-06-01&to=2024-06-30";
+    let bounded = owner.client.get(june).await.ok();
+    let cashflow = &bounded["cashflow"];
+    assert_eq!(cashflow["spend"], 12000);
+    assert_eq!(cashflow["income"], 50000);
+    assert_eq!(cashflow["net"], 38000);
+    assert_eq!(cashflow["transfer"], 1000);
+    assert_eq!(cashflow["uncategorizedSpend"], 2000);
+    assert_eq!(cashflow["unknownCounterpart"], 2000);
+    assert_eq!(bounded["bucket"], "day");
+    let amounts = |list: &str| -> Vec<(Value, Value)> {
+        let items = bounded[list].as_array().expect("list").iter();
+        items
+            .map(|item| (item["name"].clone(), item["amount"].clone()))
+            .collect()
+    };
+    assert_eq!(
+        amounts("spendByCategory"),
+        [
+            (json!("Eating"), json!(10000)),
+            (json!("Uncategorized"), json!(2000))
+        ]
+    );
+    assert!(amounts("spendBySubcategory").contains(&(json!("Weekly shop"), json!(10000))));
+    assert_eq!(bounded["netWorth"]["opening"], 0);
+    assert_eq!(bounded["netWorth"]["closing"], 38000);
+
+    let unbounded = owner.client.get("/api/v1/dashboard").await.ok();
+    assert_eq!(unbounded["cashflow"], bounded["cashflow"]);
+    assert_eq!(unbounded["from"], "2024-06-10");
+
+    let inverted = "/api/v1/dashboard?from=2024-06-30&to=2024-06-01";
+    let response = owner.client.get(inverted).await;
+    assert_eq!(response.body["error"], "Date range is invalid.");
+    response.refused(StatusCode::BAD_REQUEST, "VALIDATION_ERROR");
+    server.database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn accounts_keep_what_a_patch_leaves_out() {
+    let server = Server::start().await;
+    let owner = Owner::new(&server, "owner").await;
+    let uri = format!("/api/v1/accounts/{}", owner.bank);
+    let patch = json!({ "passwords": ["one"], "closingDate": "2024-07-01", "variant": "Joint" });
+    let patched = owner.client.json("PATCH", &uri, patch).await.ok();
+    assert_eq!(patched["passwords"], json!(["one"]));
+    assert_eq!(patched["accountNumber"], "1111111111");
+    assert_eq!(patched["variant"], "Joint");
+    let patch = json!({ "closingDate": null });
+    let patched = owner.client.json("PATCH", &uri, patch).await.ok();
+    assert_eq!(patched["closingDate"], Value::Null);
+    assert_eq!(patched["passwords"], json!(["one"]));
+
+    owner
+        .add(owner.payment("2024-06-10", 500, &owner.expense))
+        .await;
+    let sorted = "/api/v1/accounts?sort=currentBalance&direction=asc";
+    let listed = owner.client.get(sorted).await.ok();
+    assert_eq!(listed["total"], 2);
+    assert_eq!(listed["items"][0]["currentBalance"], -500);
+    assert_eq!(listed["items"][0]["hasPasswords"], true);
+    assert_eq!(listed["items"][0].get("passwords"), None);
+
+    let response = owner.client.delete(&uri).await;
+    assert_eq!(response.status, StatusCode::NO_CONTENT);
+    let response = owner.client.get(&uri).await;
+    response.refused(StatusCode::NOT_FOUND, "ENTITY_NOT_FOUND");
+    server.database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn owners_never_see_each_other() {
+    let server = Server::start().await;
+    let owner = Owner::new(&server, "owner").await;
+    let intruder = Owner::new(&server, "intruder").await;
+    let transaction = owner
+        .add(owner.payment("2024-06-10", 500, &owner.expense))
+        .await;
+    owner
+        .client
+        .post("/api/v1/tags", json!({ "name": "trip" }))
+        .await
+        .ok();
+
+    let gone = |response: crate::helpers::testing::TestResponse| {
+        response.refused(StatusCode::NOT_FOUND, "ENTITY_NOT_FOUND");
+    };
+    let theirs = &intruder.client;
+    let account = format!("/api/v1/accounts/{}", owner.bank);
+    gone(theirs.get(&account).await);
+    gone(
+        theirs
+            .json("PATCH", &account, json!({ "bank": "Mine" }))
+            .await,
+    );
+    gone(theirs.delete(&account).await);
+    gone(theirs.get(&owner.path("transactions")).await);
+    gone(theirs.get(&owner.path("statements")).await);
+    gone(
+        theirs
+            .post(&owner.path("transaction-imports"), json!({}))
+            .await,
+    );
+    let foreign = intruder.path(&format!("transactions/{}", id(&transaction)));
+    gone(theirs.delete(&foreign).await);
+    gone(
+        theirs
+            .json(
+                "PUT",
+                &foreign,
+                intruder.payment("2024-06-10", 1, &intruder.expense),
+            )
+            .await,
+    );
+    let payment = intruder.payment("2024-06-10", 1, &owner.bank);
+    let response = theirs.post(&intruder.path("transactions"), payment).await;
+    assert!(response.status.is_client_error(), "{}", response.body);
+    assert_eq!(theirs.get("/api/v1/tags").await.ok()["total"], 0);
+    assert_eq!(
+        theirs.get("/api/v1/dashboard").await.ok()["cashflow"]["spend"],
+        0
+    );
+    assert_eq!(owner.balance("2024-06-30").await, -500);
+    server.database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn batches_belong_to_an_import() {
+    let server = Server::start().await;
+    let owner = Owner::new(&server, "owner").await;
+    let import = owner
+        .client
+        .post(&owner.path("transaction-imports"), json!({}))
+        .await
+        .ok();
+    let batch = |import: &str| {
+        json!({
+            "importId": import,
+            "items": [
+                owner.payment("2024-06-10", 100, &owner.expense),
+                owner.payment("2024-06-11", 20, &owner.expense),
+            ],
+        })
+    };
+    let uri = owner.path("transactions/batch");
+    let added = owner.client.post(&uri, batch(&id(&import))).await.ok();
+    assert_eq!(added["total"], 2);
+    assert_eq!(added["items"][0]["importId"], import["id"]);
+    assert_eq!(added["items"][0]["destination"]["accountType"], "expense");
+    let response = owner.client.post(&uri, batch(MISSING)).await;
+    response.refused(StatusCode::NOT_FOUND, "ENTITY_NOT_FOUND");
+    assert_eq!(owner.balance("2024-06-10").await, -100);
+    assert_eq!(owner.balance("2024-06-30").await, -120);
+
+    let summary = "transactions/summary?from=2024-06-11&to=2024-06-30";
+    let summary = owner.client.get(&owner.path(summary)).await.ok();
+    assert_eq!(
+        summary,
+        json!({
+            "from": "2024-06-11", "to": "2024-06-30", "opening": -100, "closing": -120,
+            "amountCredit": 0, "amountDebit": 20, "transactionCount": 1,
+        })
+    );
+    let page = owner
+        .client
+        .get(&owner.path("transactions?limit=1"))
+        .await
+        .ok();
+    assert_eq!(
+        (&page["total"], &page["items"][0]["amount"]),
+        (&json!(2), &json!(20))
+    );
+    let response = owner.client.get(&owner.path("transactions?limit=0")).await;
+    response.refused(StatusCode::BAD_REQUEST, "VALIDATION_ERROR");
+
+    let mut update = owner.payment("2024-06-10", 7, &owner.expense);
+    update["id"] = added["items"][0]["id"].clone();
+    let mut unknown = update.clone();
+    unknown["id"] = json!(MISSING);
+    let response = owner
+        .client
+        .json("PUT", &uri, json!({ "items": [update, unknown] }))
+        .await;
+    response.refused(StatusCode::NOT_FOUND, "ENTITY_NOT_FOUND");
+    let updated = owner
+        .client
+        .json("PUT", &uri, json!({ "items": [update] }))
+        .await
+        .ok();
+    assert_eq!(updated["updated"], 1);
+    assert_eq!(owner.balance("2024-06-30").await, -27);
+    let ids = json!({ "ids": [added["items"][1]["id"]] });
+    let deleted = owner
+        .client
+        .post(&owner.path("transactions/batch/delete"), ids)
+        .await
+        .ok();
+    assert_eq!(deleted["deleted"], 1);
+
+    let uri = owner.path(&format!("transaction-imports/{}", id(&import)));
+    assert_eq!(
+        owner.client.delete(&uri).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(owner.balance("2024-06-30").await, 0);
+    server.database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn statements_enter_the_ledger_once() {
+    let server = Server::start().await;
+    let owner = Owner::new(&server, "owner").await;
+    let csv = "Date,Description,Ref,Credited,Debited\n\
+               2024-06-01,Salary,R1,1000.00,\n\
+               2024-06-15,\"Rent, June\",,,400.50\n";
+    let (status, body) = owner.upload("june.csv", "2024-06", csv).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["transactions"], 2);
+    assert_eq!(body["data"]["statement"]["transactionsSynced"], true);
+    assert_eq!(owner.balance("2024-06-30").await, 59950);
+    let (status, body) = owner.upload("again.csv", "2024-06", csv).await;
+    assert_eq!(
+        (status, &body["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("STATEMENT_FILE_EXISTS")
+        )
+    );
+    let (status, _) = owner.upload("notes.txt", "2024-07", "hello").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, body) = owner
+        .upload("august.pdf", "2024-08", "%PDF-1.7 made up")
+        .await;
+    assert_eq!(body["data"]["transactions"], Value::Null);
+
+    let overview = owner.client.get(&owner.path("statements")).await.ok();
+    assert_eq!(
+        overview["coveredMonths"],
+        json!(["2024-06-01", "2024-08-01"])
+    );
+    assert_eq!(overview["gaps"][0]["from"], "2024-07-01");
+    assert_eq!(overview["gaps"][0]["to"], "2024-07-31");
+    let statement = &overview["statements"][0];
+    let format = statement["files"][0]["format"].as_str().expect("format");
+    let uri = owner.path(&format!("statements/{}/files/{format}", id(statement)));
+    let file = owner.client.get(&uri).await;
+    assert_eq!(file.bytes, csv.as_bytes());
+    assert!(
+        file.headers[CONTENT_DISPOSITION]
+            .to_str()
+            .expect("text")
+            .contains("attachment")
+    );
+
+    let listed = owner.client.get(&owner.path("transactions")).await.ok();
+    let salary = owner.path(&format!("transactions/{}", id(&listed["items"][1])));
+    owner.client.delete(&salary).await;
+    assert_eq!(owner.balance("2024-06-30").await, -40050);
+    let sync = owner.path(&format!("statements/{}/sync", id(statement)));
+    assert_eq!(
+        owner.client.post(&sync, json!({})).await.ok()["transactions"],
+        2
+    );
+    assert_eq!(owner.balance("2024-06-30").await, 59950);
+    assert_eq!(
+        owner.client.get(&owner.path("transactions")).await.ok()["total"],
+        2
+    );
+    server.database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn rules_change_new_and_old_transactions() {
+    let server = Server::start().await;
+    let owner = Owner::new(&server, "owner").await;
+    let food = owner.category("Eating", None).await;
+    let old = owner
+        .add(owner.payment("2024-06-01", 5, &owner.expense))
+        .await;
+    assert_eq!(old["category"], Value::Null);
+
+    let group = owner
+        .client
+        .post("/api/v1/rule-groups", json!({ "title": "All" }))
+        .await
+        .ok();
+    let rule = json!({
+        "groupId": group["id"],
+        "title": "Payments are food",
+        "when": { "op": "and", "items": [{ "type": "description_contains", "value": "PAY" }] },
+        "actions": [{ "type": "set_category", "categoryId": food }],
+    });
+    let rule = owner.client.post("/api/v1/rules", rule).await.ok();
+    let new = owner
+        .add(owner.payment("2024-06-02", 5, &owner.expense))
+        .await;
+    assert_eq!(new["category"]["name"], "Eating");
+
+    let uri = format!("/api/v1/rules/{}", id(&rule));
+    let apply = format!("{uri}/apply");
+    let preview = owner
+        .client
+        .post(&apply, json!({ "dryRun": true }))
+        .await
+        .ok();
+    assert_eq!(
+        (&preview["matched"], &preview["mutated"]),
+        (&json!(2), &json!(1))
+    );
+    let applied = owner.client.post(&apply, json!({})).await.ok();
+    assert_eq!(applied["mutated"], 1);
+    let again = format!("/api/v1/rule-groups/{}/apply", id(&group));
+    assert_eq!(
+        owner.client.post(&again, json!({})).await.ok()["mutated"],
+        0
+    );
+
+    let filter = owner.path(&format!("transactions?categoryId={food}"));
+    assert_eq!(owner.client.get(&filter).await.ok()["total"], 2);
+    let sample = owner.payment("2024-06-02", 5, &owner.expense);
+    let test = owner.client.post(&format!("{uri}/test"), sample).await.ok();
+    assert_eq!(test["matched"], true);
+    assert_eq!(test["actions"], rule["actions"]);
+
+    let broken = json!({ "when": { "type": "no_such_trigger" } });
+    let response = owner.client.json("PATCH", &uri, broken).await;
+    response.refused(StatusCode::BAD_REQUEST, "VALIDATION_ERROR");
+    let kept = owner
+        .client
+        .json("PATCH", &uri, json!({ "active": false }))
+        .await
+        .ok();
+    assert_eq!(kept["when"], rule["when"]);
+    let new = owner
+        .add(owner.payment("2024-06-03", 5, &owner.expense))
+        .await;
+    assert_eq!(new["category"], Value::Null);
+    server.database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn settings_are_replaced_whole() {
+    let server = Server::start().await;
+    let client = server.sign_up("owner").await;
+    let uri = "/api/v1/settings";
+    assert_eq!(client.get(uri).await.ok(), json!({}));
+    client
+        .json("PUT", uri, json!({ "theme": "dark", "page": 1 }))
+        .await
+        .ok();
+    client
+        .json("PUT", uri, json!({ "theme": "light" }))
+        .await
+        .ok();
+    assert_eq!(client.get(uri).await.ok(), json!({ "theme": "light" }));
+    let large = json!({ "text": "x".repeat(20_000) });
+    let response = client.json("PUT", uri, large).await;
+    response.refused(StatusCode::BAD_REQUEST, "VALIDATION_ERROR");
+    server.database.drop().await;
+}

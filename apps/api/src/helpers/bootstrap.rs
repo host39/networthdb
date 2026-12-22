@@ -1,13 +1,19 @@
 //! The composition root prepares the schema before building the HTTP app.
 
+use std::time::Duration;
+
 use axum::Router;
 use networthdb_core::BoxError;
 use networthdb_database::operations::migrate;
 use networthdb_database::{DbPool, Env};
 use networthdb_logger::LoggerOptions;
+use rsauth::RsAuth;
 
 use crate::config::AppConfig;
 use crate::{AppDependencies, create_app};
+
+/// How often expired sessions and old sign-in failures are deleted.
+const PURGE_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
 pub struct ApiContext {
     pub config: AppConfig,
@@ -26,12 +32,32 @@ impl ApiContext {
 
         let db = networthdb_database::create_pool(&config.db);
         migrate::prepare(&db, config.auto_migrate).await?;
+        // Fails when the `auth` schema is not the one this version of rsauth expects.
+        let auth = RsAuth::builder()
+            .pool(db.clone())
+            .config(config.auth.clone())
+            .build()
+            .await?;
+        purge_hourly(&auth);
         let app = create_app(AppDependencies {
             config: config.clone(),
             db: db.clone(),
-            token_verifier: None,
+            auth,
         });
 
         Ok(Self { config, app, db })
     }
+}
+
+fn purge_hourly(auth: &RsAuth) {
+    let service = auth.service().clone();
+    tokio::spawn(async move {
+        let mut hourly = tokio::time::interval(PURGE_INTERVAL);
+        loop {
+            hourly.tick().await;
+            if let Err(error) = service.purge().await {
+                tracing::warn!(error = %error, "api.auth.purge.failed");
+            }
+        }
+    });
 }

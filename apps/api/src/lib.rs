@@ -10,69 +10,52 @@ pub mod routes;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::middleware::{from_fn, from_fn_with_state};
-use networthdb_core::{NoopTokenVerifier, RejectingTokenVerifier, TokenVerifier};
+use axum::middleware::from_fn;
 use networthdb_database::DbPool;
 use networthdb_middleware::{
-    CorsOptions, auth, cors, deadline, not_found, request_id, request_logger, security_headers,
+    CorsOptions, cors, deadline, not_found, request_id, request_logger, security_headers,
 };
+use rsauth::RsAuth;
 
-pub use crate::config::{AppConfig, AppState};
+pub use crate::config::{AppConfig, AppState, Services};
 
 pub struct AppDependencies {
     pub config: AppConfig,
     pub db: DbPool,
-    /// Overrides the verifier chosen from `AUTH_DISABLED`. Pass a real implementation here when
-    /// the project adds authentication.
-    pub token_verifier: Option<Arc<dyn TokenVerifier>>,
+    /// Its routes are mounted under `/api` and its guard stands in front of `/api/v1`.
+    pub auth: RsAuth,
 }
 
 pub fn create_app(dependencies: AppDependencies) -> Router {
-    let AppDependencies {
-        config,
-        db,
-        token_verifier,
-    } = dependencies;
+    let AppDependencies { config, db, auth } = dependencies;
 
-    let verifier = token_verifier.unwrap_or_else(|| default_verifier(&config));
     let cors_options = CorsOptions {
         allow_localhost: config.environment.is_local(),
-        allowed_origins: config.cors_allowed_origins.clone(),
+        allowed_origins: config.cors_allowed_origins,
     };
+    let services = Services::new(&db, Arc::new(config.secrets));
     let state = AppState {
-        config: Arc::new(config),
         db,
+        services: Arc::new(services),
     };
 
-    let (router, openapi) = routes::router().split_for_parts();
-
-    // `layer` wraps everything added before it, so the last layer is the outermost. The docs
-    // routes join after the guard: they exist only in `local` and need no token there.
-    let guarded = router
-        .fallback(not_found)
-        .layer(from_fn_with_state(verifier, auth));
+    let (router, openapi) = routes::router(&auth).split_for_parts();
     #[cfg(feature = "docs")]
-    let guarded = if state.config.environment.is_local() {
-        guarded.merge(routes::docs::router(openapi))
+    let router = if config.environment.is_local() {
+        router.merge(routes::docs::router(openapi))
     } else {
-        guarded
+        router
     };
     #[cfg(not(feature = "docs"))]
     drop(openapi);
 
-    guarded
+    // `layer` wraps everything added before it, so the last layer is the outermost.
+    router
+        .fallback(not_found)
         .layer(from_fn(deadline))
         .layer(from_fn(request_logger))
         .layer(from_fn(request_id))
         .layer(from_fn(security_headers))
         .layer(cors(cors_options))
         .with_state(state)
-}
-
-fn default_verifier(config: &AppConfig) -> Arc<dyn TokenVerifier> {
-    if config.auth_disabled {
-        Arc::new(NoopTokenVerifier)
-    } else {
-        Arc::new(RejectingTokenVerifier)
-    }
 }
