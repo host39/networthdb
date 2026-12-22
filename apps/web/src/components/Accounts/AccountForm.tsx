@@ -76,7 +76,9 @@ export function AccountForm({
   const { data: banks = [] } = useQuery(banksQuery);
   const set = (patch: Partial<AccountFormValues>) => onChange({ ...values, ...patch });
   const known = banks.find((bank) => bank.bank === values.bank);
-  const [other, setOther] = useState(!!values.bank && banks.length > 0 && !known);
+  const [picked, setPicked] = useState(false);
+  // The banks can arrive after the form.
+  const other = picked || (!!values.bank && banks.length > 0 && !known);
   const variants = (known?.variants ?? []).filter((variant) => variant !== "default");
   const card = values.accountType === "credit_card";
 
@@ -97,7 +99,7 @@ export function AccountForm({
           { value: OTHER, label: "Another Bank or Broker" },
         ]}
         onChange={(bank) => {
-          setOther(bank === OTHER);
+          setPicked(bank === OTHER);
           set({ bank: bank === OTHER ? "" : bank, variant: "" });
         }}
       />
@@ -106,7 +108,10 @@ export function AccountForm({
           label="Name"
           hint="Statements of this bank cannot be read"
           value={values.bank}
-          onChange={(bank) => set({ bank })}
+          onChange={(bank) => {
+            setPicked(true);
+            set({ bank });
+          }}
         />
       )}
       {card && variants.length > 0 ? (
