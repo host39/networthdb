@@ -15,7 +15,7 @@ pub mod headers;
 pub mod request_id;
 pub mod request_logger;
 
-pub use crate::auth::Caller;
+pub use crate::auth::{Caller, session_or_token};
 pub use crate::cors::{CorsOptions, cors, origin};
 pub use crate::deadline::{REQUEST_TIMEOUT, deadline};
 pub use crate::error_handler::{HttpError, not_found};

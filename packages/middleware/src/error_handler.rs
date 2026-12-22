@@ -83,7 +83,7 @@ fn status_code(error: &DomainError) -> StatusCode {
 /// validation. Internal errors carry only a generic message.
 fn format_error(error: &DomainError) -> ErrorResponse {
     if let DomainError::Internal { .. } = error {
-        return ErrorResponse::new("An unexpected error occurred", "INTERNAL_ERROR");
+        return ErrorResponse::new(error.public_message(), "INTERNAL_ERROR");
     }
     let field = match error {
         DomainError::Validation { field, .. } => field.clone(),

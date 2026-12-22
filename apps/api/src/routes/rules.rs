@@ -29,7 +29,7 @@ use crate::routes::{details, list};
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_groups, create_group))
-        .routes(routes!(update_group, delete_group))
+        .routes(routes!(get_group, update_group, delete_group))
         .routes(routes!(apply_group))
         .routes(routes!(list_rules, create_rule))
         .routes(routes!(get_rule, update_rule, delete_rule))
@@ -79,6 +79,26 @@ async fn create_group(
     };
     let created = state.services.rules.create_group(user, input).await?;
     Ok((StatusCode::CREATED, details(group(created))))
+}
+
+#[utoipa::path(
+    get,
+    path = "/rule-groups/{ruleGroupId}",
+    tag = "rules",
+    security(("bearerAuth" = [])),
+    params(("ruleGroupId" = Uuid, Path)),
+    responses(
+        (status = OK, description = "The rule group", body = DetailsResponse<RuleGroup>),
+        (status = "4XX", description = "Refused", body = ErrorResponse)
+    )
+)]
+async fn get_group(
+    State(state): State<AppState>,
+    Caller(user): Caller,
+    PathParams(id): PathParams<Uuid>,
+) -> Result<Json<DetailsResponse<RuleGroup>>, HttpError> {
+    let found = state.services.rules.group(user, id).await?;
+    Ok(details(group(found)))
 }
 
 #[utoipa::path(

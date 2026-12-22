@@ -17,7 +17,7 @@ pub struct CsvRow {
 }
 
 pub fn is_transactions_csv(text: &str) -> bool {
-    records(text).first().is_some_and(|header| {
+    csv_records(text).first().is_some_and(|header| {
         HEADER.iter().enumerate().all(|(index, name)| {
             header
                 .get(index)
@@ -29,7 +29,7 @@ pub fn is_transactions_csv(text: &str) -> bool {
 /// The rows that move money. A row without a date or a description is skipped.
 pub fn parse_transactions(text: &str) -> DomainResult<Vec<CsvRow>> {
     let mut rows = Vec::new();
-    for (index, record) in records(text).iter().enumerate().skip(1) {
+    for (index, record) in csv_records(text).iter().enumerate().skip(1) {
         let cell = |column: usize| record.get(column).map_or("", |cell| cell.trim());
         let (date, description) = (cell(0), cell(1));
         if date.is_empty() || description.is_empty() {
@@ -57,7 +57,8 @@ pub fn parse_transactions(text: &str) -> DomainResult<Vec<CsvRow>> {
     Ok(rows)
 }
 
-fn records(text: &str) -> Vec<Vec<String>> {
+/// The rows of a CSV file that are not blank.
+pub fn csv_records(text: &str) -> Vec<Vec<String>> {
     let mut records = Vec::new();
     let mut record = vec![String::new()];
     let mut quoted = false;

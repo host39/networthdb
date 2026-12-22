@@ -1,4 +1,5 @@
 use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::shared::errors::DomainResult;
@@ -7,9 +8,11 @@ use crate::shared::types::UserId;
 
 const MAX_NAME: usize = 64;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Category {
     pub id: Uuid,
+    #[serde(skip, default = "UserId::missing")]
     pub user_id: UserId,
     /// `None` for a root category. A category with a parent cannot be a parent.
     pub parent_id: Option<Uuid>,
@@ -18,9 +21,11 @@ pub struct Category {
     pub updated_at: Timestamp,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Tag {
     pub id: Uuid,
+    #[serde(skip, default = "UserId::missing")]
     pub user_id: UserId,
     pub name: String,
     pub created_at: Timestamp,

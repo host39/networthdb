@@ -54,6 +54,14 @@ impl TestDatabase {
         UserId::new(id)
     }
 
+    /// Runs a statement of a test that has no other way to the database.
+    pub async fn execute(&self, sql: &'static str) {
+        sqlx::query(sql)
+            .execute(&self.pool)
+            .await
+            .expect("the statement runs");
+    }
+
     pub async fn drop(self) {
         self.pool.close().await;
         let name = &self.config.database;

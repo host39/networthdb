@@ -3,13 +3,15 @@ use std::str::FromStr;
 
 use jiff::ToSpan;
 use jiff::civil::{Date, date};
+use serde::{Deserialize, Serialize};
 
 use crate::shared::dates::{DateRange, day_before};
 
 const FISCAL_YEAR_START: i8 = 4;
 
 /// What one statement is for. Fiscal years run from April to March.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(try_from = "String", into = "String")]
 pub enum Period {
     /// The first day of the month.
     Month(Date),
@@ -26,6 +28,28 @@ pub enum YearLayout {
 }
 
 impl Period {
+    /// The month that a statement covers which was made on `date`: the one before.
+    pub fn arriving_on(date: Date) -> Self {
+        Self::Month(date.first_of_month().saturating_sub(1.month()))
+    }
+
+    /// The fiscal year with the most months of the range, the first one when two have as many.
+    pub fn fiscal_year_of(range: DateRange) -> Self {
+        let mut years: Vec<(Self, usize)> = Vec::new();
+        for month in months_in(range) {
+            let year = YearLayout::Fiscal.year_of(month);
+            match years.last_mut() {
+                Some((last, months)) if *last == year => *months += 1,
+                _ => years.push((year, 1)),
+            }
+        }
+        years
+            .iter()
+            .rev()
+            .max_by_key(|(_, months)| *months)
+            .map_or_else(|| YearLayout::Fiscal.year_of(range.from), |(year, _)| *year)
+    }
+
     pub fn is_annual(self) -> bool {
         !matches!(self, Self::Month(_))
     }
@@ -63,6 +87,20 @@ impl fmt::Display for Period {
             Self::CalendarYear(year) => write!(formatter, "{year:04}"),
             Self::FiscalYear(end) => write!(formatter, "FY{:02}-{end:04}", (end - 1) % 100),
         }
+    }
+}
+
+impl From<Period> for String {
+    fn from(period: Period) -> Self {
+        period.to_string()
+    }
+}
+
+impl TryFrom<String> for Period {
+    type Error = String;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.parse()
     }
 }
 
@@ -126,6 +164,20 @@ mod tests {
             "2024-06-01",
         ] {
             assert!(text.parse::<Period>().is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn names_a_range_after_the_fiscal_year_it_fills_most() {
+        for (from, to, year) in [
+            (date(2024, 3, 17), date(2025, 3, 16), "FY24-2025"),
+            (date(2024, 1, 1), date(2024, 12, 31), "FY24-2025"),
+            (date(2024, 1, 1), date(2024, 6, 30), "FY23-2024"),
+        ] {
+            assert_eq!(
+                Period::fiscal_year_of(DateRange { from, to }).to_string(),
+                year
+            );
         }
     }
 

@@ -1,0 +1,12 @@
+Credit Card Monthly Statement
+Statement Date :   16/11/2025   |   Statement Period :   17 Oct, 2025 to 16 Nov, 2025
+Account Summary
+Opening Balance Payment/Credits Closing Balance
+Purchases/Debits
+  9,485.54     6,466.77     0.00     -1,192.50
+Transaction Details
+SAMPLE CARDHOLDER   (PRIMARY CARD - 3859)
+09/10/2025   R76152   AMAZON   356   -2   INR   277.50   277.50   CR
+09/10/2025   R76152   AMAZON   356   -9   INR   755.40   755.40   CR
+19/10/2025   BBPS-PAYMENT   INR   9,485.54   9,485.54   CR
+Page   1   of   4

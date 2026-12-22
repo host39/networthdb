@@ -8,10 +8,13 @@
 //! HTTP framework crates.
 
 pub mod accounts;
+pub mod backup;
+pub mod cards;
 pub mod dashboard;
 pub mod envelopes;
 pub mod error;
 pub mod health;
+pub mod mail;
 pub mod rules;
 pub mod statements;
 pub mod taxonomy;
@@ -21,19 +24,28 @@ pub use crate::accounts::{
     Account, AccountDetails, AccountListItem, AccountType, CreateAccountRequest, MailRules,
     SystemAccount, TextRules, UpdateAccountRequest,
 };
+pub use crate::backup::{ExportBackupRequest, RestoredBackup};
+pub use crate::cards::{
+    BenefitCondition, BenefitConfidence, BenefitStatus, CardBenefit, CardCatalog, CardSource,
+    CardSummary, CatalogKind, ComparedBenefit, ConditionKind, RewardKind,
+};
 pub use crate::dashboard::{
     AccountAmount, Bucket, Cashflow, Dashboard, NamedAmount, NetWorth, SeriesPoint, TypeAmount,
 };
 pub use crate::envelopes::{DetailsResponse, ListResponse};
 pub use crate::error::ErrorResponse;
 pub use crate::health::{HealthResponse, ReadyResponse, RootResponse};
+pub use crate::mail::{
+    JobStatus, MailSource, MailSourceInput, MailSourceSettings, SaveMailSourceRequest, SyncJob,
+    SyncReport,
+};
 pub use crate::rules::{
     ApplyReport, ApplyRulesRequest, CreateRuleGroupRequest, CreateRuleRequest, Rule, RuleGroup,
     RuleTest, UpdateRuleGroupRequest, UpdateRuleRequest,
 };
 pub use crate::statements::{
     BalanceGap, BalanceStatus, CalendarYear, CoverageGap, CoverageSegment, Statement,
-    StatementFile, StatementOverview, UploadOutcome, YearLayout,
+    StatementFile, StatementOverview, SupportedBank, UploadOutcome, YearLayout,
 };
 pub use crate::taxonomy::{
     Category, CreateCategoryRequest, CreateTagRequest, RenameRequest, Tag, TaxonomyRef,

@@ -1,0 +1,28 @@
+[package]
+name = "networthdb-mail"
+description = "Finds the mails that carry statements."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+async-imap = { version = "0.12.0", default-features = false, features = ["runtime-tokio"] }
+async-trait = { workspace = true }
+base64 = { workspace = true }
+futures-util = { workspace = true }
+jiff = { workspace = true }
+# 1.0 needs a newer Rust than this workspace.
+mail-parser = { version = "0.11.1", features = ["full_encoding"] }
+networthdb-core = { workspace = true }
+tokio = { workspace = true }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1.0.12"
+
+[dev-dependencies]
+rcgen = { version = "0.14.10", default-features = false, features = ["ring"] }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

@@ -73,11 +73,16 @@ See [local checks](CLAUDE.md#local-checks) for Postgres and Bruno integration te
 | --- | --- | --- |
 | `apps/api` | `networthdb-api` | axum HTTP server, composition root, OpenAPI routes and manual migration command |
 | `apps/import` | `networthdb-import` | Copies the data of the Node app, once ([how](./docs/import.md)) |
+| `apps/mcp` | `networthdb-mcp` | MCP server on the user's device, a client of the API for AI assistants ([how](./docs/mcp.md)) |
 | `apps/web` | `@networthdb/web` | Rsbuild and React Router SPA |
 | `packages/core` | `networthdb-core` | Domain entities, services, ports, shared errors and types |
 | `packages/database` | `networthdb-database` | Postgres pool, env, migrations, seed, sqlx repositories |
 | `packages/middleware` | `networthdb-middleware` | CORS, the rsauth adapter ([ADR-005](./docs/adr/005-authentication-with-rsauth.md)), error handler, request id, request logger |
 | `packages/security` | `networthdb-security` | Seals secrets and statement files with the server key |
+| `packages/cards` | `networthdb-cards` | What the credit cards of each bank offer, as files built into the program ([ADR-010](./docs/adr/010-card-benefit-catalogs.md)) |
+| `packages/statements` | `networthdb-statements` | Reads the PDF, CSV, Excel and ZIP files of ten banks ([ADR-009](./docs/adr/009-reading-bank-statements.md)) |
+| `packages/backup` | `networthdb-backup` | Packs a backup into an encrypted ZIP archive and reads it back ([ADR-012](./docs/adr/012-backup-archive.md)) |
+| `packages/mail` | `networthdb-mail` | Finds the mails with statements, in IMAP mailboxes and Thunderbird profiles ([ADR-011](./docs/adr/011-statements-from-mail.md)) |
 | `packages/logger` | `networthdb-logger` | tracing subscriber (readable locally, JSON elsewhere) |
 | `packages/contracts` | `networthdb-contracts` + `@networthdb/contracts` | Shared DTOs: OpenAPI schemas, TypeScript bindings, Zod schemas |
 
@@ -93,6 +98,7 @@ See [docs/env.md](./docs/env.md) for the full reference. `make setup` copies `ap
 
 - **Product**: [idea](./docs/product/idea.md) and [requirements](./docs/product/requirements.md)
 - **Move from the Node app**: [workflow inventory](./docs/parity.md) and [import](./docs/import.md)
+- **Use it from an AI assistant**: [MCP server](./docs/mcp.md)
 - **Architecture**: [docs/adr/001-domain-driven-design.md](./docs/adr/001-domain-driven-design.md) (layering, dependency rules, adding a domain end to end)
 - **Rust backend stack**: [docs/adr/003-rust-backend-stack.md](./docs/adr/003-rust-backend-stack.md)
 - **Contracts shared with the web app**: [docs/adr/004-contracts-and-type-sharing.md](./docs/adr/004-contracts-and-type-sharing.md)

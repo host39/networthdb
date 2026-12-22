@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use crate::domains::accounts::entities::{Account, AccountDraft, AccountType};
 use crate::domains::accounts::repositories::AccountRepository;
+use crate::domains::cards::services::CardService;
 use crate::domains::ledger::repositories::LedgerRepository;
 use crate::ports::clock::Clock;
 use crate::shared::errors::{DomainError, DomainResult};
@@ -46,6 +47,7 @@ pub struct AccountWithBalance {
 pub struct AccountService {
     accounts: Arc<dyn AccountRepository>,
     ledger: Arc<dyn LedgerRepository>,
+    cards: Arc<CardService>,
     clock: Arc<dyn Clock>,
 }
 
@@ -53,11 +55,13 @@ impl AccountService {
     pub fn new(
         accounts: Arc<dyn AccountRepository>,
         ledger: Arc<dyn LedgerRepository>,
+        cards: Arc<CardService>,
         clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
             accounts,
             ledger,
+            cards,
             clock,
         }
     }
@@ -135,7 +139,8 @@ impl AccountService {
     }
 
     pub async fn create(&self, user: UserId, draft: AccountDraft) -> DomainResult<Account> {
-        let account = Account::new(user, draft, self.clock.now())?;
+        let mut account = Account::new(user, draft, self.clock.now())?;
+        self.name_card(&mut account);
         self.accounts.insert(&account).await?;
         Ok(account)
     }
@@ -150,9 +155,21 @@ impl AccountService {
         let account = self.get(user, id).await?;
         let mut draft = account.draft();
         change(&mut draft);
-        let updated = account.updated(draft, self.clock.now())?;
+        let mut updated = account.updated(draft, self.clock.now())?;
+        if updated.product() != account.product() {
+            self.name_card(&mut updated);
+        }
         self.accounts.update(&updated).await?;
         Ok(updated)
+    }
+
+    /// Labels a credit card with the name in its catalog.
+    fn name_card(&self, account: &mut Account) {
+        if account.account_type == AccountType::CreditCard
+            && let Some(title) = self.cards.title(&account.bank, account.variant.as_deref())
+        {
+            account.label = title.to_owned();
+        }
     }
 
     pub async fn delete(&self, user: UserId, id: Uuid) -> DomainResult<()> {

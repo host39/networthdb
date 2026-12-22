@@ -1,10 +1,11 @@
 use jiff::ToSpan;
 use jiff::civil::Date;
+use serde::{Deserialize, Serialize};
 
 use crate::shared::errors::{DomainError, DomainResult};
 
 /// An inclusive range of days.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct DateRange {
     pub from: Date,
     pub to: Date,
@@ -18,6 +19,14 @@ impl DateRange {
             (Some(from), Some(to)) if from <= to => Ok(Some(Self { from, to })),
             _ => Err(DomainError::validation("Date range is invalid.").with_field("from")),
         }
+    }
+
+    pub fn contains(self, date: Date) -> bool {
+        (self.from..=self.to).contains(&date)
+    }
+
+    pub fn overlaps(self, other: Self) -> bool {
+        self.from <= other.to && other.from <= self.to
     }
 }
 

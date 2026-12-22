@@ -12,6 +12,12 @@ impl UserId {
         Self(id)
     }
 
+    /// The owner of a record in a backup, until it gets the one who restores it. No account has
+    /// this id, so a record that keeps it cannot be stored.
+    pub(crate) fn missing() -> Self {
+        Self(Uuid::nil())
+    }
+
     pub fn uuid(self) -> Uuid {
         self.0
     }

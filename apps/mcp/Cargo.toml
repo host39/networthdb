@@ -1,0 +1,28 @@
+[package]
+name = "networthdb-mcp"
+description = "MCP server: lets an AI client on the user's device work with accounts and transactions through the API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+http-body-util = { workspace = true }
+hyper = { workspace = true, features = ["client", "http1"] }
+hyper-rustls = { version = "0.27.10", default-features = false, features = ["http1", "native-tokio", "ring", "tls12"] }
+hyper-util = { workspace = true, features = ["client-legacy", "http1", "tokio"] }
+# The tools take the bodies of the API, so their schemas come from its contracts.
+networthdb-contracts = { workspace = true }
+rustls = { version = "0.23.31", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["io-std", "io-util"] }
+url = "2.5.8"
+utoipa = { workspace = true }
+
+[dev-dependencies]
+networthdb-core = { workspace = true }
+
+[lints]
+workspace = true

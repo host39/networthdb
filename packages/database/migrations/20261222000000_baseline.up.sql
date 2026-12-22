@@ -168,7 +168,7 @@ CREATE TABLE statement_files (
   size         bigint NOT NULL,
   user_id      uuid   NOT NULL,
   statement_id uuid   NOT NULL,
-  format       text   NOT NULL CHECK (format IN ('pdf', 'csv', 'zip', 'txt', 'transactions')),
+  format       text   NOT NULL CHECK (format IN ('pdf', 'csv', 'xlsx', 'zip', 'txt', 'transactions')),
   -- Sealed with SECRET_KEY.
   content      bytea  NOT NULL,
   PRIMARY KEY (statement_id, format),
@@ -177,6 +177,39 @@ CREATE TABLE statement_files (
 
 -- Sealed content does not compress.
 ALTER TABLE statement_files ALTER COLUMN content SET STORAGE EXTERNAL;
+
+-- Mailboxes with statements.
+CREATE TABLE mail_sources (
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  id         uuid        PRIMARY KEY,
+  user_id    uuid        NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+  label      text        NOT NULL,
+  -- Server, user name and password, sealed with SECRET_KEY.
+  settings   bytea       NOT NULL
+);
+
+CREATE INDEX mail_sources_user_idx ON mail_sources (user_id);
+
+CREATE TABLE sync_jobs (
+  created_at  timestamptz NOT NULL,
+  finished_at timestamptz,
+  id          uuid        PRIMARY KEY,
+  user_id     uuid        NOT NULL,
+  account_id  uuid        NOT NULL,
+  -- How often it was started: more than once when the server stopped meanwhile.
+  attempts    integer     NOT NULL,
+  status      text        NOT NULL
+    CHECK (status IN ('queued', 'running', 'completed', 'failed', 'cancelled')),
+  error       text,
+  report      jsonb       NOT NULL,
+  CHECK ((finished_at IS NULL) = (status IN ('queued', 'running'))),
+  FOREIGN KEY (user_id, account_id) REFERENCES accounts (user_id, id) ON DELETE CASCADE
+);
+
+CREATE UNIQUE INDEX sync_jobs_active_key ON sync_jobs (user_id, account_id)
+  WHERE status IN ('queued', 'running');
+CREATE INDEX sync_jobs_account_idx ON sync_jobs (user_id, account_id, created_at DESC);
 
 CREATE TABLE client_settings (
   updated_at timestamptz NOT NULL,

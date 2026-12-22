@@ -1,0 +1,28 @@
+                                          Diners Club International Credit Card Statement
+                                 HDFC Bank Credit Cards GSTIN : 33AAACH2702H2Z6 HSN Code : 997113
+0  Name : RAHUL MEHTA                       Statement for HDFC Bank Credit Card
+0004019280006139292
+   Email : rahul.sample@example.com                      Card No: 3610 10XXXX 3847
+0  Address : 22 Lake View Road Kochi Statement Date:20/03/2021 AAN : 0004019280006139292
+        KOCHI-682016 Kerala
+                                     Payment Due Date  Total Dues  Minimum Amount Due
+   GST No :
+  In case you wish to update the personal details,please write a letter 09/04/2021 -2,418.16 0.00
+  to The Manager, HDFC Bank Card Division, # 8, L B Road,
+  Thiruvanmiyur, Chennai   600041
+                                       Credit Limit Available Credit Limit Available Cash Limit
+                                        8,00,000        8,02,222       3,20,000
+                                                    Account Summary
+                                    Opening  Payment/  Purchase/ Finance
+                                                                         Total Dues
+                                    Balance   Credits   Debits   Charges
+                                      0.00    9,880.00  5,081.67  0.00    -2,418.16
+                                  Domestic Transactions
+       Date    Transaction Description                               Amount (in Rs.)
+               RAHUL MEHTA
+  19/02/2021 14:08:11 PASSPORT OFFICE FEE                               5,081.67
+  20/02/2021 08:22:17 IMPS PMT 659548796925 3847 (Ref# 00000000006535125367445) 9,563.00Cr
+  27/02/2021 16:41:03 IMPS PMT 831316896174 3847 (Ref# 00000000004759237533677) 889.00Cr
+  03/03/2021 09:15:44 IMPS PMT 816187616620 3847 (Ref# 00000000002316635839232) 270.00Cr
+  04/03/2021 21:07:52 IMPS PMT 554787367208 3847 (Ref# 00000000002365636829533) 164.00Cr
+                                      Page 1 of 2

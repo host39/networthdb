@@ -1,4 +1,6 @@
 DROP TABLE client_settings;
+DROP TABLE sync_jobs;
+DROP TABLE mail_sources;
 DROP TABLE statement_files;
 DROP TABLE statements;
 DROP TABLE rules;

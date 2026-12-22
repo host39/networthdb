@@ -16,7 +16,7 @@ pub enum YearLayout {
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct StatementFile {
-    /// `pdf`, `csv`, `zip`, `txt` or `transactions`.
+    /// `pdf`, `csv`, `xlsx`, `zip`, `txt` or `transactions`.
     pub format: String,
     pub size: u64,
 }
@@ -110,6 +110,17 @@ pub struct StatementOverview {
 #[serde(rename_all = "camelCase")]
 pub struct UploadOutcome {
     pub statement: Statement,
-    /// How many transactions entered the ledger; `null` when none could be read from the file.
+    /// How many transactions entered the ledger. `null` when the upload brought no new ones: the
+    /// file could not be read, or another file of the statement already did.
     pub transactions: Option<u64>,
+}
+
+/// A bank whose statements can be read.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, ToSchema)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct SupportedBank {
+    pub bank: String,
+    /// The cards and accounts with a reader of their own; `default` serves all others.
+    pub variants: Vec<String>,
 }

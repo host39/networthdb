@@ -1,0 +1,10 @@
+Credit Card Monthly Statement
+Statement Date :   16/12/2025   |   Statement Period :   17 Nov, 2025 to 16 Dec, 2025
+Account Summary
+Opening Balance Payment/Credits Closing Balance
+Purchases/Debits
+  -1,192.50     .00     169.00     -364.30
+Transaction Details
+SAMPLE CARDHOLDER   (PRIMARY CARD - 3859)
+10/12/2025   R00976   SWIGGY   356   40   INR   169.00   169.00   DR
+Page   1   of   4

@@ -1,0 +1,31 @@
+[package]
+name = "networthdb-statements"
+description = "Reads the statements that banks send."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+aes = "0.9.4"
+async-trait = { workspace = true }
+base64 = { workspace = true }
+cbc = "0.2.1"
+cfb = "0.17.0"
+# Reads PDFs without a renderer. Its fonts stand in for those a file names and does not hold.
+hayro-interpret = { version = "0.10.0", default-features = false, features = ["embed-fonts"] }
+jiff = { workspace = true }
+networthdb-core = { workspace = true }
+regex = { workspace = true }
+sha2 = "0.11.3"
+tokio = { workspace = true }
+# 9.10 is younger than the seven-day cooldown (docs/dependency-updates.md).
+zip = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+uuid = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,34 @@
+   INDUSIND BANK PLATINUM AURA EDGE CREDIT CARD STATEMENT
+                                                                   Previous Balance
+                                                                   4100.00 CR
+                                                              Purchases & Other Charges
+                                                                    9300.00
+                                                                  Cash Advance
+                                                                     0.00
+                                                               Payment & Other Credits
+    Credit   Credit Limit Available Credit Limit Cash Limit Available Cash Limit 0.00
+   Summary
+              700000.00     900425.70   700000.00    700000.00
+                                                                   Total Amount Due
+                              600.00 CR
+                                                                Minimum Amount Due
+                                                                     0.00
+                          ACCOUNTSUMMARY
+                                                                 Statement Period
+     Date       TransactionDetails MerchantCategory Amount(in )
+                                             Points             16/03/2023 To 15/04/2023
+   Purchases & Cash Transactions for MS PRIYA KAPOOR (Credit Card No. 4412XXXXXXXX3531)
+   20/03/2023 SAMPLE PAYMENT A IN           5        9000.00 DR
+                                                                 Statement Date
+   22/03/2023 TEST MERCHANT B IN           1         400.00 DR
+   Total                                      6        9300.00      15/04/2023
+                                                                    Total Outstanding
+                                                                     (Including Loans)
+                                                                     586.20 CR
+   Rewards OpeningBalance(Points) PointsEarned PointsRedeemed* ClosingBalance(Points)
+   Summary
+                1            6            0            7
+   MS PRIYA KAPOOR
+   12 Lake View Apartments Pune
+   Pune
+   PUNE MH - 411001

@@ -25,9 +25,14 @@ Dependencies point inward: adapters depend on the domain, never the reverse. See
 | `packages/contracts` (`networthdb-contracts` + `@networthdb/contracts`) | Request/response DTOs, OpenAPI schemas, TS bindings, Zod schemas | database, apps, `axum`, `sqlx` |
 | `packages/middleware` (`networthdb-middleware`) | CORS, the rsauth adapter, error handler, request id, request logger, `JsonBody` | database, `sqlx` |
 | `packages/security` (`networthdb-security`) | Sealing of secrets with the server key | HTTP, database, apps |
+| `packages/cards` (`networthdb-cards`) | Credit card catalogs | HTTP, database, apps |
+| `packages/statements` (`networthdb-statements`) | Reading the files of banks | HTTP, database, apps |
+| `packages/backup` (`networthdb-backup`) | Encrypted ZIP archives | HTTP, database, apps |
+| `packages/mail` (`networthdb-mail`) | IMAP mailboxes and Thunderbird profiles | HTTP, database, apps |
 | `packages/logger` (`networthdb-logger`) | tracing subscriber setup | database, `sqlx` |
 | `apps/api` (`networthdb-api`) | Composition root, OpenAPI routes, entrypoints | (may use every crate above) |
 | `apps/import` (`networthdb-import`) | One-time copy of the Node app's data through the core's ports | `apps/api`, contracts, middleware, `axum` |
+| `apps/mcp` (`networthdb-mcp`) | MCP tools as requests to the API | `apps/api`, core, database, `axum`, `sqlx` |
 | `apps/web` (`@networthdb/web`) | API clients, pages, components | Server internals. Use HTTP and `@networthdb/contracts` for product DTOs. See [ADR-005](../../../docs/adr/005-authentication-with-rsauth.md) for provider DTOs. |
 
 `boundaries.config.mjs` encodes these rules; `pnpm boundaries` checks them against `cargo metadata`. Read each rule's `comment` when unsure.

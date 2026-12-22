@@ -1,0 +1,32 @@
+                                              Regalia Mastercard Credit Card Statement
+                    HDFC Bank Credit Cards GSTIN : 33AAACH2702H2Z6 HSN Code : 997113
+0  Name : PRIYA SHARMA                       Statement for HDFC Bank Credit Card
+0009079900000814126
+   Email : priya.sample@example.com                      Card No: 5522 60XX XXXX 3848
+0  Address : 14 Residency Road Bengaluru Statement Date:20/03/2023 AAN : 0009079900000814126
+        BENGALURU-560025 Karnataka
+                                     Payment Due Date  Total Dues  Minimum Amount Due
+   GST No :
+  In case you wish to update the personal details,please write a letter 09/04/2023 -7,903.73 0.00
+  to The Manager, HDFC Bank Card Division, # 8, L B Road,
+  Thiruvanmiyur, Chennai   600041
+                                       Credit Limit Available Credit Limit Available Cash Limit
+                                        5,00,000        5,07,105       2,07,105
+                                                    Account Summary
+                                    Opening  Payment/  Purchase/ Finance
+                                                                         Total Dues
+                                    Balance   Credits   Debits   Charges
+                                   -9,271.82  19,109.00 17,524.33  0.00    -7,903.73
+                                  Domestic Transactions
+                                                                  Feature Reward
+       Date    Transaction Description                     Points        Amount (in Rs.)
+               PRIYA SHARMA
+  26/02/2023 13:02:35 AMAZON INDIA CYBS SI MUMBAI             4              939.00
+  28/02/2023 02:15:21 NETBANKING TRANSFER (Ref# 00000000000826081455099) 45,505.00 Cr
+                                  International Transactions
+                                                                  Feature Reward
+       Date    Transaction Description                     Points        Amount (in Rs.)
+               PRIYA SHARMA
+null 25/02/2023 18:51:50 LAPTOPS* R123452523 SPRINGFIELD CAD 9866.42 2068 23,808.13
+null 30/06/2023 21:30:41 GAMES.example Prague USD 2.37 4 103.11
+                                      Page 1 of 2

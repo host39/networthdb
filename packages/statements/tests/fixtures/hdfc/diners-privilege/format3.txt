@@ -1,0 +1,33 @@
+Year End Statement & Summary
+Account Summary for the period from APRIL-25 to MARCH-26
+Card Number Number of Add-on
+Cards
+Purchases &
+Debits
+Payments &
+Credits Credit Limit Monthly Statement
+Date
+00000361010XXXX9759 	0 	72,187.97 	72,187.97 	500,000.00 	20
+Monthly 	Statement wise Summary of your Card
+Primary Card Holder Name : SAMPLE CARDHOLDER
+Month 	Card Number
+Debits 	Minimum
+Amount
+Dues
+Total
+Amount
+Dues
+Purchases
+& Debits
+Payments &
+Credits
+Finance
+charges	Domestic 	International 	Cash Withdrawal
+MAY-2025 	00000361010XXXX9759 	72,187.97 	0.00 	0.00 	0.00 	400.00 	72,187.97 	72,187.97 	0.00
+JUN-2025 	00000361010XXXX9759 	0.00 	0.00 	0.00 	0.00 	0.00 	-99.99 	0.00 	72,187.97
+Transaction Details - 	Primary Card Holder Name: SAMPLE CARDHOLDER
+Date 	Transaction Description 	Amount 	DR/CR 	Card Number
+04-May-2025 	EXAMPLE MARKET MUMBAI 	72,187.97 	DR 	00361010XXXX9759
+22-May-2025 	ONLINE TRF - PYMT RECD - THANK YOU 	40,000.00 	CR 	00361010XXXX9759
+22-May-2025 	ONLINE TRF - PYMT RECD - THANK YOU 	2,564.46 	CR 	00361010XXXX9759
+HDFC Bank Credit Cards GSTIN : 00AAAAA0000A0Z0 	HSN Code : 9971

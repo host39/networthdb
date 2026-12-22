@@ -4,7 +4,8 @@ use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::http::{HeaderName, StatusCode};
 use networthdb_contracts::{
     BalanceGap, BalanceStatus, CalendarYear, CoverageGap, CoverageSegment, DetailsResponse,
-    ErrorResponse, Statement, StatementFile, StatementOverview, UploadOutcome, YearLayout,
+    ErrorResponse, ListResponse, Statement, StatementFile, StatementOverview, SupportedBank,
+    UploadOutcome, YearLayout,
 };
 use networthdb_core::DomainError;
 use networthdb_core::domains::statements::entities::{self, FileFormat};
@@ -17,10 +18,11 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use crate::config::AppState;
-use crate::routes::details;
+use crate::routes::{details, list};
 
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
+        .routes(routes!(supported_banks))
         .routes(routes!(statement_overview, upload_statement))
         .routes(routes!(download_file))
         .routes(routes!(sync_statement))
@@ -30,13 +32,39 @@ pub fn router() -> OpenApiRouter<AppState> {
 #[serde(rename_all = "camelCase")]
 #[expect(dead_code, reason = "only documents the form")]
 struct UploadForm {
-    /// A PDF, or a CSV; one with `Date,Description,Ref,Credited,Debited` enters the ledger.
+    /// A PDF, CSV or XLSX file of a bank, a ZIP archive of them, or a CSV file with
+    /// `Date,Description,Ref,Credited,Debited`.
     #[schema(value_type = String, format = Binary)]
     file: Vec<u8>,
-    /// `2024-06`, `2024` or `FY24-2025`.
-    period: String,
+    /// `2024-06`, `2024` or `FY24-2025`; only needed when the file does not say it.
+    period: Option<String>,
     opening_balance: Option<i64>,
     closing_balance: Option<i64>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/accounts/banks",
+    tag = "statements",
+    security(("bearerAuth" = [])),
+    responses(
+        (status = OK, description = "Banks whose statements can be read", body = ListResponse<SupportedBank>),
+        (status = "4XX", description = "Refused", body = ErrorResponse)
+    )
+)]
+async fn supported_banks(
+    State(state): State<AppState>,
+    _: Caller,
+) -> Json<ListResponse<SupportedBank>> {
+    let banks = state.services.statements.banks().into_iter();
+    list(
+        banks
+            .map(|bank| SupportedBank {
+                bank: bank.bank.to_owned(),
+                variants: bank.variants.into_iter().map(str::to_owned).collect(),
+            })
+            .collect(),
+    )
 }
 
 #[utoipa::path(
@@ -67,7 +95,7 @@ async fn statement_overview(
     params(("accountId" = Uuid, Path)),
     request_body(content = UploadForm, content_type = "multipart/form-data"),
     responses(
-        (status = CREATED, description = "Stored", body = DetailsResponse<UploadOutcome>),
+        (status = CREATED, description = "Stored, with one entry for each statement", body = ListResponse<UploadOutcome>),
         (status = "4XX", description = "Refused", body = ErrorResponse)
     )
 )]
@@ -76,11 +104,12 @@ async fn upload_statement(
     Caller(user): Caller,
     PathParams(account): PathParams<Uuid>,
     form: FormBody,
-) -> Result<(StatusCode, Json<DetailsResponse<UploadOutcome>>), HttpError> {
+) -> Result<(StatusCode, Json<ListResponse<UploadOutcome>>), HttpError> {
     let upload = read_upload(form).await?;
     let statements = &state.services.statements;
-    let outcome = statements.upload(user, account, upload).await?;
-    Ok((StatusCode::CREATED, details(outcome_contract(outcome))))
+    let outcomes = statements.upload(user, account, upload).await?;
+    let outcomes = outcomes.into_iter().map(outcome_contract).collect();
+    Ok((StatusCode::CREATED, list(outcomes)))
 }
 
 #[utoipa::path(
@@ -146,7 +175,9 @@ async fn read_upload(FormBody(mut form): FormBody) -> Result<StatementUpload, Ht
                 let name = field.file_name().unwrap_or_default().to_owned();
                 file = Some((name, field.bytes().await?.to_vec()));
             }
-            Some("period") => period = Some(field.text().await?),
+            Some("period") => {
+                period = Some(field.text().await?).filter(|text| !text.trim().is_empty());
+            }
             Some("openingBalance") => {
                 opening_balance = balance(&field.text().await?, "openingBalance")?;
             }
@@ -156,12 +187,12 @@ async fn read_upload(FormBody(mut form): FormBody) -> Result<StatementUpload, Ht
             _ => {}
         }
     }
-    let missing = |field| DomainError::validation("A field is missing.").with_field(field);
-    let (file_name, content) = file.ok_or_else(|| missing("file"))?;
+    let (file_name, content) =
+        file.ok_or_else(|| DomainError::validation("A field is missing.").with_field("file"))?;
     Ok(StatementUpload {
         file_name,
         content,
-        period: period.ok_or_else(|| missing("period"))?,
+        period,
         opening_balance,
         closing_balance,
     })
