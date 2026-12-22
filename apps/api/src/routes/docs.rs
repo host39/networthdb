@@ -48,7 +48,10 @@ mod tests {
         let response = get(app().await, "/doc").await;
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.body["info"]["title"], "NetworthDB API");
-        assert_eq!(response.body["info"]["license"]["name"], "PolyForm-Noncommercial-1.0.0");
+        assert_eq!(
+            response.body["info"]["license"]["name"],
+            "PolyForm-Noncommercial-1.0.0"
+        );
         assert!(response.body["paths"]["/health/ready"].is_object());
         assert!(response.body["paths"]["/api/v1/accounts/{accountId}/transactions"].is_object());
         assert!(response.body["paths"]["/api/auth/opaque/login/start"].is_object());
