@@ -67,7 +67,7 @@ async function failure(path: string, response: Response): Promise<ApiError> {
 
 export async function send(path: string, options: Options = {}): Promise<Response> {
   const token = options.token ?? getSession()?.token;
-  const headers: Record<string, string> = { [REQUEST_ID_HEADER]: crypto.randomUUID() };
+  const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   const response = await fetch(`${API_URL}${path}${search(options.query)}`, {
