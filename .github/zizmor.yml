@@ -1,0 +1,5 @@
+rules:
+  # New versions wait four days (docs/dependency-updates.md); the audit expects seven by default.
+  dependabot-cooldown:
+    config:
+      days: 4
