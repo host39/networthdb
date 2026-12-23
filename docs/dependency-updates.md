@@ -8,6 +8,7 @@ Routine dependency updates wait at least four full days after the upstream relea
 | --- | --- | --- |
 | Dependabot | `cooldown: default-days: 4` on every ecosystem in [`.github/dependabot.yml`](../.github/dependabot.yml) | npm, both Cargo workspaces, GitHub Actions, the API image and the Compose image |
 | pnpm | `minimumReleaseAge: 5760` (minutes) in [`pnpm-workspace.yaml`](../pnpm-workspace.yaml) | `pnpm install`, `pnpm update`, `make update` and `make update-latest` |
+| zizmor | `dependabot-cooldown: days: 4` in [`.github/zizmor.yml`](../.github/zizmor.yml) | Fails the Workflows check when a Dependabot cooldown is shorter |
 | Cargo | No setting on stable Cargo | `cargo update` in `make update` and `make update-latest` resolves the newest release, so check the merge rule below by hand |
 
 ## Merging a Routine Update
