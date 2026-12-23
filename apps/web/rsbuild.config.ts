@@ -13,6 +13,7 @@ export default defineConfig({
       icons: [
         { src: "./src/assets/icons/android-chrome-192x192.png", size: 192 },
         { src: "./src/assets/icons/android-chrome-512x512.png", size: 512 },
+        { src: "./src/assets/icons/maskable-512x512.png", size: 512, purpose: "maskable" },
         { src: "./src/assets/icons/apple-touch-icon.png", size: 180, target: "apple-touch-icon" },
       ],
     },

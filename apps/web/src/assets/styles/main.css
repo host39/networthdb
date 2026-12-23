@@ -411,10 +411,6 @@
   .form-grid {
     @apply grid grid-cols-1 gap-x-3 gap-y-3.5 sm:grid-cols-2;
   }
-  /* The mark is drawn in dark ink. */
-  :root[data-theme="dark"] .logo-mark {
-    @apply rounded bg-white;
-  }
   .month-cell {
     @apply flex h-[62px] min-w-0 flex-col justify-between rounded-md px-2.5 py-1.5 text-left;
   }

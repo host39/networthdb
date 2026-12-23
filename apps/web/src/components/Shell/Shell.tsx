@@ -2,7 +2,7 @@ import type { UserResponse } from "@rsauth/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { signOut } from "@web/api/auth";
 import { accountsQuery, encryptionQuery, jobsQuery, meQuery, queryClient } from "@web/api/queries";
-import logo from "@web/assets/images/logo.png";
+import logo from "@web/assets/images/logo.svg";
 import { SearchDialog } from "@web/components/Search/SearchDialog";
 import { HelpDialog } from "@web/components/Shell/HelpDialog";
 import { Logo } from "@web/components/Shell/Logo";
@@ -199,7 +199,7 @@ function TopBar() {
             <LuChevronLeft size={20} aria-hidden />
           </Link>
         ) : (
-          <img src={logo} alt="" className="logo-mark" width={28} height={28} />
+          <img src={logo} alt="" width={28} height={28} />
         )}
         <h1 className="min-w-0 flex-1 truncate text-[19px]" id="phone-title">
           {title}
