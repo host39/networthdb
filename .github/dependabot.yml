@@ -5,7 +5,7 @@ updates:
     schedule:
       interval: weekly
     cooldown:
-      default-days: 7
+      default-days: 4
     groups:
       dev-dependencies:
         dependency-type: development
@@ -18,7 +18,7 @@ updates:
     schedule:
       interval: weekly
     cooldown:
-      default-days: 7
+      default-days: 4
     groups:
       rust-dependencies:
         patterns:
@@ -29,13 +29,16 @@ updates:
         update-types: [version-update:semver-major]
       - dependency-name: jiff-sqlx
         update-types: [version-update:semver-major]
+      # Links a second SQLite next to the one sqlx brings.
+      - dependency-name: rusqlite
+        versions: ["0.44.x"]
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
     cooldown:
-      default-days: 7
+      default-days: 4
 
   # Image digests: the API's build stage and the local Postgres. The Postgres service in
   # `.github/workflows/code-quality.yml` follows `docker-compose.yml` by hand.
@@ -44,11 +47,11 @@ updates:
     schedule:
       interval: monthly
     cooldown:
-      default-days: 7
+      default-days: 4
 
   - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: monthly
     cooldown:
-      default-days: 7
+      default-days: 4
