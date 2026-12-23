@@ -126,6 +126,7 @@ See [docs/env.md](./docs/env.md) for the full reference. `make setup` copies `ap
 - **Ledger**: [docs/adr/006-ledger-without-summaries.md](./docs/adr/006-ledger-without-summaries.md)
 - **Secrets at rest**: [docs/adr/007-secrets-sealed-on-the-server.md](./docs/adr/007-secrets-sealed-on-the-server.md)
 - **Environment variables**: [docs/env.md](./docs/env.md)
+- **Data on the server**: [docs/server-data.md](./docs/server-data.md) (every stored field, and what encryption covers)
 - **OpenAPI / Swagger**: [docs/openapi.md](./docs/openapi.md)
 - [Deploy the API container](./docs/deployment-container.md) with PostgreSQL and a reverse proxy for TLS
 - **Shared conventions** (what flows from this template to other repos, and how): [docs/template/README.md](https://github.com/atb00ker/template-rust-init/blob/main/docs/template/README.md)
