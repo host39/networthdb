@@ -30,6 +30,12 @@ One side is complete in every phase, so stopping anywhere loses nothing. The ser
 
 Replacing the key needs no phase. The new key holds the old ones, and the app seals every record again.
 
+Phases are what the server says, so a device checks them. Once it saw everything sealed with the current key, it refuses `none` and `sealing`, and it signs the end of the key only when its own person turned encryption off. Going back is proven by the vault: the app continues without encryption only after RSAuth shows that the key was deleted by somebody who had it.
+
+## A Restored Server
+
+When the version of the account on the server is lower than the one that the device knows, the server lost changes. The device reads everything again and sends what it has and the server lacks, files included.
+
 ## Tests
 
-`apps/api/src/routes/tests_device.rs` runs whole apps against a server with Postgres and cuts the connection at each request, once before the server gets it and once before the app gets the answer.
+`apps/api/src/routes/tests_device.rs` runs whole apps against a server with Postgres and cuts the connection at each request, once before the server gets it and once before the app gets the answer. The tests about a lying server change its answers on the way.

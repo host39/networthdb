@@ -599,6 +599,19 @@ impl Store {
         .await
     }
 
+    /// The server has fewer changes than before, for example after a restore. Everything is read
+    /// again, and what the server lost goes back to it.
+    pub async fn rewind(&self) -> DomainResult<()> {
+        self.write_quietly("store.sync.rewind.failed", |connection| {
+            connection.execute_batch(
+                "UPDATE records SET version = 0, dirty = max(dirty, 1);
+                 UPDATE files SET state = 1 WHERE state = 0 AND content IS NOT NULL;",
+            )?;
+            set_meta(connection, VERSION, 0)
+        })
+        .await
+    }
+
     /// What was kept under a name, such as the answer to "who am I".
     pub async fn note(&self, name: &'static str) -> DomainResult<Option<String>> {
         self.read("store.sync.note.failed", move |connection| {

@@ -194,7 +194,9 @@ function Moving({ encryption }: { encryption: DeviceEncryption }) {
       <PageTitle page={title} />
       {encryption.isElsewhere ? (
         <p>
-          Another device is doing this. If that device is gone, go on from here. Nothing is lost.
+          {state === "turning_off"
+            ? "The server says that another device is doing this. Go on from here only if you turned encryption off yourself and that device is gone: the server can then read your records."
+            : "Another device is doing this. If that device is gone, go on from here. Nothing is lost."}
         </p>
       ) : (
         <p>{text}</p>

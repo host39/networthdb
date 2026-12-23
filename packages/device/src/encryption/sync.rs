@@ -12,12 +12,14 @@ use networthdb_core::domains::mail::repositories::MailSourceRepository;
 use networthdb_core::{DomainError, DomainResult, UserId};
 use networthdb_routes::Books;
 use rsauth::vault::{Envelope, OsRandom, RecoveryKey};
+use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 use uuid::Uuid;
 
 use crate::encryption::client::Client;
 use crate::encryption::ring::Ring;
 use crate::error::DeviceError;
+use crate::profile::JsonFile;
 use crate::store::{Content, FileSource, FileTask, Incoming, Outgoing, Store, Task};
 
 /// How often to ask the server for changes of other devices.
@@ -51,6 +53,13 @@ pub enum Outcome {
     Off,
 }
 
+/// The key with which everything was sealed once. From then on the plaintext of the server and
+/// records under other keys are not believed.
+#[derive(Debug, Default, Deserialize, Serialize)]
+pub struct Settled {
+    pub kid: Option<String>,
+}
+
 #[derive(Clone)]
 pub struct Sync {
     pub user: UserId,
@@ -59,6 +68,7 @@ pub struct Sync {
     pub store: Store,
     pub books: Books,
     pub sources: Arc<dyn MailSourceRepository>,
+    pub settled: Arc<JsonFile<Settled>>,
     pub view: Arc<Mutex<View>>,
     pub kick: Arc<Notify>,
 }
@@ -154,7 +164,25 @@ impl Sync {
             view.phase = status.phase;
             view.is_elsewhere = false;
         });
+        let settled = self.settled_kid()?;
+        let was_sealed = settled.as_ref().is_some_and(|kid| self.ring.has(kid));
+        if was_sealed && matches!(status.phase, None | Some(EncryptionPhase::Sealing)) {
+            return Err(DomainError::business_rule(
+                "The server says that it can read the account, although everything was encrypted. \
+                 Nothing was sent.",
+                "ENCRYPTION_MIXED_UP",
+            )
+            .into());
+        }
         match (status.phase, task) {
+            (Some(EncryptionPhase::Sealing), Some(Task::TurnOff)) => {
+                // The plaintext is still there.
+                self.client.cancel_seal().await?;
+            }
+            (None, Some(Task::TurnOff)) | (Some(EncryptionPhase::Opened), Some(Task::TurnOff)) => {
+                self.disable().await?;
+                return Ok(Some(Outcome::Off));
+            }
             (None, _) => self.start().await?,
             (Some(EncryptionPhase::Sealing), Some(Task::TurnOn)) => {
                 self.push().await?;
@@ -169,25 +197,40 @@ impl Sync {
                 self.pull(status.version).await?;
                 self.open().await?;
             }
-            (Some(EncryptionPhase::Sealing | EncryptionPhase::Opening), _) => {
+            // Also when only the key is left to delete. That ends encryption for every device, so
+            // the word of the server is not enough.
+            (Some(_), _) if status.phase != Some(EncryptionPhase::Sealed) => {
                 self.set_view(|view| view.is_elsewhere = true);
                 return Ok(Some(Outcome::Same));
             }
-            (Some(EncryptionPhase::Sealed), task) => {
+            (Some(_), task) => {
                 if task.is_some() {
                     self.store.set_task(None).await?;
                 }
                 self.pull(status.version).await?;
                 if self.push().await? == 0 {
+                    self.settle(settled)?;
                     return Ok(Some(Outcome::Same));
                 }
             }
-            (Some(EncryptionPhase::Opened), _) => {
-                self.disable().await?;
-                return Ok(Some(Outcome::Off));
-            }
         }
         Ok(None)
+    }
+
+    fn settled_kid(&self) -> DomainResult<Option<String>> {
+        let settled = self.settled.read();
+        let settled = settled.map_err(|error| DomainError::internal("device.folder.failed", error));
+        settled.map(|settled| settled.kid)
+    }
+
+    fn settle(&self, before: Option<String>) -> DomainResult<()> {
+        let kid = Some(self.ring.kid());
+        if before == kid {
+            return Ok(());
+        }
+        self.settled
+            .write(&Settled { kid })
+            .map_err(|error| DomainError::internal("device.folder.failed", error))
     }
 
     /// Fetches the plaintext, which is complete until every record is sealed.
@@ -249,6 +292,11 @@ impl Sync {
 
     async fn pull(&self, version: i64) -> Result<(), DeviceError> {
         let kid = self.ring.kid();
+        let is_settled = self.settled_kid()?.as_ref() == Some(&kid);
+        if self.store.standing(&kid).await?.version > version {
+            tracing::warn!("device.sync.server.older");
+            self.store.rewind().await?;
+        }
         loop {
             let standing = self.store.standing(&kid).await?;
             if standing.version >= version && standing.is_complete {
@@ -256,7 +304,10 @@ impl Sync {
             }
             let records = self.client.records(standing.version).await?;
             let is_last = records.len() < PAGE;
-            let ring = self.ring.clone();
+            let mut ring = self.ring.clone();
+            if is_settled {
+                ring.retire();
+            }
             let opened = blocking(move || {
                 let records = records.iter().map(|record| open_record(&ring, record));
                 records.collect::<DomainResult<Vec<_>>>()

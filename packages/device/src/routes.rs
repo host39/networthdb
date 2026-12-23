@@ -18,6 +18,7 @@ use networthdb_contracts::{
 use networthdb_core::DomainError;
 use networthdb_middleware::{JsonBody, PathParams};
 use rsauth::vault::{OsRandom, RecoveryKey};
+use serde::Deserialize;
 use url::Url;
 
 use crate::State;
@@ -28,6 +29,16 @@ use crate::profile::Profile;
 const PERSON: &str = "/api/auth/me";
 /// Signing out also deletes what the device has of the account.
 const LOGOUT: &str = "/api/auth/logout";
+/// These have the name of the person.
+const SIGN_IN: [&str; 2] = [
+    "/api/auth/opaque/login/start",
+    "/api/auth/opaque/register/start",
+];
+
+#[derive(Deserialize)]
+struct Login {
+    username: String,
+}
 
 pub fn router() -> Router<Arc<State>> {
     Router::new()
@@ -272,6 +283,11 @@ impl State {
         } else {
             request
         };
+        if SIGN_IN.contains(&path.as_str()) {
+            let body: Option<Login> = serde_json::from_slice(request.body()).ok();
+            let name = body.as_ref().map(|body| body.username.as_str());
+            self.encryption.sign_in(&server, name)?;
+        }
         let token = request.headers().get(AUTHORIZATION).cloned();
         let response = self.remote.send(&server, request).await;
         match (path.as_str(), response, token) {
