@@ -41,6 +41,16 @@ impl Ring {
         self.current.kid().to_string()
     }
 
+    /// Whether this is the current key or one that it replaced.
+    pub fn has(&self, kid: &str) -> bool {
+        self.keys(kid).is_ok()
+    }
+
+    /// Everything has the current key. Whoever found an old one cannot make records any more.
+    pub fn retire(&mut self) {
+        self.old.clear();
+    }
+
     fn keys(&self, kid: &str) -> DomainResult<&Keys> {
         let mut all = std::iter::once(&self.current).chain(&self.old);
         all.find(|keys| keys.kid().to_string() == kid)

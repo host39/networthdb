@@ -21,6 +21,26 @@ ADR-007 protects a stolen database, but not against whoever runs the server or h
 - Turning on and off runs in phases, with one complete copy of the books at every moment ([sync](../sync.md)). Any device can take over what another one left unfinished.
 - An AI client reaches the books through the Linux app, on the loopback address with a token of its own ([MCP server](../mcp.md#encrypted-accounts)).
 
+## A Server That Lies
+
+A review looked at a server that was taken over, alone or together with whoever has a replaced key. All findings are fixed and have a test in `apps/api/src/routes/tests_device.rs`.
+
+| Finding | Severity | Now |
+| --- | --- | --- |
+| The server refused the session, and the app sent it the request in plaintext | High | The request stays on the device |
+| The server said that another device had decrypted everything, and the app deleted the key for it | High | Only a device whose person turned encryption off ends it |
+| The server said that nothing was encrypted yet, and the app sealed or sent the books again on its word | High | Refused once everything was sealed |
+| The app forgot an encrypted account after signing out, and looked it up by the id from the server | High | It remembers the address and the typed sign-in name |
+| Records made with a replaced key were still accepted | Medium | Refused once everything has the new key |
+| A restored server lost the changes since its backup | Low | The devices send them again |
+
+Limits that stay:
+
+- The web app is served by the server and believes it. So does an app that never saw the account.
+- The file of a statement is still accepted with a replaced key.
+- While the records are sealed again with a new key, the old one still works.
+- After a restore, a device that comes late does not notice versions that another device used again.
+
 ## Consequences
 
 ### Positive

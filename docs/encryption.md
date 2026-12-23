@@ -29,6 +29,12 @@ A device that unlocked the account once keeps the key in the secret store of the
 
 Your sign-in, how many records and files there are, how large they are and when they change.
 
+## When the Server Lies
+
+An app remembers which sign-in names were encrypted at an address, also after signing out. If the server later says that such an account is not encrypted, or refuses the session, the app stops and sends nothing. Turning encryption off takes a person at one of the devices. Records that somebody makes with a replaced key are refused.
+
+The web app comes from the server, so it cannot protect against it. An app that never saw the account has to believe the server the first time. [ADR-015](./adr/015-end-to-end-encryption.md#a-server-that-lies) lists the limits.
+
 ## For Operators
 
 There is nothing to set up, and each person decides for their own account. Encrypted records and files are in Postgres, so a database backup has them.

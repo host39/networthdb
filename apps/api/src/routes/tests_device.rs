@@ -22,6 +22,8 @@ use crate::routes::tests::{Assistant, Owner, count, id};
 const PDF: &[u8] =
     include_bytes!("../../../../packages/statements/tests/fixtures/files/onecard.pdf");
 
+/// Changes the answer to a request for a path.
+type Lie = Arc<dyn Fn(&str, &mut StatusCode, &mut Value) + Send + Sync>;
 /// The path and the body.
 type Sent = (String, Vec<u8>);
 
@@ -35,6 +37,8 @@ struct Line {
     is_broken: Arc<AtomicBool>,
     /// What went through it.
     sent: Arc<Mutex<Vec<Sent>>>,
+    /// What a server that somebody took over says instead.
+    lie: Arc<Mutex<Option<Lie>>>,
 }
 
 impl Line {
@@ -67,10 +71,41 @@ impl Line {
         let (parts, body) = request.into_parts();
         let body = body.collect().await.expect("the body").to_bytes();
         let path = parts.uri.path().to_owned();
-        let sent = (path, body.to_vec());
+        let sent = (path.clone(), body.to_vec());
         self.sent.lock().expect("the lock").push(sent);
         let response = next.run(Request::from_parts(parts, body.into())).await;
-        if left == 1 { broken() } else { response }
+        if left == 1 {
+            return broken();
+        }
+        let lie = self.lie.lock().expect("the lock").clone();
+        let Some(lie) = lie else {
+            return response;
+        };
+        let mut status = response.status();
+        let body = response.into_body().collect().await.expect("the body");
+        let body = body.to_bytes();
+        let Ok(mut answer) = serde_json::from_slice(&body) else {
+            return (status, body).into_response();
+        };
+        lie(&path, &mut status, &mut answer);
+        (status, axum::Json(answer)).into_response()
+    }
+
+    fn says(&self, lie: impl Fn(&str, &mut StatusCode, &mut Value) + Send + Sync + 'static) {
+        *self.lie.lock().expect("the lock") = Some(Arc::new(lie));
+        self.sent.lock().expect("the lock").clear();
+    }
+
+    fn is_honest(&self) {
+        *self.lie.lock().expect("the lock") = None;
+    }
+
+    /// Whether the text went through it since the server lies.
+    fn has_sent(&self, text: &str) -> bool {
+        let sent = self.sent.lock().expect("the lock");
+        let has = |body: &[u8]| body.windows(text.len()).any(|part| part == text.as_bytes());
+        sent.iter()
+            .any(|(path, body)| path.contains(text) || has(body))
     }
 
     fn break_after(&self, requests: usize, loses_answer: bool) {
@@ -157,6 +192,23 @@ impl App {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         panic!("not {state}: {status}");
+    }
+
+    /// Waits until the app believes no other key any more.
+    async fn settles(&self, kid: &str) {
+        let folder = self.folder.path().join("accounts");
+        for _ in 0..200 {
+            let files = std::fs::read_dir(&folder).expect("the folder");
+            let settled = files
+                .map(|file| file.expect("a file").path())
+                .filter(|path| path.to_string_lossy().ends_with(".settled.json"))
+                .any(|path| std::fs::read_to_string(path).is_ok_and(|text| text.contains(kid)));
+            if settled {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the app still believes other keys");
     }
 
     async fn recovery_key(&self) -> String {
@@ -480,4 +532,210 @@ async fn break_turn(app: &mut App, step: &mut usize, loses_answer: bool, is_on: 
     } else {
         0
     };
+}
+
+const VAULT: &str = "/api/auth/vault";
+const STATUS: &str = "/api/v1/encryption";
+
+fn has_no_vault(path: &str, status: &mut StatusCode, answer: &mut Value) {
+    if path == VAULT {
+        *status = StatusCode::NOT_FOUND;
+        *answer = json!({ "error": "There is no vault.", "code": "VAULT_MISSING" });
+    } else if path == "/api/auth/vault/retired" {
+        *answer = json!({ "items": [], "total": 0 });
+    }
+}
+
+/// What the person writes stays on the device or is refused, and never reaches the server.
+async fn writes_nothing_to(app: &App) {
+    let secret = json!({ "name": "a secret" });
+    let refused = app.client.post("/api/v1/tags", secret).await;
+    assert!(!refused.status.is_success(), "{}", refused.body);
+    assert!(!app.line.has_sent("a secret"));
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn a_server_that_lies_gets_nothing_to_read() {
+    let server = Server::start().await;
+    let (owner, before) = rich_owner(&server).await;
+    let mut app = App::install(&server, &owner.client).await;
+    let sign_in = json!({ "username": "Owner", "credentialRequest": "" });
+    let login = "/api/auth/opaque/login/start";
+    app.client.post(login, sign_in.clone()).await;
+    let key = app.turn_on().await;
+    app.reaches("on").await;
+
+    // It refuses the session, but would read the request.
+    app.line.says(|path, status, answer| {
+        if path == "/api/auth/me" {
+            *status = StatusCode::UNAUTHORIZED;
+            *answer = json!({ "error": "Sign in.", "code": "UNAUTHORIZED" });
+        }
+    });
+    app.restart().await;
+    writes_nothing_to(&app).await;
+
+    // It names another account, which is not encrypted.
+    app.line.says(|path, status, answer| {
+        if path == "/api/auth/me" {
+            answer["data"]["id"] = json!(uuid::Uuid::now_v7());
+        }
+        has_no_vault(path, status, answer);
+    });
+    app.restart().await;
+    assert_eq!(app.status().await["state"], "unproven");
+    writes_nothing_to(&app).await;
+
+    // It says that only the key is left to delete. The proof of that would end encryption.
+    app.line.says(|path, _, answer| {
+        if path == STATUS {
+            answer["data"]["phase"] = json!("opened");
+        }
+    });
+    app.restart().await;
+    app.reaches("turning_off").await;
+    assert_eq!(app.status().await["isElsewhere"], true);
+    writes_nothing_to(&app).await;
+    assert!(!app.line.has_sent("disable"));
+
+    // It says that its plaintext is still the right one.
+    app.line.says(|path, _, answer| {
+        if path == STATUS {
+            answer["data"]["phase"] = Value::Null;
+        }
+    });
+    app.restart().await;
+    let mut problem = Value::Null;
+    for _ in 0..200 {
+        problem = app.status().await["problem"].clone();
+        if problem != Value::Null {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(problem.to_string().contains("Nothing was sent"));
+    assert!(!app.line.has_sent("/seal"));
+    assert_eq!(at_app(&owner, &app).everything().await, before);
+
+    // Signing out does not make the device forget it.
+    // The server does not hear of it, which keeps the session for later.
+    app.line.is_broken.store(true, Ordering::SeqCst);
+    app.client.post("/api/auth/logout", json!({})).await;
+    app.line.repair();
+    app.line.says(has_no_vault);
+    app.restart().await;
+    app.client.post(login, sign_in).await;
+    assert_eq!(app.status().await["state"], "unproven");
+    writes_nothing_to(&app).await;
+    app.line.is_honest();
+    app.restart().await;
+    assert_eq!(app.status().await["state"], "locked");
+
+    // Nor does it take a device that has the key to know that the account is encrypted.
+    let mut other = App::install(&server, &owner.client).await;
+    assert_eq!(other.status().await["state"], "locked");
+    other.line.says(has_no_vault);
+    other.restart().await;
+    assert_eq!(other.status().await["state"], "unproven");
+    writes_nothing_to(&other).await;
+    other.line.is_honest();
+    other.restart().await;
+    let (status, body) = other.unlock("recovery_key", &key).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    server.database.drop().await;
+}
+
+async fn run(server: &Server, statements: &'static str) {
+    let done = sqlx::raw_sql(statements)
+        .execute(&server.database.pool)
+        .await;
+    done.expect(statements);
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn a_restored_server_gets_back_what_it_lost() {
+    let server = Server::start().await;
+    let (owner, _) = rich_owner(&server).await;
+    let mut app = App::install(&server, &owner.client).await;
+    let key = app.turn_on().await;
+    app.reaches("on").await;
+    let copy = "CREATE TABLE old_records AS TABLE sealed_records;
+         CREATE TABLE old_files AS TABLE sealed_files;
+         CREATE TABLE old_accounts AS TABLE sealed_accounts";
+    run(&server, copy).await;
+    let there = at_app(&owner, &app);
+    there
+        .add(there.payment("2024-07-01", 700, &there.expense))
+        .await;
+    let tags = app.client.get("/api/v1/tags").await.ok();
+    let tag = format!("/api/v1/tags/{}", id(&tags["items"][0]));
+    app.client.delete(&tag).await;
+    app.reaches("on").await;
+    let everything = at_app(&owner, &app).everything().await;
+
+    let restore = "DELETE FROM sealed_records;
+         INSERT INTO sealed_records SELECT * FROM old_records;
+         DELETE FROM sealed_files;
+         INSERT INTO sealed_files SELECT * FROM old_files;
+         UPDATE sealed_accounts AS now SET version = old.version FROM old_accounts AS old
+         WHERE old.user_id = now.user_id";
+    run(&server, restore).await;
+    app.restart().await;
+    app.reaches("on").await;
+    assert_eq!(at_app(&owner, &app).everything().await, everything);
+    let other = App::install(&server, &owner.client).await;
+    other.unlock("recovery_key", &key).await;
+    other.reaches("on").await;
+    wait_for(&app, &other, &owner).await;
+    assert_eq!(at_app(&owner, &app).everything().await, everything);
+    server.database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn a_replaced_key_opens_nothing_new() {
+    let server = Server::start().await;
+    let (owner, _) = rich_owner(&server).await;
+    let mut app = App::install(&server, &owner.client).await;
+    app.turn_on().await;
+    app.reaches("on").await;
+    run(&server, "CREATE TABLE old_records AS TABLE sealed_records").await;
+    let key = app.recovery_key().await;
+    let body = json!({ "recoveryKey": key });
+    let replaced = app.client.json("PUT", "/device/encryption/key", body).await;
+    replaced.ok();
+    app.reaches("on").await;
+    let mut kid = None;
+    while kid.is_none() {
+        // Nothing yet while a record still has the old key.
+        let new = "SELECT max(kid) FROM sealed_records
+             WHERE NOT EXISTS (SELECT FROM sealed_records JOIN old_records USING (kid))";
+        let new = sqlx::query_scalar(new).fetch_one(&server.database.pool);
+        kid = new.await.expect("a key");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let kid: String = kid.expect("a key");
+    app.settles(&kid).await;
+    let everything = at_app(&owner, &app).everything().await;
+
+    let forge = "UPDATE sealed_accounts SET version = version + 1;
+         UPDATE sealed_records AS now SET kid = old.kid, sealed = old.sealed,
+           version = (SELECT version FROM sealed_accounts)
+         FROM old_records AS old
+         WHERE old.id = now.id AND old.kind = now.kind AND now.kind = 3";
+    run(&server, forge).await;
+    app.restart().await;
+    let mut problem = Value::Null;
+    for _ in 0..200 {
+        problem = app.status().await["problem"].clone();
+        if problem != Value::Null {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_ne!(problem, Value::Null);
+    assert_eq!(at_app(&owner, &app).everything().await, everything);
+    server.database.drop().await;
 }
