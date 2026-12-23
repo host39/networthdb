@@ -15,6 +15,6 @@ catalog:
 ignoredBuiltDependencies:
   - protobufjs
 
-# New versions wait seven days before pnpm resolves them, like Dependabot's cooldown, so a
+# New versions wait four days before pnpm resolves them, like Dependabot's cooldown, so a
 # compromised release is likely pulled before it reaches the lock file.
-minimumReleaseAge: 10080
+minimumReleaseAge: 5760
