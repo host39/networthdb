@@ -57,7 +57,7 @@ Sign-in is [rsauth](https://github.com/atb00ker/rsauth) ([ADR-005](./adr/005-aut
 | --- | --- | --- | --- |
 | `AUTH_OPAQUE_SETUP` | Yes | none | Server setup of password sign-in. `server opaque-setup` prints a new one. Every password depends on it, so keep it for good and back it up |
 | `AUTH_ENCRYPTION_KEY` | Yes | none | Seals display names: 32 bytes as base64url (`openssl rand -base64 32 \| tr '+/' '-_' \| tr -d '='`) |
-| `AUTH_SETUP_TOKEN` | No | random, logged once at startup | Makes the first account the administrator |
+| `AUTH_SETUP_TOKEN` | No | random, logged once at startup | Makes the first account the administrator. The sample's value is refused outside `local` |
 | `AUTH_REGISTRATION` | No | `off` | Sign-ups after the first account: `off`, `pending` (an administrator approves) or `open` |
 | `AUTH_OPAQUE_ENROLL_HOURS` | No | `72` | How long an enrollment token is valid |
 | `AUTH_ACCESS_TOKENS` | No | `false` | `true` lets people make access tokens, which the [MCP server](./mcp.md) needs |
