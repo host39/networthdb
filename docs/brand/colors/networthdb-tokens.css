@@ -1,0 +1,24 @@
+:root {
+  --ndb-navy: #112a3f;
+  --ndb-white: #ffffff;
+  --ndb-blue: #0752b3;
+  --ndb-green: #01ad35;
+  --ndb-sky: #3ea6fe;
+  --ndb-orange: #fe7b13;
+
+  --ndb-canvas: #ffffff;
+  --ndb-surface: #f6f7f9;
+  --ndb-line: #e1e5eb;
+  --ndb-ink: #112a3f;
+  --ndb-muted: #566476;
+  --ndb-accent: #0752b3;
+}
+
+:root[data-theme="dark"] {
+  --ndb-canvas: #0e151f;
+  --ndb-surface: #112a3f;
+  --ndb-line: #263345;
+  --ndb-ink: #e8edf4;
+  --ndb-muted: #9aa8ba;
+  --ndb-accent: #7fb0ff;
+}

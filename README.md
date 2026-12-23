@@ -1,4 +1,15 @@
+<!-- markdownlint-disable MD033 MD041 -->
+
+<div align="center">
+
+<img src="docs/brand/logo/svg/networthdb-icon.svg" width="88" height="88" alt="" />
+
 # NetworthDB
+
+[![Code quality](https://github.com/host39/networthdb/actions/workflows/code-quality.yml/badge.svg)](https://github.com/host39/networthdb/actions/workflows/code-quality.yml)
+[![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-lightgrey)](./LICENSE)
+
+</div>
 
 One place for bank accounts, statements and other personal finance information. A Rust API and a React web app, built from the shared [Rust template](https://github.com/atb00ker/template-rust-init).
 
