@@ -1,3 +1,5 @@
+import { UpdateNotice } from "@web/components/UpdateNotice/UpdateNotice";
+import { startPwa } from "@web/pwa/release";
 import "@web/assets/styles/main.css";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "@web/api/queries";
@@ -19,8 +21,11 @@ if (container) {
           <ErrorBoundary>
             <AppRouter />
           </ErrorBoundary>
+          <UpdateNotice />
         </BrowserRouter>
       </QueryClientProvider>
     </StrictMode>
   );
 }
+
+startPwa();
