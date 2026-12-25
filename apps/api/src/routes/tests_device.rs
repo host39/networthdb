@@ -365,7 +365,15 @@ async fn two_devices_share_an_encrypted_account() {
     let mut second = second;
     second.restart().await;
     assert_eq!(second.status().await["state"], "locked");
-    second.unlock("recovery_key", &key).await;
+    let (status, body) = second.unlock("recovery_key", &key).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["code"], "ENCRYPTION_KEY_CHANGED");
+    let body = json!({ "kind": "recovery_key", "secret": key });
+    second
+        .client
+        .post("/device/encryption/unlock/approve-key", body)
+        .await
+        .ok();
     second.reaches("on").await;
     wait_for(&first, &second, &owner).await;
     assert_eq!(second.client.get(&file).await.bytes, PDF);
