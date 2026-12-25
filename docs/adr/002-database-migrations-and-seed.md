@@ -16,7 +16,7 @@ The database package owns schema changes, seed data and optional reporting grant
 - Review the SQL before deploying. Before 1.0, editing a baseline requires recreating disposable databases that used it. From 1.0, add a migration for each change. sqlx rejects altered checksums.
 - Startup defaults to `AUTO_MIGRATE=true`. sqlx takes a PostgreSQL advisory lock, checks history and applies pending migrations before the server listens. No seed or role changes run at startup.
 - With `AUTO_MIGRATE=false`, run `server migrate` before deployment. Startup only reads `_sqlx_migrations` and requires exactly the successful versions and checksums of the embedded up migrations. The manual step creates the history table even for an empty schema.
-- `make migrate` and `server migrate` share one command. It applies migrations regardless of `AUTO_MIGRATE`. Supplying both `DB_READONLY_USER=readonly` and `DB_READONLY_PASSWORD` also creates or updates the reporting role, sets read-only transactions by default and limits statement time.
+- `make migrate` and `server migrate` share one command. It applies migrations regardless of `AUTO_MIGRATE`. Setting `DB_READONLY_PASSWORD` also manages a database-specific reporting role with read-only transactions by default and a statement time limit. Its name defaults to `<DB_NAME>_readonly`.
 - Register tables and sensitive column exclusions in `packages/database/src/operations/describe/mod.rs`. The manual command grants table access explicitly. Rerun it after changing the registry to refresh those grants.
 
 ### Local Seed (SQL)
