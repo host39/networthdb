@@ -27,6 +27,7 @@ struct DashboardQuery {
     /// With `to`; without both, everything until today.
     from: Option<Date>,
     to: Option<Date>,
+    today: Option<Date>,
 }
 
 #[utoipa::path(
@@ -46,7 +47,11 @@ async fn get_dashboard(
     QueryParams(query): QueryParams<DashboardQuery>,
 ) -> Result<Json<DetailsResponse<Dashboard>>, HttpError> {
     let range = DateRange::optional(query.from, query.to)?;
-    let report = state.services.dashboard.get(user, range).await?;
+    let report = state
+        .services
+        .dashboard
+        .get(user, range, state.today(query.today))
+        .await?;
     Ok(details(contract(report)))
 }
 

@@ -11,7 +11,11 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use futures_util::{StreamExt, stream};
 use networthdb_backup::EncryptedZip;
+use networthdb_core::domains::mail::entities::SyncJob;
+use networthdb_core::domains::mail::repositories::SyncJobRepository;
 use networthdb_core::ports::archive::ArchiveFormat;
+use networthdb_core::{Clock, SystemClock, UserId};
+use networthdb_database::repositories::SqlxSyncJobRepository;
 use rsauth::vault;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -818,6 +822,96 @@ async fn mail_sources_never_show_their_password() {
 
 #[tokio::test]
 #[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn reports_use_the_callers_local_day() {
+    let server = Server::start().await;
+    let owner = Owner::new(&server, "owner").await;
+    owner
+        .add(owner.payment("2030-01-02", 250, &owner.expense))
+        .await;
+    let client = &owner.client;
+    for (day, balance) in [("2030-01-01", 0), ("2030-01-02", -250)] {
+        let query = format!("today={day}");
+        let accounts = client.get(&format!("/api/v1/accounts?{query}")).await.ok();
+        let account = accounts["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .find(|row| row["id"] == owner.bank)
+            .expect("account");
+        assert_eq!(account["currentBalance"], balance);
+        let summary = client
+            .get(&owner.path(&format!("transactions/summary?{query}")))
+            .await
+            .ok();
+        assert_eq!(summary["to"], day);
+        assert_eq!(summary["closing"], balance);
+        let dashboard = client.get(&format!("/api/v1/dashboard?{query}")).await.ok();
+        assert_eq!(dashboard["to"], day);
+    }
+    server.database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn the_mail_runner_cancels_a_job_for_a_disabled_owner() {
+    let shared = profile_with_mails();
+    let server = Server::start_with(AppConfig {
+        thunderbird: Some(shared.path().to_owned()),
+        ..config()
+    })
+    .await;
+    let admin = Owner::new(&server, "admin").await;
+    let disabled = Owner::new(&server, "disabled").await;
+    let source = json!({
+        "label": "Mail program",
+        "settings": { "kind": "thunderbird", "profile": "home" },
+    });
+    for owner in [&admin, &disabled] {
+        owner
+            .client
+            .post("/api/v1/sources", source.clone())
+            .await
+            .ok();
+    }
+    let card = disabled
+        .card("example")
+        .await
+        .parse::<uuid::Uuid>()
+        .expect("account id");
+    let user: uuid::Uuid = sqlx::query_scalar("SELECT user_id FROM accounts WHERE id = $1")
+        .bind(card)
+        .fetch_one(&server.database.pool)
+        .await
+        .expect("owner");
+    admin
+        .client
+        .json(
+            "PATCH",
+            &format!("/api/admin/users/{user}"),
+            json!({ "disabled": true }),
+        )
+        .await
+        .ok();
+    let jobs = SqlxSyncJobRepository::new(server.database.pool.clone());
+    let user = UserId::new(user);
+    let queued = SyncJob::new(user, card, SystemClock.now());
+    jobs.insert(&queued)
+        .await
+        .expect("queued before the runner woke");
+    let admin_card = admin.card("example").await;
+    admin.sync_mail(&admin_card).await;
+    let job = jobs
+        .get(user, queued.id)
+        .await
+        .expect("read job")
+        .expect("job");
+    assert_eq!(job.status.as_str(), "cancelled");
+    assert_eq!(job.report.read, 0);
+    server.database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
 async fn statements_arrive_from_mail_once() {
     let shared = profile_with_mails();
     let server = Server::start_with(AppConfig {
@@ -1459,6 +1553,83 @@ fn sealed(keys: &vault::Keys, base: i64, kind: i16, id: &str) -> Value {
         .seal_json(random, "test", &kind_name, id, "{}")
         .expect("sealed");
     json!({ "base": base, "kind": kind, "id": id, "kid": envelope.kid, "sealed": envelope.sealed })
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn opening_encryption_renews_ids_that_another_backup_now_uses() {
+    let server = Server::start().await;
+    let owner = Owner::new(&server, "owner").await;
+    let client = &owner.client;
+    owner
+        .add(owner.payment("2024-06-01", 500, &owner.expense))
+        .await;
+    let (keys, header) = create_vault(client).await;
+    client.post("/api/v1/encryption/seal", json!({})).await.ok();
+    let backup = export(client).await;
+    let rows: Vec<(uuid::Uuid, i16)> = sqlx::query_as(
+        "SELECT id, 1::smallint FROM accounts UNION ALL SELECT id, 5::smallint FROM transactions",
+    )
+    .fetch_all(&server.database.pool)
+    .await
+    .expect("plaintext records");
+    let changes: Vec<_> = rows
+        .into_iter()
+        .map(|(id, kind)| sealed(&keys, 0, kind, &id.to_string()))
+        .collect();
+    client
+        .post("/api/v1/encryption/records", json!({ "changes": changes }))
+        .await
+        .ok();
+    client
+        .post("/api/v1/encryption/seal/finish", json!({}))
+        .await
+        .ok();
+
+    let other = server.sign_up("other").await;
+    restore(&other, &backup, BACKUP_PASSWORD, false).await.ok();
+    let state = client.get("/api/v1/encryption").await.ok();
+    let version = state["version"].as_i64().expect("version");
+    let head = format!(
+        "--edge\r\nContent-Disposition: form-data; name=\"version\"\r\n\r\n{version}\r\n\
+         --edge\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\n{BACKUP_PASSWORD}\r\n\
+         --edge\r\nContent-Disposition: form-data; name=\"sources\"\r\n\r\n{{\"sources\":[]}}\r\n"
+    );
+    let form = [
+        head.as_bytes(),
+        file_field("backup.zip").as_bytes(),
+        &backup,
+        b"\r\n--edge--\r\n",
+    ]
+    .concat();
+    let opened = when_free(async || {
+        client
+            .call(
+                "POST",
+                "/api/v1/encryption/open",
+                FORM,
+                Body::from(form.clone()),
+            )
+            .await
+    })
+    .await;
+    assert_eq!(opened.status, StatusCode::NO_CONTENT, "{}", opened.body);
+    let disable = keys.disable(&header, None).expect("disable");
+    client
+        .post(
+            "/api/v1/encryption/disable",
+            serde_json::to_value(&disable).expect("json"),
+        )
+        .await
+        .ok();
+    let rows = client.get("/api/v1/transactions").await.ok();
+    assert_eq!(rows["total"], 1);
+    assert_eq!(rows["items"][0]["amount"], 500);
+    assert_ne!(rows["items"][0]["source"]["id"], owner.bank);
+    let rows = other.get("/api/v1/transactions").await.ok();
+    assert_eq!(rows["total"], 1);
+    assert_eq!(rows["items"][0]["source"]["id"], owner.bank);
+    server.database.drop().await;
 }
 
 pub async fn count(server: &Server, table: &str) -> i64 {

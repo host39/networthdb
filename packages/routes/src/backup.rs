@@ -9,7 +9,7 @@ use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::middleware::from_fn_with_state;
 use futures_util::stream::try_unfold;
 use networthdb_contracts::{DetailsResponse, ErrorResponse, ExportBackupRequest, RestoredBackup};
-use networthdb_core::domains::backup::services::Restored;
+use networthdb_core::domains::backup::services::{RestoreMode, Restored};
 use networthdb_core::{Clock, DomainError, DomainResult, SystemClock, UserId};
 use networthdb_middleware::{Caller, FormBody, HttpError, JsonBody, Session, deadline};
 use tokio::fs::File;
@@ -201,7 +201,14 @@ async fn restore_backup(
         }
     }
     session.check().await?;
-    let restored = restore(&state, user, &password, upload.prepare()?, replace).await?;
+    let restored = restore(
+        &state,
+        user,
+        &password,
+        upload.prepare()?,
+        RestoreMode::Backup { replace },
+    )
+    .await?;
     Ok(details(RestoredBackup {
         accounts: restored.accounts as u64,
         transactions: restored.transactions as u64,
@@ -215,7 +222,7 @@ pub async fn restore(
     user: UserId,
     password: &str,
     mut prepared: PreparedRestore,
-    replace: bool,
+    mode: RestoreMode,
 ) -> DomainResult<Restored> {
     prepared.file.rewind().await.map_err(upload_failed)?;
     let mut bytes = Vec::new();
@@ -227,6 +234,6 @@ pub async fn restore(
     state
         .services
         .backup
-        .restore(user, password, bytes, replace)
+        .restore_with_mode(user, password, bytes, mode)
         .await
 }
