@@ -11,7 +11,7 @@ description = "The Tauri shell both apps share: the window and its way to `netwo
 # NDK, so the root `make` targets never compile them. One lock file serves both.
 [workspace]
 resolver = "3"
-members = [".", "../../apps/dap", "../../apps/apk"]
+members = [".", "../../apps/dca", "../../apps/apk"]
 
 [workspace.package]
 version = "0.0.0"

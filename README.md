@@ -87,7 +87,7 @@ See [local checks](CLAUDE.md#local-checks) for Postgres and Bruno integration te
 | --- | --- | --- |
 | `apps/api` | `networthdb-api` | axum HTTP server, composition root, OpenAPI document and manual migration command |
 | `apps/mcp` | `networthdb-mcp` | MCP server on the user's device, a client of the API for AI assistants ([how](./docs/mcp.md)) |
-| `apps/dap` | `networthdb-dap` | Linux app, a Tauri window around the web app ([README](./apps/dap/README.md)) |
+| `apps/dca` | `networthdb-dca` | Linux app, a Tauri window around the web app ([README](./apps/dca/README.md)) |
 | `apps/apk` | `networthdb-apk` | Android app, the same window on a phone ([README](./apps/apk/README.md)) |
 | `apps/web` | `@networthdb/web` | Web app for desktop and phone: Rsbuild, React Router and TanStack Query. It talks only to the API and bundles its fonts |
 | `packages/core` | `networthdb-core` | Domain entities, services, ports, shared errors and types |

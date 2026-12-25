@@ -1,4 +1,4 @@
-//! The Tauri shell both apps share: Linux (`apps/dap`) and Android (`apps/apk`).
+//! The Tauri shell both apps share: Linux (`apps/dca`) and Android (`apps/apk`).
 //!
 //! Each app is one window with the production build of the web app. The page makes no network
 //! requests of its own: every API call comes through [`api`] to `networthdb-device`, which answers

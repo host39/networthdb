@@ -1,6 +1,6 @@
 # NetworthDB: Native
 
-The Tauri 2 shell of the Linux app ([`apps/dap`](../../apps/dap/README.md)) and the Android app ([`apps/apk`](../../apps/apk/README.md)): one window with the web app of [`apps/web`](../../apps/web).
+The Tauri 2 shell of the Linux app ([`apps/dca`](../../apps/dca/README.md)) and the Android app ([`apps/apk`](../../apps/apk/README.md)): one window with the web app of [`apps/web`](../../apps/web).
 
 | Part | Where |
 | --- | --- |

@@ -1,6 +1,6 @@
 name: Apps
 
-# The Tauri apps (`apps/dap`, `apps/apk`, sharing `packages/native`) need WebKitGTK or the Android
+# The Tauri apps (`apps/dca`, `apps/apk`, sharing `packages/native`) need WebKitGTK or the Android
 # NDK and a longer build, so they run only when an app, something it is built from, or this
 # workflow changes. The packages are kept as workflow artifacts, and a published release gets them
 # attached.
@@ -9,7 +9,7 @@ on:
     paths:
       - "Cargo.toml"
       - "apps/apk/**"
-      - "apps/dap/**"
+      - "apps/dca/**"
       - "apps/web/**"
       - "packages/**"
       - "native.mk"
@@ -21,7 +21,7 @@ on:
     paths:
       - "Cargo.toml"
       - "apps/apk/**"
-      - "apps/dap/**"
+      - "apps/dca/**"
       - "apps/web/**"
       - "packages/**"
       - "native.mk"

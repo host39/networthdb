@@ -10,7 +10,7 @@ An account with end-to-end encryption ([#27](https://github.com/host39/networthd
 
 ## Decision
 
-- Both apps are Tauri shells around `apps/web`, as in our other projects. `packages/native` is the shell and `apps/dap` and `apps/apk` add what only Linux or Android needs.
+- Both apps are Tauri shells around `apps/web`, as in our other projects. `packages/native` is the shell and `apps/dca` and `apps/apk` add what only Linux or Android needs.
 - The page has no network of its own. It hands every request to one command, and `packages/device` answers it. It sends the request to the server, or answers from the device for an [encrypted account](./015-end-to-end-encryption.md). The screens cannot tell the difference.
 - `packages/routes` holds the `/api/v1` routes over the services of the core and knows no storage. The server runs them over Postgres. The apps run the same routes and services over the database on the device, so no rule is written twice.
 - Requests and answers cross to the page as raw bytes through a command, not through a URL scheme of the app, because Android's web view drops the body of such requests.
