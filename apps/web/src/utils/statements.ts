@@ -1,4 +1,5 @@
 import type { Statement, StatementOverview } from "@networthdb/contracts";
+import { ApiError } from "@web/api/client";
 import { longMonth, monthEnd } from "@web/utils/dates";
 
 export type MonthStatus =
@@ -9,13 +10,30 @@ export type MonthState = { month: string; status: MonthStatus; statement?: State
 /** Monthly statements win over the annual one that covers the same month. */
 export function statementOf(overview: StatementOverview, month: string): Statement | undefined {
   const covering = overview.statements.filter(
-    (statement) => statement.from <= monthEnd(month) && statement.to >= month
+    (statement) =>
+      statement.from <= monthEnd(month) &&
+      statement.to >= month &&
+      (statement.annualMonths?.includes(month) ?? true)
   );
   return covering.find((statement) => !isAnnual(statement)) ?? covering[0];
 }
 
 export function isAnnual(statement: Statement): boolean {
   return !/^\d{4}-\d{2}$/.test(statement.period);
+}
+
+export function emptyMonths(error: unknown): string[] | undefined {
+  if (!(error instanceof ApiError) || error.code !== "STATEMENT_EMPTY_MONTHS") return;
+  const months = error.details?.months;
+  if (
+    Array.isArray(months) &&
+    months.length > 0 &&
+    months.every(
+      (month): month is string => typeof month === "string" && /^\d{4}-\d{2}$/.test(month)
+    )
+  ) {
+    return months;
+  }
 }
 
 /** What the calendar shows for the month that starts on `month`. */

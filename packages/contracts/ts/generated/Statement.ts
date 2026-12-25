@@ -9,4 +9,4 @@ period: string, from: string, to: string,
 /**
  * The dates come from the period, not from the statement itself.
  */
-approximate: boolean, openingBalance: number | null, closingBalance: number | null, transactionsSynced: boolean, importId: string | null, files: Array<StatementFile>, };
+approximate: boolean, openingBalance: number | null, closingBalance: number | null, transactionsSynced: boolean, importId: string | null, files: Array<StatementFile>, annualMonths?: Array<string>, };

@@ -2,6 +2,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::http::{HeaderName, StatusCode};
+use jiff::civil::Date;
 use networthdb_contracts::{
     BalanceGap, BalanceStatus, CalendarYear, CoverageGap, CoverageSegment, DetailsResponse,
     ErrorResponse, ListResponse, Statement, StatementFile, StatementOverview, SupportedBank,
@@ -11,7 +12,8 @@ use networthdb_core::DomainError;
 use networthdb_core::domains::statements::entities::{self, FileFormat};
 use networthdb_core::domains::statements::services::{self, StatementUpload};
 use networthdb_core::domains::statements::{coverage, period};
-use networthdb_middleware::{Caller, FormBody, HttpError, PathParams};
+use networthdb_middleware::{Caller, FormBody, HttpError, PathParams, QueryParams};
+use serde::Deserialize;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -26,6 +28,7 @@ pub fn router() -> OpenApiRouter<Books> {
         .routes(routes!(statement_overview, upload_statement))
         .routes(routes!(download_file))
         .routes(routes!(sync_statement))
+        .routes(routes!(delete_statement))
 }
 
 #[derive(ToSchema)]
@@ -40,6 +43,8 @@ struct UploadForm {
     period: Option<String>,
     opening_balance: Option<i64>,
     closing_balance: Option<i64>,
+    /// Comma-separated months (`YYYY-MM`) approved for replacement despite having no annual rows.
+    replace_empty_months: Option<String>,
 }
 
 #[utoipa::path(
@@ -149,7 +154,11 @@ async fn download_file(
     path = "/accounts/{accountId}/statements/{statementId}/sync",
     tag = "statements",
     security(("bearerAuth" = [])),
-    params(("accountId" = Uuid, Path), ("statementId" = Uuid, Path)),
+    params(
+        ("accountId" = Uuid, Path),
+        ("statementId" = Uuid, Path),
+        ("replaceEmptyMonths" = Option<String>, Query, description = "Comma-separated approved months")
+    ),
     responses(
         (status = OK, description = "Its transactions read again, in place of those it brought before", body = DetailsResponse<UploadOutcome>),
         (status = "4XX", description = "Refused", body = ErrorResponse)
@@ -159,9 +168,41 @@ async fn sync_statement(
     State(state): State<Books>,
     Caller(user): Caller,
     PathParams((account, id)): PathParams<(Uuid, Uuid)>,
+    QueryParams(query): QueryParams<SyncStatement>,
 ) -> Result<Json<DetailsResponse<UploadOutcome>>, HttpError> {
-    let outcome = state.services.statements.sync(user, account, id).await?;
+    let months = approved_months(query.replace_empty_months.as_deref().unwrap_or_default())?;
+    let outcome = state
+        .services
+        .statements
+        .sync(user, account, id, &months)
+        .await?;
     Ok(details(outcome_contract(outcome)))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SyncStatement {
+    replace_empty_months: Option<String>,
+}
+
+#[utoipa::path(
+    delete,
+    path = "/accounts/{accountId}/statements/{statementId}",
+    tag = "statements",
+    security(("bearerAuth" = [])),
+    params(("accountId" = Uuid, Path), ("statementId" = Uuid, Path)),
+    responses(
+        (status = NO_CONTENT, description = "Removed and its affected months restored"),
+        (status = "4XX", description = "Refused", body = ErrorResponse)
+    )
+)]
+async fn delete_statement(
+    State(state): State<Books>,
+    Caller(user): Caller,
+    PathParams((account, id)): PathParams<(Uuid, Uuid)>,
+) -> Result<StatusCode, HttpError> {
+    state.services.statements.delete(user, account, id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn read_upload(FormBody(mut form): FormBody) -> Result<StatementUpload, HttpError> {
@@ -169,6 +210,7 @@ async fn read_upload(FormBody(mut form): FormBody) -> Result<StatementUpload, Ht
     let mut period = None;
     let mut opening_balance = None;
     let mut closing_balance = None;
+    let mut replace_empty_months = Vec::new();
     while let Some(field) = form.next_field().await? {
         match field.name() {
             Some("file") => {
@@ -184,6 +226,9 @@ async fn read_upload(FormBody(mut form): FormBody) -> Result<StatementUpload, Ht
             Some("closingBalance") => {
                 closing_balance = balance(&field.text().await?, "closingBalance")?;
             }
+            Some("replaceEmptyMonths") => {
+                replace_empty_months = approved_months(&field.text().await?)?;
+            }
             _ => {}
         }
     }
@@ -195,7 +240,23 @@ async fn read_upload(FormBody(mut form): FormBody) -> Result<StatementUpload, Ht
         period,
         opening_balance,
         closing_balance,
+        replace_empty_months,
     })
+}
+
+fn approved_months(text: &str) -> Result<Vec<Date>, DomainError> {
+    if text.is_empty() {
+        return Ok(Vec::new());
+    }
+    text.split(',')
+        .map(|value| match value.parse() {
+            Ok(period::Period::Month(month)) => Ok(month),
+            _ => Err(
+                DomainError::validation("A replacement month must look like 2024-06.")
+                    .with_field("replaceEmptyMonths"),
+            ),
+        })
+        .collect()
 }
 
 /// An amount in minor units. Browsers send an empty field for one left blank.
@@ -275,6 +336,7 @@ fn contract(statement: entities::Statement) -> Statement {
         from: statement.range.from,
         to: statement.range.to,
         approximate: statement.approximate,
+        annual_months: statement.annual_months,
         opening_balance: statement.opening_balance,
         closing_balance: statement.closing_balance,
         transactions_synced: statement.transactions_synced,

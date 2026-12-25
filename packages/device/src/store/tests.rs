@@ -113,6 +113,7 @@ async fn statement_changes_roll_back_with_their_files_and_rows() {
             synced_statement: Some(statement.id),
             ..LedgerChange::default()
         }],
+        ..StatementChange::default()
     };
     let mut invalid = plan();
     invalid.ledger.push(LedgerChange {
@@ -203,6 +204,7 @@ async fn annual_upload_leaves_an_unreadable_month_untouched() {
         period: Some("2024".to_owned()),
         opening_balance: None,
         closing_balance: None,
+        replace_empty_months: Vec::new(),
     };
     let error = services
         .statements
@@ -227,6 +229,133 @@ async fn annual_upload_leaves_an_unreadable_month_untouched() {
             .total,
         0
     );
+}
+
+#[tokio::test]
+async fn a_partial_year_only_replaces_rows_within_its_dates() {
+    let books = Books::new();
+    let bank = account(OWNER, "HDFC");
+    books
+        .repositories
+        .accounts
+        .insert(&bank)
+        .await
+        .expect("account");
+    let services = Services::new(
+        books.store.repositories(),
+        Arc::new(networthdb_cards::load().expect("cards")),
+        Arc::new(MailSources::new(None)),
+    );
+    let upload = async |period, rows| {
+        services
+            .statements
+            .upload(OWNER, bank.id, csv_statement(period, rows))
+            .await
+            .expect("uploaded")
+    };
+    upload("2024-01", "2024-01-03,January,,1,0").await;
+    upload("2024-02", "2024-02-02,February original,,1,0").await;
+    upload("2024-11", "2024-11-03,November,,1,0").await;
+    let year = upload("2024", "2024-02-02,February annual,,1,0").await;
+    upload("2024-12", "2024-12-03,December,,1,0").await;
+    let day = date(2024, 2, 2);
+    assert_eq!(year[0].statement.range, DateRange { from: day, to: day });
+    assert_eq!(
+        descriptions(&books).await,
+        ["December", "November", "February annual", "January"]
+    );
+
+    services
+        .statements
+        .delete(OWNER, bank.id, year[0].statement.id)
+        .await
+        .expect("removed");
+    assert_eq!(
+        descriptions(&books).await,
+        ["December", "November", "February original", "January"]
+    );
+    assert!(
+        books
+            .repositories
+            .statements
+            .file(OWNER, year[0].statement.id, FileFormat::Csv)
+            .await
+            .expect("looked up")
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn a_year_requires_confirmation_for_missing_months_with_rows() {
+    let books = Books::new();
+    let bank = account(OWNER, "HDFC");
+    books
+        .repositories
+        .accounts
+        .insert(&bank)
+        .await
+        .expect("account");
+    let services = Services::new(
+        books.store.repositories(),
+        Arc::new(networthdb_cards::load().expect("cards")),
+        Arc::new(MailSources::new(None)),
+    );
+    let upload = async |input| services.statements.upload(OWNER, bank.id, input).await;
+    let annual = csv_statement("2024", "2024-02-02,February,,1,0\n2024-04-04,April,,1,0");
+    let year = upload(annual.clone()).await.expect("annual statement");
+    upload(csv_statement("2024-03", "2024-03-03,March,,1,0"))
+        .await
+        .expect("March statement");
+    assert_eq!(descriptions(&books).await, ["April", "March", "February"]);
+    services
+        .statements
+        .delete(OWNER, bank.id, year[0].statement.id)
+        .await
+        .expect("removed");
+    let error = upload(annual.clone())
+        .await
+        .expect_err("needs confirmation");
+    assert_eq!(error.code(), "STATEMENT_EMPTY_MONTHS");
+    assert_eq!(error.context()["months"], serde_json::json!(["2024-03"]));
+    assert_eq!(descriptions(&books).await, ["March"]);
+
+    let year = upload(StatementUpload {
+        replace_empty_months: vec![date(2024, 3, 1)],
+        ..annual
+    })
+    .await
+    .expect("approved");
+    assert_eq!(descriptions(&books).await, ["April", "February"]);
+    services
+        .statements
+        .delete(OWNER, bank.id, year[0].statement.id)
+        .await
+        .expect("removed");
+    assert_eq!(descriptions(&books).await, ["March"]);
+}
+
+fn csv_statement(period: &str, rows: &str) -> StatementUpload {
+    StatementUpload {
+        file_name: format!("{period}.csv"),
+        content: format!("Date,Description,Ref,Credited,Debited\n{rows}").into_bytes(),
+        period: Some(period.to_owned()),
+        opening_balance: None,
+        closing_balance: None,
+        replace_empty_months: Vec::new(),
+    }
+}
+
+async fn descriptions(books: &Books) -> Vec<String> {
+    books
+        .repositories
+        .ledger
+        .list(OWNER, &TransactionFilter::default(), None)
+        .await
+        .expect("ledger")
+        .items
+        .into_iter()
+        .map(|row| row.values.description)
+        .collect()
 }
 
 #[tokio::test]

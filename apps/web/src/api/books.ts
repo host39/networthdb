@@ -157,12 +157,21 @@ export const getStatements = (accountId: string) =>
 
 export async function uploadStatement(
   accountId: string,
-  input: { file: File; period?: string; openingBalance?: number; closingBalance?: number }
+  input: {
+    file: File;
+    period?: string;
+    openingBalance?: number;
+    closingBalance?: number;
+    replaceEmptyMonths?: string[];
+  }
 ) {
   const form = new FormData();
   if (input.period) form.set("period", input.period);
   if (input.openingBalance !== undefined) form.set("openingBalance", String(input.openingBalance));
   if (input.closingBalance !== undefined) form.set("closingBalance", String(input.closingBalance));
+  if (input.replaceEmptyMonths?.length) {
+    form.set("replaceEmptyMonths", input.replaceEmptyMonths.join(","));
+  }
   form.set("file", input.file);
   const path = `${API}/accounts/${accountId}/statements`;
   const answer = await request(listResponseSchema(uploadOutcomeSchema), path, {
@@ -176,8 +185,18 @@ export async function statementFile(accountId: string, statementId: string, form
   const path = `${API}/accounts/${accountId}/statements/${statementId}/files/${format}`;
   return (await send(path)).blob();
 }
-export const reimportStatement = (accountId: string, statementId: string) =>
-  send(`${API}/accounts/${accountId}/statements/${statementId}/sync`, { method: "POST" });
+export const reimportStatement = (
+  accountId: string,
+  statementId: string,
+  replaceEmptyMonths?: string[]
+) =>
+  send(`${API}/accounts/${accountId}/statements/${statementId}/sync`, {
+    method: "POST",
+    query: { replaceEmptyMonths: replaceEmptyMonths?.join(",") },
+  });
+
+export const deleteStatement = (accountId: string, statementId: string) =>
+  send(`${API}/accounts/${accountId}/statements/${statementId}`, { method: "DELETE" });
 
 export const syncAccount = (accountId: string) =>
   details(syncJobSchema, `/accounts/${accountId}/statements/sync`, { method: "POST" });

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { uploadStatement } from "@web/api/books";
 import { describe } from "@web/api/client";
 import { accountsQuery, useWrite } from "@web/api/queries";
+import { ConfirmAnnualReplacement } from "@web/components/Accounts/ConfirmAnnualReplacement";
 import { FileDrop } from "@web/components/Forms/FileDrop";
 import { SelectField, TextField } from "@web/components/Ui/Controls";
 import { Dialog } from "@web/components/Ui/Dialog";
@@ -10,7 +11,7 @@ import { Failure } from "@web/components/Ui/Failure";
 import { accountName, hasStatements } from "@web/utils/accounts";
 import { count } from "@web/utils/count";
 import { parseMoney } from "@web/utils/money";
-import { periodName } from "@web/utils/statements";
+import { emptyMonths, periodName } from "@web/utils/statements";
 import { useState } from "react";
 
 const FORMATS = ".pdf,.csv,.xlsx,.xls,.zip";
@@ -33,6 +34,7 @@ export function UploadDialog({
   const [closing, setClosing] = useState("");
   const [outcomes, setOutcomes] = useState<UploadOutcome[] | null>(null);
   const [problem, setProblem] = useState<string>();
+  const [confirmMonths, setConfirmMonths] = useState<string[]>();
   const upload = useWrite(uploadFor(accountId), { quiet: true, after: setOutcomes });
 
   const submit = () => {
@@ -43,10 +45,34 @@ export function UploadDialog({
       return setProblem("Enter balances as numbers.");
     }
     setProblem(undefined);
-    upload.mutate({ file, period: period.trim() || undefined, openingBalance, closingBalance });
+    void upload
+      .mutateAsync({ file, period: period.trim() || undefined, openingBalance, closingBalance })
+      .catch((error: unknown) => setConfirmMonths(emptyMonths(error)));
   };
 
   if (outcomes) return <Outcomes outcomes={outcomes} onClose={onClose} />;
+  if (confirmMonths && upload.variables) {
+    const input = upload.variables;
+    return (
+      <ConfirmAnnualReplacement
+        key={confirmMonths.join(",")}
+        months={confirmMonths}
+        onConfirm={() =>
+          upload
+            .mutateAsync({ ...input, replaceEmptyMonths: confirmMonths })
+            .catch((error: unknown) => {
+              const months = emptyMonths(error);
+              if (months) setConfirmMonths(months);
+              throw error;
+            })
+        }
+        onClose={() => {
+          setConfirmMonths(undefined);
+          upload.reset();
+        }}
+      />
+    );
+  }
   return (
     <Dialog
       title="Upload Statement"
