@@ -93,6 +93,6 @@ pip install fonttools brotli cairosvg pillow
 python3 docs/brand/scripts/build.py <path to figtree>/files
 ```
 
-## Trademark
+## Branding Permissions
 
-The NetworthDB™ name and logo are trademarks of this project. The repository's license does not cover them or the image files in this folder, and nobody may use them for another project. See [TRADEMARKS.md](../../TRADEMARKS.md).
+See [BRANDING.md](../../BRANDING.md) for logo and icon reuse, including in forks.
