@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use jiff::civil::Date;
@@ -11,7 +12,9 @@ use crate::domains::ledger::services::{
 use crate::domains::statements::coverage::Coverage;
 use crate::domains::statements::entities::{FileFormat, SOURCES, Statement, StatementFileInfo};
 use crate::domains::statements::period::{Period, YearLayout, months_in};
-use crate::domains::statements::repositories::StatementRepository;
+use crate::domains::statements::repositories::{
+    NewStatementFile, StatementChange, StatementRepository,
+};
 use crate::ports::clock::Clock;
 use crate::ports::statement_reader::{NamedFile, StatementReader, StatementReading, SupportedBank};
 use crate::shared::dates::DateRange;
@@ -53,6 +56,36 @@ pub struct UploadOutcome {
     /// How many transactions entered the ledger. `None` when the upload brought no new ones: the
     /// file could not be read, or another file of the statement already did.
     pub transactions: Option<usize>,
+}
+
+struct PendingFile {
+    index: usize,
+    format: FileFormat,
+    content: Vec<u8>,
+    reading: Option<StatementReading>,
+}
+
+impl PendingFile {
+    fn new(
+        index: usize,
+        format: FileFormat,
+        content: Vec<u8>,
+        reading: Option<StatementReading>,
+    ) -> Self {
+        Self {
+            index,
+            format,
+            content,
+            reading,
+        }
+    }
+
+    fn info(&self) -> StatementFileInfo {
+        StatementFileInfo {
+            format: self.format,
+            size: self.content.len() as u64,
+        }
+    }
 }
 
 /// What became of a file that came by mail.
@@ -179,49 +212,39 @@ impl StatementService {
             _ => {}
         }
 
-        let mut statements = self.statements.list(user, account.id).await?;
-        let mut additions: Vec<(usize, FileFormat, Vec<u8>)> = Vec::new();
+        let before = self.statements.list(user, account.id).await?;
+        let mut statements = before.clone();
+        let mut pending = Vec::new();
         for file in files {
             let format = upload_format(&file.name)?;
             let is_annual = period.is_some_and(Period::is_annual);
             let reading = self
                 .read(&account, format, is_annual, file.content.clone())
-                .await?
-                .unwrap_or_default();
+                .await?;
             let period = period
-                .or(reading.period)
+                .or_else(|| reading.as_ref().and_then(|reading| reading.period))
                 .ok_or_else(|| no_period("This file does not say its period. Enter one."))?;
             let index = self.place(&account, &mut statements, period);
             let statement = &mut statements[index];
-            let is_added = |(other, added, _): &(usize, FileFormat, Vec<u8>)| {
-                (*other, *added) == (index, format)
-            };
-            if statement.has(format) || additions.iter().any(is_added) {
+            if statement.has(format) {
                 return Err(StatementFileInfo::exists());
             }
-            statement.describe(&reading, format);
+            if let Some(reading) = &reading {
+                statement.describe(reading, format);
+            }
             statement.opening_balance = upload.opening_balance.or(statement.opening_balance);
             statement.closing_balance = upload.closing_balance.or(statement.closing_balance);
-            additions.push((index, format, file.content));
+            let reading = if period.is_annual() == is_annual {
+                reading
+            } else {
+                self.read(&account, format, period.is_annual(), file.content.clone())
+                    .await?
+            };
+            let file = PendingFile::new(index, format, file.content, reading);
+            statement.files.push(file.info());
+            pending.push(file);
         }
-
-        for (index, format, content) in &additions {
-            self.statements
-                .add_file(&statements[*index], *format, content)
-                .await?;
-        }
-        // A year goes first: what it covers is left out of its months.
-        additions.sort_by_key(|(index, _, _)| (!statements[*index].period.is_annual(), *index));
-        let mut outcomes = Vec::new();
-        for added in additions.chunk_by(|left, right| left.0 == right.0) {
-            let id = statements[added[0].0].id;
-            let formats: Vec<FileFormat> = added.iter().map(|(_, format, _)| *format).collect();
-            outcomes.push(UploadOutcome {
-                transactions: self.bring_in(&account, id, &formats).await?,
-                statement: self.statement(user, account.id, id).await?,
-            });
-        }
-        Ok(outcomes)
+        self.add_files(&account, before, statements, pending).await
     }
 
     /// Stores a file that came by mail, or each one in a ZIP archive, unless it is there already.
@@ -239,59 +262,79 @@ impl StatementService {
         } else {
             vec![file]
         };
+        let before = self.statements.list(account.user_id, account.id).await?;
+        let mut statements = before.clone();
         let mut results = Vec::new();
+        let mut pending = Vec::new();
         for file in files {
-            results.push(self.add_mailed_file(account, file, annual, month).await?);
+            let format = upload_format(&file.name)?;
+            let reading = self
+                .read(account, format, annual, file.content.clone())
+                .await?;
+            let Some(reading) = reading.filter(|reading| !reading.foreign) else {
+                results.push(Mailed::Other);
+                continue;
+            };
+            let has_values = !reading.rows.is_empty()
+                || reading.opening_balance.is_some()
+                || reading.closing_balance.is_some();
+            let period = reading
+                .period
+                .or(month.filter(|_| has_values && !annual))
+                .ok_or_else(|| {
+                    no_period("This file does not say its period. Upload it yourself.")
+                })?;
+            let index = self.place(account, &mut statements, period);
+            let statement = &mut statements[index];
+            if statement.has(format) {
+                results.push(Mailed::Known);
+                continue;
+            }
+            statement.describe(&reading, format);
+            let reading = if period.is_annual() == annual {
+                Some(reading)
+            } else {
+                self.read(account, format, period.is_annual(), file.content.clone())
+                    .await?
+            };
+            let file = PendingFile::new(index, format, file.content, reading);
+            statement.files.push(file.info());
+            pending.push(file);
+            results.push(Mailed::Stored);
+        }
+        if !pending.is_empty() {
+            self.add_files(account, before, statements, pending).await?;
         }
         Ok(results)
-    }
-
-    async fn add_mailed_file(
-        &self,
-        account: &Account,
-        file: NamedFile,
-        annual: bool,
-        month: Option<Period>,
-    ) -> DomainResult<Mailed> {
-        let format = upload_format(&file.name)?;
-        let reading = self
-            .read(account, format, annual, file.content.clone())
-            .await?;
-        let Some(reading) = reading.filter(|reading| !reading.foreign) else {
-            return Ok(Mailed::Other);
-        };
-        let has_values = !reading.rows.is_empty()
-            || reading.opening_balance.is_some()
-            || reading.closing_balance.is_some();
-        let period = reading
-            .period
-            .or(month.filter(|_| has_values && !annual))
-            .ok_or_else(|| no_period("This file does not say its period. Upload it yourself."))?;
-        let mut statements = self.statements.list(account.user_id, account.id).await?;
-        let index = self.place(account, &mut statements, period);
-        let statement = &mut statements[index];
-        if statement.has(format) {
-            return Ok(Mailed::Known);
-        }
-        statement.describe(&reading, format);
-        self.statements
-            .add_file(statement, format, &file.content)
-            .await?;
-        self.bring_in(account, statement.id, &[format]).await?;
-        Ok(Mailed::Stored)
     }
 
     /// Reads the transactions of a stored statement again, in place of those it brought before.
     pub async fn sync(&self, user: UserId, account: Uuid, id: Uuid) -> DomainResult<UploadOutcome> {
         let account = self.accounts.get(user, account).await?;
-        self.statement(user, account.id, id).await?;
-        let (_, rows) = self.transactions(&account, id).await?.ok_or_else(|| {
-            DomainError::validation("This statement has no file with transactions.")
-        })?;
-        let count = self.ingest(&account, id, rows).await?;
+        let before = self.statements.list(user, account.id).await?;
+        let mut statements = before.clone();
+        let index = statements
+            .iter()
+            .position(|statement| statement.id == id)
+            .ok_or_else(|| DomainError::not_found("Statement", id.to_string()))?;
+        let (_, rows) = self
+            .transactions(&account, index, &statements[index], &[])
+            .await?
+            .ok_or_else(|| {
+                DomainError::validation("This statement has no file with transactions.")
+            })?;
+        let mut counts = self
+            .commit(
+                &account,
+                before,
+                &mut statements,
+                Vec::new(),
+                BTreeMap::from([(index, rows)]),
+            )
+            .await?;
         Ok(UploadOutcome {
-            statement: self.statement(user, account.id, id).await?,
-            transactions: Some(count),
+            statement: statements.swap_remove(index),
+            transactions: counts.remove(&index),
         })
     }
 
@@ -323,75 +366,173 @@ impl StatementService {
         })
     }
 
-    /// Brings the transactions of a statement into the ledger when they come from one of its new
-    /// files.
-    async fn bring_in(
+    async fn add_files(
         &self,
         account: &Account,
-        id: Uuid,
-        added: &[FileFormat],
-    ) -> DomainResult<Option<usize>> {
-        match self.transactions(account, id).await? {
-            Some((format, rows)) if added.contains(&format) => {
-                self.ingest(account, id, rows).await.map(Some)
+        before: Vec<Statement>,
+        mut statements: Vec<Statement>,
+        mut pending: Vec<PendingFile>,
+    ) -> DomainResult<Vec<UploadOutcome>> {
+        pending.sort_by_key(|file| (!statements[file.index].period.is_annual(), file.index));
+        let mut added = Vec::new();
+        let mut replacements = BTreeMap::new();
+        for files in pending.chunk_by(|left, right| left.index == right.index) {
+            let index = files[0].index;
+            if let Some((format, rows)) = self
+                .transactions(account, index, &statements[index], files)
+                .await?
+                && files.iter().any(|file| file.format == format)
+            {
+                replacements.insert(index, rows);
             }
-            _ => Ok(None),
+            added.push(index);
         }
+        let mut counts = self
+            .commit(account, before, &mut statements, pending, replacements)
+            .await?;
+        Ok(added
+            .into_iter()
+            .map(|index| UploadOutcome {
+                statement: statements[index].clone(),
+                transactions: counts.remove(&index),
+            })
+            .collect())
     }
 
-    /// Replaces what a statement brought into the ledger. Months leave out what the statement of a
-    /// year has, whichever came first.
-    async fn ingest(&self, account: &Account, id: Uuid, rows: Vec<CsvRow>) -> DomainResult<usize> {
-        let user = account.user_id;
-        let statement = self.statement(user, account.id, id).await?;
-        let count = self.replace(&statement, rows).await?;
-        if statement.period.is_annual() {
-            for month in self.statements.list(user, account.id).await? {
-                let is_covered = !month.period.is_annual()
-                    && month.transactions_synced
-                    && month.range.overlaps(statement.range);
-                if is_covered && let Some((_, rows)) = self.transactions(account, month.id).await? {
-                    self.replace(&month, rows).await?;
-                }
-            }
+    async fn commit(
+        &self,
+        account: &Account,
+        before: Vec<Statement>,
+        statements: &mut [Statement],
+        pending: Vec<PendingFile>,
+        replacements: BTreeMap<usize, Vec<CsvRow>>,
+    ) -> DomainResult<BTreeMap<usize, usize>> {
+        let mut edit = StatementChange {
+            before,
+            files: Vec::new(),
+            ledger: Vec::new(),
+        };
+        let counts = self
+            .prepare_changes(account, statements, &pending, replacements, &mut edit)
+            .await?;
+        for file in pending {
+            let mut statement = statements[file.index].clone();
+            // The ledger step links the import after the statement and file are inserted.
+            statement.import_id = None;
+            statement.transactions_synced = false;
+            edit.files.push(NewStatementFile {
+                statement,
+                format: file.format,
+                content: file.content,
+            });
         }
-        Ok(count)
+        self.statements.apply(account, edit).await?;
+        Ok(counts)
     }
 
-    async fn replace(&self, statement: &Statement, mut rows: Vec<CsvRow>) -> DomainResult<usize> {
-        let (user, account) = (statement.user_id, statement.account_id);
-        if !statement.period.is_annual() {
-            let statements = self.statements.list(user, account).await?;
-            let years: Vec<DateRange> = statements
-                .iter()
-                // A year that nothing could be read from replaces nothing.
-                .filter(|other| other.period.is_annual() && other.import_id.is_some())
-                .map(|year| year.range)
-                .collect();
-            rows.retain(|row| !years.iter().any(|year| year.contains(row.date)));
+    async fn prepare_changes(
+        &self,
+        account: &Account,
+        statements: &mut [Statement],
+        pending: &[PendingFile],
+        mut replacements: BTreeMap<usize, Vec<CsvRow>>,
+        edit: &mut StatementChange,
+    ) -> DomainResult<BTreeMap<usize, usize>> {
+        let changed_years: Vec<_> = replacements
+            .keys()
+            .filter_map(|&index| {
+                let statement = &statements[index];
+                statement.period.is_annual().then_some(statement.range)
+            })
+            .collect();
+        for (index, statement) in statements.iter().enumerate() {
+            let is_covered = !statement.period.is_annual()
+                && statement.transactions_synced
+                && changed_years
+                    .iter()
+                    .any(|range| range.overlaps(statement.range));
+            if is_covered && !replacements.contains_key(&index) {
+                let (_, rows) = self
+                    .transactions(account, index, statement, pending)
+                    .await?
+                    .ok_or_else(|| {
+                        DomainError::validation("A covered month has no readable statement.")
+                            .with_context("period", statement.period.to_string())
+                    })?;
+                replacements.insert(index, rows);
+            }
         }
-        rows.retain(|row| row.change != 0);
-        self.ledger
-            .ingest(user, account, statement.id, statement.import_id, rows)
-            .await
+
+        let years: Vec<_> = statements
+            .iter()
+            .enumerate()
+            .filter_map(|(index, statement)| {
+                let has_import = replacements.get(&index).map_or_else(
+                    || statement.import_id.is_some(),
+                    |rows| rows.iter().any(|row| row.change != 0),
+                );
+                (statement.period.is_annual() && has_import).then_some(statement.range)
+            })
+            .collect();
+        let mut counts = BTreeMap::new();
+        for (index, mut rows) in replacements {
+            let statement = &mut statements[index];
+            rows.retain(|row| {
+                row.change != 0
+                    && (statement.period.is_annual()
+                        || !years.iter().any(|range| range.contains(row.date)))
+            });
+            let change = self
+                .ledger
+                .prepare_ingest(
+                    account.user_id,
+                    account.id,
+                    statement.id,
+                    statement.import_id,
+                    rows,
+                )
+                .await?;
+            counts.insert(index, change.insert.len());
+            statement.import_id = change.add_import.as_ref().map(|import| import.id);
+            statement.transactions_synced = true;
+            edit.ledger.push(change);
+        }
+        for statement in statements {
+            statement.files.sort_by_key(|file| file.format.as_str());
+        }
+        Ok(counts)
     }
 
     /// The rows of the first file that has any, and its format.
     async fn transactions(
         &self,
         account: &Account,
-        id: Uuid,
+        index: usize,
+        statement: &Statement,
+        pending: &[PendingFile],
     ) -> DomainResult<Option<(FileFormat, Vec<CsvRow>)>> {
-        let statement = self.statement(account.user_id, account.id, id).await?;
         let mut empty = None;
         for format in SOURCES {
             if !statement.has(format) {
                 continue;
             }
-            let content = self.statements.file(account.user_id, id, format).await?;
-            let content = content.unwrap_or_default();
-            let is_annual = statement.period.is_annual();
-            match self.read(account, format, is_annual, content).await? {
+            let staged = pending
+                .iter()
+                .find(|file| file.index == index && file.format == format);
+            let reading = if let Some(staged) = staged {
+                staged.reading.clone()
+            } else {
+                let content = self
+                    .statements
+                    .file(account.user_id, statement.id, format)
+                    .await?;
+                let content = content.ok_or_else(|| {
+                    DomainError::not_found("StatementFile", statement.id.to_string())
+                })?;
+                self.read(account, format, statement.period.is_annual(), content)
+                    .await?
+            };
+            match reading {
                 Some(reading) if reading.rows.is_empty() => {
                     empty = empty.or(Some((format, reading.rows)));
                 }

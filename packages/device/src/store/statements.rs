@@ -1,7 +1,8 @@
 use async_trait::async_trait;
 use jiff::Timestamp;
+use networthdb_core::domains::accounts::entities::Account;
 use networthdb_core::domains::statements::entities::{FileFormat, Statement, StatementFileInfo};
-use networthdb_core::domains::statements::repositories::StatementRepository;
+use networthdb_core::domains::statements::repositories::{StatementChange, StatementRepository};
 use networthdb_core::{DomainResult, UserId};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -9,6 +10,7 @@ use uuid::Uuid;
 
 use crate::store::Store;
 use crate::store::error::{StoreResult, stale};
+use crate::store::ledger;
 use crate::store::records::{self, Entity, Kind};
 
 /// Where a file of `files` stands.
@@ -160,18 +162,27 @@ fn add_file(
 impl StatementRepository for Store {
     async fn list(&self, user: UserId, account: Uuid) -> DomainResult<Vec<Statement>> {
         self.read("store.statements.list.failed", move |connection| {
-            let stored: Vec<StoredStatement> = records::all(connection, user)?;
-            let mut statements: Vec<Statement> = stored
-                .into_iter()
-                .map(|stored| stored.statement)
-                .filter(|statement| statement.account_id == account)
-                .collect();
-            for statement in &mut statements {
-                statement.files.sort_by_key(|file| file.format.as_str());
+            list(connection, user, account)
+        })
+        .await
+    }
+
+    async fn apply(&self, account: &Account, change: StatementChange) -> DomainResult<()> {
+        let (user, account_id, updated_at) = (account.user_id, account.id, account.updated_at);
+        self.write("store.statements.apply.failed", move |connection| {
+            let current: Account = records::get(connection, user, account_id)?.ok_or_else(stale)?;
+            if current.updated_at != updated_at
+                || list(connection, user, account_id)? != change.before
+            {
+                return Err(stale());
             }
-            statements
-                .sort_by_key(|statement| (statement.range.from, statement.period.to_string()));
-            Ok(statements)
+            for file in change.files {
+                add_file(connection, &file.statement, file.format, &file.content)?;
+            }
+            for change in &change.ledger {
+                ledger::apply(connection, user, change)?;
+            }
+            Ok(())
         })
         .await
     }
@@ -228,4 +239,18 @@ impl StatementRepository for Store {
         .await?;
         Ok(Some(content))
     }
+}
+
+fn list(connection: &Connection, user: UserId, account: Uuid) -> StoreResult<Vec<Statement>> {
+    let stored: Vec<StoredStatement> = records::all(connection, user)?;
+    let mut statements: Vec<Statement> = stored
+        .into_iter()
+        .map(|stored| stored.statement)
+        .filter(|statement| statement.account_id == account)
+        .collect();
+    for statement in &mut statements {
+        statement.files.sort_by_key(|file| file.format.as_str());
+    }
+    statements.sort_by_key(|statement| (statement.range.from, statement.period.to_string()));
+    Ok(statements)
 }
