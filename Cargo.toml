@@ -43,7 +43,7 @@ jiff-sqlx = { version = "0.2.2", features = ["postgres"] }
 regex = "1.13.0"
 # Sign-in, sessions and roles (docs/adr/005-authentication-with-rsauth.md), pinned to a commit until
 # its first release.
-rsauth = { git = "https://github.com/atb00ker/rsauth", rev = "b80c6272c04650b304233bba5216b028e7eca7e2", default-features = false }
+rsauth = { git = "https://github.com/atb00ker/rsauth", rev = "464cad149e5474587b33d5fb9c17f8f2bb41eddb", default-features = false }
 rusqlite = { version = "0.43.0", features = ["bundled-sqlcipher-vendored-openssl", "functions", "uuid"] }
 rustls = { version = "0.23.31", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std", "tls12"] }
 serde = { version = "1.0.228", features = ["derive"] }

@@ -30,7 +30,9 @@ One side is complete in every phase, so stopping anywhere loses nothing. The ser
 
 Replacing the key needs no phase. The new key holds the old ones, and the app seals every record again.
 
-Phases are what the server says, so a device checks them. Once it saw everything sealed with the current key, it refuses `none` and `sealing`, and it signs the end of the key only when its own person turned encryption off. Going back is proven by the vault: the app continues without encryption only after RSAuth shows that the key was deleted by somebody who had it.
+Phases are what the server says, so a device checks them. Once it saw everything sealed with the current key, it refuses `none` and `sealing`, and it signs the end of the key only when its own person turned encryption off. It asks RSAuth first whether the key could be deleted, since a signed end cannot be taken back.
+
+A signed end that the server shows proves nothing about today: the server may have refused it once and kept it. So only the device whose end was just accepted goes on without encryption. Every other device asks its person, and so does this one when the answer got lost.
 
 ## A Restored Server
 

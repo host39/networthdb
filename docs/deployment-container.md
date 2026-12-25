@@ -10,7 +10,7 @@ Build from the repository root after reviewing the embedded SQL in `packages/dat
 docker build -f apps/api/Dockerfile -t networthdb-api .
 ```
 
-Create the PostgreSQL database first. Store the [API environment](./env.md) outside the repository, for example in a protected `/etc/networthdb/api.env` file. Set `ENVIRONMENT=production` and supply your own `SECRET_KEY`, `AUTH_OPAQUE_SETUP` and `AUTH_ENCRYPTION_KEY`, `AUTH_TRUSTED_PROXIES`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD`. Use a hostname reachable from the container. PostgreSQL TLS verification defaults to on in production. For a private CA, mount its certificate read-only and set `DB_SSL_ROOT_CERT` to the path inside the container.
+Create the PostgreSQL database first. Store the [API environment](./env.md) outside the repository, for example in a protected `/etc/networthdb/api.env` file. Set `ENVIRONMENT=production` and supply `AUTH_PUBLIC_URL`, your own `SECRET_KEY`, `AUTH_OPAQUE_SETUP` and `AUTH_ENCRYPTION_KEY`, `AUTH_TRUSTED_PROXIES`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD`. Use a hostname reachable from the container. PostgreSQL TLS verification defaults to on in production. For a private CA, mount its certificate read-only and set `DB_SSL_ROOT_CERT` to the path inside the container.
 
 For a reverse proxy running on the host, publish the HTTP port on loopback.
 
@@ -22,6 +22,8 @@ curl --fail http://127.0.0.1:3000/health/ready
 ```
 
 Run the probe once the server logs `api.server.listening`. Terminate TLS at the proxy and forward requests to `http://127.0.0.1:3000`. For a proxy in Docker, use a shared private network and forward to `http://networthdb-api:3000` without publishing the port. Keep the API off the public network.
+
+`AUTH_PUBLIC_URL` is the `https://` address of the proxy, not the one behind it. Sign-in only works at that address, and the web app needs `https://` for it too.
 
 The server closes a connection that has not sent its request headers within 10 seconds, holds at most 1,024 connections at once (more wait to be accepted), and answers `408` with `REQUEST_TIMEOUT` when a request, including reading its body, takes longer than 30 seconds, or 15 minutes for a [restore](./adr/012-backup-archive.md) (`Limits` in `apps/api/src/helpers/serve.rs`, `REQUEST_TIMEOUT` in `packages/middleware/src/deadline.rs`). Change those values for long uploads or busy servers; the proxy's own timeouts should not be shorter. Statement uploads are up to 20 MiB and backups up to 512 MiB, so raise the proxy's limit for request bodies on `/api/v1/backup/restore`. The server holds a backup in memory while it restores it.
 

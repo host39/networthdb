@@ -74,6 +74,7 @@ enum State {
     Unknown,
     Off,
     Locked,
+    /// The server says that encryption is off. Only the person can tell whether that is true.
     Unproven,
     Open(Arc<Open>),
 }
@@ -273,7 +274,7 @@ impl Encryption {
         if let Some(before) = before {
             self.set_state(&before, State::Unknown).await;
         }
-        if let Err(error) = self.look(&account).await {
+        if let Err(error) = self.look(&account, false).await {
             tracing::warn!(error = %error, "device.encryption.look.failed");
         }
         Ok(account)
@@ -297,8 +298,10 @@ impl Encryption {
         Keys::import(&remembered.keys).ok()
     }
 
-    /// Reads the vault and decides what the device may do. The caller has the turn.
-    async fn look(self: &Arc<Self>, account: &Arc<Account>) -> Answer<()> {
+    /// Reads the vault and decides what the device may do. The caller has the turn. `has_ended` is
+    /// `true` only right after the server accepted the end of the key from this device. It is never
+    /// stored: a server can keep an end that it refused, and show it later.
+    async fn look(self: &Arc<Self>, account: &Arc<Account>, has_ended: bool) -> Answer<()> {
         let mut held = self.held(account).await;
         let mut memory = self.recall(account)?;
         let read = async {
@@ -324,7 +327,7 @@ impl Encryption {
             self.forget(account.user);
             (held, memory) = (None, Memory::default());
         }
-        match standing(held.as_ref(), memory.seen, header, &retired) {
+        match standing(held.as_ref(), memory.seen, header, &retired, has_ended) {
             Ok(Standing::Off) => {
                 self.set_state(account, State::Off).await;
                 self.forget(account.user);
@@ -342,7 +345,9 @@ impl Encryption {
                 let ring = Ring::new(keys, &retired);
                 self.open(account, ring, memory).await?;
             }
-            Err(VaultError::Unproven) => self.set_state(account, State::Unproven).await,
+            Ok(Standing::Ended) | Err(VaultError::Unproven) => {
+                self.set_state(account, State::Unproven).await;
+            }
             Err(error) => {
                 self.set_state(account, State::Unknown).await;
                 return Err(refused(&error).into());
@@ -472,7 +477,8 @@ impl Encryption {
         Box::pin(async move {
             let _turn = self.turn.lock().await;
             tracing::info!(?outcome, "device.encryption.changed");
-            if let Err(error) = self.look(&account).await {
+            let has_ended = outcome == Outcome::Off;
+            if let Err(error) = self.look(&account, has_ended).await {
                 tracing::warn!(error = %error, "device.encryption.look.failed");
                 self.set_state(&account, State::Unknown).await;
             }
@@ -514,10 +520,12 @@ impl Encryption {
         token: &HeaderValue,
     ) -> Answer<DeviceEncryption> {
         let account = self.account(server, token).await?;
-        if matches!(&*account.state.read().await, State::Unknown) {
+        // A server that hid the key may show it again.
+        let is_open_question = |state: &State| matches!(state, State::Unknown | State::Unproven);
+        if is_open_question(&*account.state.read().await) {
             let _turn = self.turn.lock().await;
-            if matches!(&*account.state.read().await, State::Unknown) {
-                self.look(&account).await?;
+            if is_open_question(&*account.state.read().await) {
+                self.look(&account, false).await?;
             }
         }
         let state = account.state.read().await.clone();
@@ -599,8 +607,9 @@ impl Encryption {
     }
 
     pub async fn turn_off(self: &Arc<Self>, server: &Url, token: &HeaderValue) -> Answer<()> {
-        let (_, open) = self.opened(server, token).await?;
+        let (account, open) = self.opened(server, token).await?;
         let _turn = self.turn.lock().await;
+        account.client.check_disable().await?;
         open.sync.store.set_task(Some(Task::TurnOff)).await?;
         open.sync.kick.notify_one();
         Ok(())
@@ -608,10 +617,13 @@ impl Encryption {
 
     /// Goes on with what another device started, from here.
     pub async fn take_over(self: &Arc<Self>, server: &Url, token: &HeaderValue) -> Answer<()> {
-        let (_, open) = self.opened(server, token).await?;
+        let (account, open) = self.opened(server, token).await?;
         let task = match open.sync.view().phase {
             Some(EncryptionPhase::Sealing) => Task::Start,
-            Some(EncryptionPhase::Opening | EncryptionPhase::Opened) => Task::TurnOff,
+            Some(EncryptionPhase::Opening | EncryptionPhase::Opened) => {
+                account.client.check_disable().await?;
+                Task::TurnOff
+            }
             _ => return Err(changed().into()),
         };
         open.sync.store.set_task(Some(task)).await?;
@@ -622,12 +634,22 @@ impl Encryption {
     /// Keeps the account encrypted after all.
     pub async fn stay_on(self: &Arc<Self>, server: &Url, token: &HeaderValue) -> Answer<()> {
         let (account, open) = self.opened(server, token).await?;
-        match open.sync.view().phase {
-            Some(EncryptionPhase::Opened) => return Err(changed().into()),
-            Some(EncryptionPhase::Opening) => account.client.cancel_open().await?,
-            _ => {}
-        }
-        open.sync.store.set_task(None).await?;
+        let store = &open.sync.store;
+        let next = match (open.sync.view().phase, store.task().await?) {
+            // The server refused to end the key, and has the plaintext that this device gave it.
+            (Some(EncryptionPhase::Opened), Some(Task::TurnOff)) => {
+                let settled = self.settled(account.user);
+                settled.write(&Settled::default()).map_err(folder_failed)?;
+                Some(Task::Start)
+            }
+            (Some(EncryptionPhase::Opened), _) => return Err(changed().into()),
+            (Some(EncryptionPhase::Opening), _) => {
+                account.client.cancel_open().await?;
+                None
+            }
+            _ => None,
+        };
+        store.set_task(next).await?;
         open.sync.kick.notify_one();
         Ok(())
     }
@@ -663,7 +685,7 @@ impl Encryption {
             return Err(changed().into());
         }
         self.forget(account.user);
-        self.look(&account).await
+        self.look(&account, false).await
     }
 
     /// Encryption is off, so the server may be believed again.
@@ -706,7 +728,7 @@ impl Encryption {
         let (keys, slots) = new_keys(input).await?;
         let old = &open.sync.ring.current;
         let seen = Some(memory.seen);
-        let rotated = keys.rotate(&mut OsRandom, old, &vault.header, slots, seen);
+        let rotated = keys.rotate(&mut OsRandom, old, &vault.header, slots, seen, None);
         let (rotation, header) = rotated.map_err(|error| refused(&error))?;
         account.client.rotate(&rotation).await?;
         let retired = account.client.retired().await?;
@@ -898,7 +920,9 @@ fn routes(books: Books) -> Router {
         .merge(networthdb_routes::personal())
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .split_for_parts();
-    let (backup, _) = networthdb_routes::backup().split_for_parts();
+    let (backup, _) = networthdb_routes::exports()
+        .merge(networthdb_routes::restores())
+        .split_for_parts();
     Router::new()
         .nest("/api/v1/backup", backup)
         .nest("/api/v1", shared)

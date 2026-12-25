@@ -44,10 +44,15 @@ pub fn personal() -> OpenApiRouter<Books> {
     mail::sources().merge(settings::router())
 }
 
-/// For the person alone, under `/backup`: every record at once. It brings its own limits for the
-/// size and the time of a request.
-pub fn backup() -> OpenApiRouter<Books> {
-    backup::router()
+/// For the person alone, under `/backup`: every record at once, with more time than other routes.
+pub fn exports() -> OpenApiRouter<Books> {
+    backup::exports()
+}
+
+/// The way back, under `/backup` too. It brings its own limits for the size and the time of a
+/// request, and reads the body as it arrives: its guard has to stream.
+pub fn restores() -> OpenApiRouter<Books> {
+    backup::restores()
 }
 
 fn details<T>(data: T) -> axum::Json<DetailsResponse<T>> {

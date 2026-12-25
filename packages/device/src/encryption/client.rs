@@ -182,6 +182,14 @@ impl Client {
         self.command(Method::POST, &path, &json!({})).await
     }
 
+    /// Whether the server would delete the vault. Asked before anything is signed, since a signed
+    /// end cannot be taken back.
+    pub async fn check_disable(&self) -> Answer<()> {
+        let path = "/api/auth/vault/disable";
+        let sent = self.send(Method::GET, path, JSON, None, Vec::new());
+        sent.await.map(|_| ())
+    }
+
     pub async fn disable(&self, disable: &Disable) -> Answer<()> {
         self.command(Method::POST, "/api/v1/encryption/disable", disable)
             .await

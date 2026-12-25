@@ -9,8 +9,8 @@ import {
 import * as auth from "@web/api/auth";
 import * as books from "@web/api/books";
 import { ApiError, describe, hasCode } from "@web/api/client";
-import * as device from "@web/api/device";
 import * as encryption from "@web/api/encryption";
+import { deviceStatus } from "@web/api/server";
 import { toast } from "@web/components/Ui/toasts";
 import type { Range } from "@web/utils/period";
 
@@ -114,7 +114,7 @@ export const jobsQuery = queryOptions({
 
 export const deviceQuery = queryOptions({
   queryKey: ["device"],
-  queryFn: device.deviceStatus,
+  queryFn: deviceStatus,
   staleTime: Number.POSITIVE_INFINITY,
 });
 export const meQuery = queryOptions({ queryKey: ["me"], queryFn: auth.me });

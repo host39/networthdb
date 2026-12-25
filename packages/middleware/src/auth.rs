@@ -3,13 +3,16 @@
 //! The API mounts rsauth's router under `/api` and its guard in front of `/api/v1`. Handlers
 //! behind the guard take a [`Caller`], so they never name rsauth types.
 
+use std::sync::Arc;
+
 use axum::extract::{FromRequestParts, Request, State};
+use axum::http::HeaderMap;
 use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use networthdb_core::UserId;
-use rsauth::{ACCESS_TOKEN_PREFIX, AuthUser, Guard, Scope, bearer};
+use networthdb_core::{DomainError, UserId};
+use rsauth::{ACCESS_TOKEN_PREFIX, AuthError, AuthService, AuthUser, Guard, Scope, bearer};
 use tower::{Layer, ServiceExt};
 
 use crate::error_handler::HttpError;
@@ -21,11 +24,7 @@ pub async fn session_or_token(
     request: Request,
     next: Next,
 ) -> Response {
-    let header = request.headers().get(AUTHORIZATION);
-    let credential = header
-        .and_then(|value| value.to_str().ok())
-        .and_then(bearer);
-    let guard = match credential {
+    let guard = match token(request.headers()) {
         Some(token) if token.starts_with(ACCESS_TOKEN_PREFIX) => {
             guard.scope(if request.method().is_safe() {
                 Scope::Read
@@ -36,6 +35,11 @@ pub async fn session_or_token(
         _ => guard,
     };
     guard.layer(next).oneshot(request).await.into_response()
+}
+
+fn token(headers: &HeaderMap) -> Option<&str> {
+    let header = headers.get(AUTHORIZATION)?;
+    header.to_str().ok().and_then(bearer)
 }
 
 /// The caller of a guarded route. On the server that is who signed in: the guard reads the account and the session on every
@@ -56,5 +60,44 @@ impl<S: Send + Sync> FromRequestParts<S> for Caller {
             .await
             .map(|user| Self(UserId::new(user.user_id.as_uuid())))
             .map_err(|error| HttpError::Auth(Box::new(error)))
+    }
+}
+
+/// The session of a request, for a route that reads a long body as it arrives. Its guard streams
+/// and checks the session only before the body. An `Extension` with the [`AuthService`] stands
+/// around the route.
+pub struct Session(Option<(Arc<AuthService>, String)>);
+
+impl Session {
+    /// Fails once the session has ended. Call it when the body is here, before a change.
+    pub async fn check(&self) -> Result<(), HttpError> {
+        let Some((auth, token)) = &self.0 else {
+            return Ok(());
+        };
+        auth.verify(token).await?;
+        Ok(())
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for Session {
+    type Rejection = HttpError;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        if parts.extensions.get::<Caller>().is_some() {
+            // On the device, where nobody can end it.
+            return Ok(Self(None));
+        }
+        let auth = parts.extensions.get::<Arc<AuthService>>().cloned();
+        let auth = auth.ok_or_else(|| {
+            DomainError::internal("middleware.session.missing", "no `AuthService` extension")
+        })?;
+        let token = token(&parts.headers).ok_or(AuthError::Unauthorized)?;
+        Ok(Self(Some((auth, token.to_owned()))))
+    }
+}
+
+impl From<AuthError> for HttpError {
+    fn from(error: AuthError) -> Self {
+        Self::Auth(Box::new(error.into()))
     }
 }

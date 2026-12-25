@@ -13,7 +13,7 @@ What changes:
 - Mails are read for statements while an app runs, not by the server.
 - Old backups of the server's database keep what they had. Ask the operator to delete them.
 
-The same page turns encryption off, replaces the key and manages the ways to unlock. Replace the key when somebody else may have it. You can close the app at any time, it goes on where it stopped.
+The same page turns encryption off, replaces the key and manages the ways to unlock. If the server refuses to turn it off, choose Stay Encrypted on that device: it encrypts everything again. Replace the key when somebody else may have it. You can close the app at any time, it goes on where it stopped.
 
 ## Unlock
 
@@ -31,7 +31,7 @@ Your sign-in, how many records and files there are, how large they are and when 
 
 ## When the Server Lies
 
-An app remembers which sign-in names were encrypted at an address, also after signing out. If the server later says that such an account is not encrypted, or refuses the session, the app stops and sends nothing. Turning encryption off takes a person at one of the devices. Records that somebody makes with a replaced key are refused.
+An app remembers which sign-in names were encrypted at an address, also after signing out. If the server later says that such an account is not encrypted, or refuses the session, the app stops and sends nothing. Turning encryption off takes a person at one of the devices. Every other device then asks once whether you did so, and sends nothing until you say yes. Records that somebody makes with a replaced key are refused.
 
 The web app comes from the server, so it cannot protect against it. An app that never saw the account has to believe the server the first time. [ADR-015](./adr/015-end-to-end-encryption.md#a-server-that-lies) lists the limits.
 

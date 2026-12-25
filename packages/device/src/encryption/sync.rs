@@ -49,7 +49,7 @@ pub enum Outcome {
     Same,
     /// The account has another key or none.
     KeyChanged,
-    /// Encryption is off, and this device may forget the account.
+    /// The server accepted the end of the key from this device, which may forget the account.
     Off,
 }
 
@@ -192,7 +192,9 @@ impl Sync {
                     result => result?,
                 }
             }
-            (Some(EncryptionPhase::Sealing), Some(Task::Start)) => self.start().await?,
+            (Some(EncryptionPhase::Sealing | EncryptionPhase::Opened), Some(Task::Start)) => {
+                self.start().await?;
+            }
             (Some(EncryptionPhase::Sealed | EncryptionPhase::Opening), Some(Task::TurnOff)) => {
                 self.pull(status.version).await?;
                 self.open().await?;
@@ -282,6 +284,7 @@ impl Sync {
     /// Deletes the key, which nothing needs any more.
     async fn disable(&self) -> Result<(), DeviceError> {
         if let Some(vault) = self.client.vault().await? {
+            self.client.check_disable().await?;
             let disable = self.ring.current.disable(&vault.header, None);
             let disable = disable
                 .map_err(|error| DomainError::business_rule(error.to_string(), "VAULT_REFUSED"))?;
