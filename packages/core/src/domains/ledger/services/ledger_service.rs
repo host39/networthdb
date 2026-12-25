@@ -270,16 +270,16 @@ impl LedgerService {
         self.ledger.apply(user, change).await
     }
 
-    /// Replaces the transactions of a statement with `rows`. The other side of each is the
-    /// Unknown account, until a rule or the owner says better.
-    pub async fn ingest(
+    /// Prepares the transactions of a statement for its import. The other side is the Unknown
+    /// account, until a rule or the owner says better.
+    pub async fn prepare_ingest(
         &self,
         user: UserId,
         account: Uuid,
         statement: Uuid,
         previous: Option<Uuid>,
         rows: Vec<CsvRow>,
-    ) -> DomainResult<usize> {
+    ) -> DomainResult<LedgerChange> {
         let context = self.context(user).await?;
         let unknown = context
             .accounts
@@ -303,9 +303,7 @@ impl LedgerService {
             change.insert = self.with_rules(user, &context, transactions).await?;
             change.add_import = Some(import);
         }
-        let count = change.insert.len();
-        self.ledger.apply(user, change).await?;
-        Ok(count)
+        Ok(change)
     }
 
     async fn context(&self, user: UserId) -> DomainResult<RuleContext> {
