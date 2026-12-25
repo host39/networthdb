@@ -23,7 +23,7 @@ The same page turns encryption off, replaces the key and manages the ways to unl
 | Sign-in password | Signing in unlocks the account too. After an administrator resets the password, add it again |
 | Passphrase | A secret only for unlocking |
 
-A device that unlocked the account once keeps the key in the secret store of the system, until you sign out. Signing out deletes the books and the key from the device.
+A device that unlocked the account once keeps the key in the secret store of the system, until you sign out. Signing out deletes the books and the key from the device, even after the session expires. Changing servers removes every saved account's local books and key. The app asks before discarding changes it may not have sent.
 
 ## What the Server Still Sees
 
@@ -31,7 +31,11 @@ Your sign-in, how many records and files there are, how large they are and when 
 
 ## When the Server Lies
 
-An app remembers which sign-in names were encrypted at an address, also after signing out. If the server later says that such an account is not encrypted, or refuses the session, the app stops and sends nothing. Turning encryption off takes a person at one of the devices. Every other device then asks once whether you did so, and sends nothing until you say yes. Records that somebody makes with a replaced key are refused.
+An app remembers which sign-in names were encrypted at an address, also after signing out. It remembers the last key it opened for both the account ID and the sign-in name at that address. If unlocking yields a different key, the app asks you to approve it before it sends changes. Approve only a replacement or a turn-off and turn-on that you recognize.
+
+If the server later says that an encrypted account is readable, or refuses the session, the app stops and sends nothing. Turning encryption off takes a person at one of the devices. Every other device then asks once whether you did so, and sends nothing until you say yes.
+
+During replacement, the old keys needed to read the local books stay on this device, sealed with the new key. The app removes those saved keys once it finishes sealing the records with the new key. From then on it refuses records under a replaced key.
 
 The web app comes from the server, so it cannot protect against it. An app that never saw the account has to believe the server the first time. [ADR-015](./adr/015-end-to-end-encryption.md#a-server-that-lies) lists the limits.
 
