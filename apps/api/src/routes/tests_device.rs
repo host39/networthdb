@@ -35,6 +35,10 @@ struct Line {
     /// Whether the last request still reaches the server, and only its answer gets lost.
     loses_answer: Arc<AtomicBool>,
     is_broken: Arc<AtomicBool>,
+    /// Simulates losing the connection immediately after a successful operation.
+    offline_after: Arc<Mutex<Option<&'static str>>>,
+    /// Simulates a successful connection with no fetched key history.
+    omit_retired: Arc<AtomicBool>,
     /// What went through it.
     sent: Arc<Mutex<Vec<Sent>>>,
     /// What a server that somebody took over says instead.
@@ -82,6 +86,22 @@ impl Line {
         let response = next.run(Request::from_parts(parts, body.into())).await;
         if left == 1 {
             return broken();
+        }
+        if response.status().is_success()
+            && self
+                .offline_after
+                .lock()
+                .expect("the lock")
+                .take_if(|after| *after == path)
+                .is_some()
+        {
+            self.is_broken.store(true, Ordering::SeqCst);
+        }
+        if path == "/api/auth/vault/retired"
+            && response.status().is_success()
+            && self.omit_retired.load(Ordering::SeqCst)
+        {
+            return axum::Json(json!({ "items": [], "total": 0 })).into_response();
         }
         let lie = self.lie.lock().expect("the lock").clone();
         let Some(lie) = lie else {
@@ -365,9 +385,12 @@ async fn two_devices_share_an_encrypted_account() {
     let mut second = second;
     second.restart().await;
     assert_eq!(second.status().await["state"], "locked");
+    second.line.sent.lock().expect("the lock").clear();
     let (status, body) = second.unlock("recovery_key", &key).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(body["code"], "ENCRYPTION_KEY_CHANGED");
+    writes_nothing_to(&second).await;
+    assert!(!second.line.has_sent("/api/v1/encryption"));
     let body = json!({ "kind": "recovery_key", "secret": key });
     second
         .client
@@ -396,6 +419,87 @@ async fn two_devices_share_an_encrypted_account() {
             .into_iter()
             .any(|name| name.to_string_lossy().contains(".db"))
     );
+    server.database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn turning_encryption_back_on_elsewhere_requires_consent() {
+    let server = Server::start().await;
+    let (owner, before) = rich_owner(&server).await;
+    let mut first = App::install(&server, &owner.client).await;
+    let key = first.turn_on().await;
+    first.reaches("on").await;
+
+    let second = App::install(&server, &owner.client).await;
+    let (status, body) = second.unlock("recovery_key", &key).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    second.reaches("on").await;
+    first.stop().await;
+    second.client.delete("/device/encryption").await.ok();
+    second.reaches("off").await;
+    let new_key = second.turn_on().await;
+    assert_ne!(key, new_key);
+    second.reaches("on").await;
+
+    first.restart().await;
+    first.line.sent.lock().expect("the lock").clear();
+    let (status, body) = first.unlock("recovery_key", &new_key).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["code"], "ENCRYPTION_KEY_CHANGED");
+    writes_nothing_to(&first).await;
+    assert!(!first.line.has_sent("/api/v1/encryption"));
+
+    let body = json!({ "kind": "recovery_key", "secret": new_key });
+    first
+        .client
+        .post("/device/encryption/unlock/approve-key", body)
+        .await
+        .ok();
+    first.reaches("on").await;
+    assert_eq!(at_app(&owner, &first).everything().await, before);
+    server.database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn interrupted_key_rotation_keeps_local_changes_without_retired_keys_from_server() {
+    let server = Server::start().await;
+    let (owner, _) = rich_owner(&server).await;
+    let mut app = App::install(&server, &owner.client).await;
+    app.turn_on().await;
+    app.reaches("on").await;
+
+    let key = app.recovery_key().await;
+    app.line.omit_retired.store(true, Ordering::SeqCst);
+    *app.line.offline_after.lock().expect("the lock") = Some("/api/auth/vault/rotate");
+    let body = json!({ "recoveryKey": key });
+    app.client
+        .json("PUT", "/device/encryption/key", body)
+        .await
+        .ok();
+    assert!(app.line.is_broken.load(Ordering::SeqCst));
+
+    app.client
+        .post("/api/v1/tags", json!({ "name": "Changed while offline" }))
+        .await
+        .ok();
+    let everything = at_app(&owner, &app).everything().await;
+    assert!(app.status().await["unsent"].as_u64().unwrap_or_default() > 0);
+    app.restart().await;
+    assert_eq!(at_app(&owner, &app).everything().await, everything);
+
+    app.line.repair();
+    app.restart().await;
+    app.reaches("on").await;
+    assert!(app.line.has_sent("/api/auth/vault/retired"));
+    assert_eq!(at_app(&owner, &app).everything().await, everything);
+
+    let other = App::install(&server, &owner.client).await;
+    let (status, body) = other.unlock("recovery_key", &key).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    other.reaches("on").await;
+    assert_eq!(at_app(&owner, &other).everything().await, everything);
     server.database.drop().await;
 }
 

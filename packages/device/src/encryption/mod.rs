@@ -1485,9 +1485,31 @@ mod tests {
         let (_folder, encryption, account) = device();
         let ring = Ring::new(Keys::generate(&mut OsRandom), &[]);
         let path = encryption.database(account.user);
-        // A path that cannot be opened as a database is an I/O failure, not a damaged database.
-        std::fs::create_dir(&path).expect("a directory");
         let key = random_key();
+        let store = Store::open(&path, &key, account.user).expect("the existing books");
+        store.use_key(&ring.kid()).await.expect("the current key");
+        let tag = networthdb_core::domains::taxonomy::entities::Tag::new(
+            account.user,
+            "An unsent tag",
+            jiff::Timestamp::now(),
+        )
+        .expect("a local tag");
+        store
+            .repositories()
+            .taxonomy
+            .insert_tag(&tag)
+            .await
+            .expect("unsent change");
+        drop(store);
+
+        // Keep the database intact but temporarily prevent SQLite from opening its journal.
+        let [_, wal, _] = Store::files(&path);
+        let saved_wal = wal.with_extension("saved-wal");
+        let journal_saved = wal.exists();
+        if journal_saved {
+            std::fs::rename(&wal, &saved_wal).expect("save the current journal");
+        }
+        std::fs::create_dir(&wal).expect("a temporary journal obstruction");
         let memory = Memory {
             store: Some(
                 ring.seal_here(account.user.uuid(), &base64url::encode(&key))
@@ -1501,15 +1523,37 @@ mod tests {
                 .await
                 .is_err()
         );
-        assert!(path.is_dir());
+        assert!(path.is_file());
         assert!(matches!(&*account.state.read().await, State::Unknown));
 
-        std::fs::remove_dir(&path).expect("remove the temporary obstruction");
+        std::fs::remove_dir(&wal).expect("remove the temporary journal obstruction");
+        if journal_saved {
+            std::fs::rename(saved_wal, wal).expect("restore the current journal");
+        }
         encryption
             .open(&account, ring, memory)
             .await
             .expect("retry opens the books");
-        assert!(matches!(&*account.state.read().await, State::Open(_)));
+        let state = account.state.read().await;
+        let State::Open(open) = &*state else {
+            panic!("books are open");
+        };
+        let tags = open
+            .sync
+            .store
+            .repositories()
+            .taxonomy
+            .tags(account.user)
+            .await
+            .expect("saved tags");
+        assert_eq!(tags, [tag]);
+        let standing = open
+            .sync
+            .store
+            .standing(&open.sync.ring.kid())
+            .await
+            .expect("local standing");
+        assert_eq!(standing.changed, 1);
     }
 
     #[tokio::test]
