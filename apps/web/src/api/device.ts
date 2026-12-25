@@ -13,8 +13,9 @@ export async function connect(server: string): Promise<void> {
   await changed();
 }
 
-export async function disconnect(): Promise<void> {
-  await send(DEVICE, { method: "DELETE" });
+export async function disconnect(discardLocalChanges = false): Promise<void> {
+  const query = discardLocalChanges ? { discardLocalChanges } : undefined;
+  await send(DEVICE, { method: "DELETE", query });
   await changed();
 }
 

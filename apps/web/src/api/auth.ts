@@ -272,9 +272,14 @@ export async function changePassword(current: string, next: string): Promise<str
   return exportKey;
 }
 
-export async function signOut(): Promise<void> {
+export async function signOut(discardLocalChanges = false): Promise<void> {
   // The session ends here even when the server cannot be told.
-  await command(authRoutes.logout, "POST").catch(() => undefined);
+  if (isNative()) {
+    const query = discardLocalChanges ? { discardLocalChanges } : undefined;
+    await send(at(authRoutes.logout), { method: "POST", query });
+  } else {
+    await command(authRoutes.logout, "POST").catch(() => undefined);
+  }
   setSession(null);
 }
 

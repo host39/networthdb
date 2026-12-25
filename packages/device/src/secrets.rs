@@ -8,7 +8,8 @@ pub trait SecretStore: Send + Sync {
     fn read(&self, name: &str) -> Option<String>;
     /// Says whether the value stays when the app ends.
     fn write(&self, name: &str, value: &str) -> bool;
-    fn delete(&self, name: &str);
+    /// Says whether the value is absent after deletion.
+    fn delete(&self, name: &str) -> bool;
 }
 
 /// For a system without a secret store: the key is gone when the app ends.
@@ -27,8 +28,9 @@ impl SecretStore for MemoryStore {
         false
     }
 
-    fn delete(&self, name: &str) {
+    fn delete(&self, name: &str) -> bool {
         let mut values = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         values.remove(name);
+        true
     }
 }
