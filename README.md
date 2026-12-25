@@ -68,7 +68,7 @@ make dev-web        # web only on :4000
 | `make check` | Format, lint, type-check, run unit tests, and check dependency boundaries |
 | `make audit` | Dependency advisories, licenses, and sources by `deny.toml`, plus `pnpm audit --prod` (needs [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) and the network; the Security workflow runs the same) |
 | `make build` | Release binaries + production web bundle |
-| `make desktop` / `make apk` | Linux app (`.deb`, AppImage) or Android app (APK) |
+| `make desktop` / `make apk` | Linux app (`.deb`) or Android app (APK) |
 | `make dev-desktop` | Run the Linux app against the web dev server |
 | `make native-check` | Formatting, Clippy and tests of the apps (needs WebKitGTK) |
 | `make clean` | Wipe build output, dependencies, and the database volume |

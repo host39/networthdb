@@ -42,7 +42,7 @@ permissions:
 jobs:
   desktop:
     name: Linux desktop
-    # The oldest supported Ubuntu: an AppImage runs on systems with this glibc or newer.
+    # Build on the oldest supported Ubuntu for glibc compatibility.
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     env:
@@ -85,7 +85,7 @@ jobs:
       - name: Check the apps (rustfmt, Clippy, tests)
         run: make native-check
 
-      - name: Build the .deb and the AppImage
+      - name: Build the .deb
         if: github.event_name != 'pull_request'
         run: make desktop
 
@@ -94,9 +94,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux
-          path: |
-            packages/native/target/release/bundle/deb/*.deb
-            packages/native/target/release/bundle/appimage/*.AppImage
+          path: packages/native/target/release/bundle/deb/*.deb
           if-no-files-found: error
           retention-days: 14
 

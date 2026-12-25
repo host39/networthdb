@@ -24,7 +24,7 @@ help:
 	@echo "  check          Format, lint, type-check, test, and check dependency boundaries"
 	@echo "  build          Release API binaries + production web bundle"
 	@if [ -f native.mk ]; then \
-		echo "  desktop        Build the Linux desktop app (.deb, AppImage) into packages/native/target"; \
+		echo "  desktop        Build the Linux desktop app (.deb) into packages/native/target"; \
 		echo "  apk            Build the Android APK (needs the Android SDK and NDK, apps/apk/README.md)"; \
 		echo "  native-check   rustfmt, clippy, and tests of the Tauri apps (needs WebKitGTK)"; \
 		echo "  dev-desktop    Run the desktop app against the web dev server (:4000)"; \
