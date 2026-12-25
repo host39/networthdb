@@ -95,9 +95,13 @@ impl SecretStore for SystemSecrets {
         is_kept
     }
 
-    fn delete(&self, name: &str) {
+    fn delete(&self, name: &str) -> bool {
         self.memory.delete(name);
-        self.with(name, Entry::delete_credential);
+        self.with(name, |entry| match entry.delete_credential() {
+            Ok(()) | Err(Error::NoEntry) => Ok(()),
+            Err(error) => Err(error),
+        })
+        .is_some()
     }
 }
 

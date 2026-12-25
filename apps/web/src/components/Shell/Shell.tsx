@@ -1,7 +1,8 @@
 import type { UserResponse } from "@rsauth/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { signOut } from "@web/api/auth";
-import { accountsQuery, encryptionQuery, jobsQuery, meQuery, queryClient } from "@web/api/queries";
+import { describe, hasCode } from "@web/api/client";
+import { accountsQuery, jobsQuery, meQuery } from "@web/api/queries";
 import logo from "@web/assets/images/logo.svg";
 import { SearchDialog } from "@web/components/Search/SearchDialog";
 import { HelpDialog } from "@web/components/Shell/HelpDialog";
@@ -10,7 +11,7 @@ import { ShellContext, useSequence, useShell, useShortcut } from "@web/component
 import { ConfirmDialog } from "@web/components/Ui/ConfirmDialog";
 import { Dialog } from "@web/components/Ui/Dialog";
 import { Popover } from "@web/components/Ui/Popover";
-import { dismiss, useToasts } from "@web/components/Ui/toasts";
+import { dismiss, toast, useToasts } from "@web/components/Ui/toasts";
 import path from "@web/routes/path";
 import { useLook } from "@web/settings";
 import { accountName } from "@web/utils/accounts";
@@ -58,7 +59,11 @@ export function Shell({ children }: { children: ReactNode }) {
     () => ({
       openSearch: () => setOpened("search"),
       openHelp: () => setOpened("help"),
-      leave: async () => ((await hasUnsent()) ? setOpened("leave") : signOut()),
+      leave: () =>
+        signOut().catch((error: unknown) => {
+          if (hasCode(error, "LOCAL_CHANGES_UNSENT")) setOpened("leave");
+          else toast(describe(error), "bad");
+        }),
     }),
     []
   );
@@ -110,9 +115,13 @@ export function Shell({ children }: { children: ReactNode }) {
       <Toasts />
       {opened === "help" && <HelpDialog onClose={close} />}
       {opened === "leave" && (
-        <ConfirmDialog title="Sign Out Now?" action="Sign Out" onConfirm={signOut} onClose={close}>
-          The server does not have your last changes yet. Signing out deletes them with everything
-          else on this device.
+        <ConfirmDialog
+          title="Sign Out Now?"
+          action="Sign Out"
+          onConfirm={() => signOut(true)}
+          onClose={close}
+        >
+          This device may have unsent changes. Signing out deletes them with its local books.
         </ConfirmDialog>
       )}
       {opened === "search" && <SearchDialog onClose={close} />}
@@ -235,11 +244,6 @@ function PhoneMenu({ user }: { user?: UserResponse }) {
       )}
     </>
   );
-}
-
-/** An encrypted account keeps changes on the device until the server has them. */
-async function hasUnsent(): Promise<boolean> {
-  return (await queryClient.fetchQuery({ ...encryptionQuery, staleTime: 0 })).unsent > 0;
 }
 
 function MenuItems({ onChosen, phone }: { onChosen: () => void; phone?: boolean }) {

@@ -71,10 +71,41 @@ export function EncryptionGate({ children }: { children: ReactNode }) {
 
 function SignOut() {
   const client = useQueryClient();
+  const [confirm, setConfirm] = useState(false);
+  const leave = useMutation({
+    meta: { quiet: true },
+    mutationFn: signOut,
+    onSuccess: () => client.clear(),
+    onError: (error) => {
+      if (hasCode(error, "LOCAL_CHANGES_UNSENT")) setConfirm(true);
+    },
+  });
   return (
-    <button type="button" className="btn" onClick={() => void signOut().then(() => client.clear())}>
-      Sign Out
-    </button>
+    <>
+      <button
+        type="button"
+        className="btn"
+        onClick={() => leave.mutate(false)}
+        disabled={leave.isPending}
+      >
+        Sign Out
+      </button>
+      {confirm ? (
+        <ConfirmDialog
+          title="Sign Out Now?"
+          action="Sign Out"
+          onConfirm={() => leave.mutateAsync(true)}
+          onClose={() => {
+            setConfirm(false);
+            leave.reset();
+          }}
+        >
+          This device may have unsent changes. Signing out deletes them with its local books.
+        </ConfirmDialog>
+      ) : (
+        <Failure text={leave.error ? describe(leave.error) : undefined} />
+      )}
+    </>
   );
 }
 
