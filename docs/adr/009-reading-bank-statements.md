@@ -20,6 +20,8 @@ Banks send statements as protected PDFs, a few as CSV files, Excel workbooks or 
 - A statement can have several files. Transactions come from the first one that has any: a workbook (`.xlsx` before `.xls`), the PDF, then a CSV file.
 - The statement of a year replaces rows within its printed range. When it lacks a printed range, the first and last transaction dates bound what it can replace. Replacing rows from an in-range month absent from the annual file requires confirmation naming that month. Deleting the year restores rows from the monthly files in one transaction.
 - Archives have limits on the number and size of their files, PDFs on their pages, workbooks on the rounds of their password hash. Reading runs on the blocking pool, and a file that makes a reader panic counts as broken.
+- Before interpreting a PDF page, the reader counts its operations and walks invoked forms, including forms that draw no text. It reads page content without annotation appearances.
+- The reader bounds the cell count and the combined text of expanded Excel cells. It checks legacy shared-string references before handing the workbook to `calamine`.
 
 ## Consequences
 
