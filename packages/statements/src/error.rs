@@ -2,7 +2,10 @@ use networthdb_core::DomainError;
 
 /// Why a file could not be opened.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[cfg_attr(target_os = "linux", derive(serde::Deserialize, serde::Serialize))]
+#[cfg_attr(
+    any(target_os = "linux", target_os = "android"),
+    derive(serde::Deserialize, serde::Serialize)
+)]
 pub enum FileError {
     /// It has a password and none of the known ones opens it.
     Password,

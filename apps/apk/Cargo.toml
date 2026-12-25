@@ -24,5 +24,11 @@ tauri = { workspace = true }
 # Its permissions are in the capability, which Tauri only allows for direct dependencies.
 tauri-plugin-opener = { workspace = true }
 
+[target.'cfg(target_os = "android")'.dependencies]
+cap = "0.1.2"
+jni = "0.21.1"
+networthdb-statements = { path = "../../packages/statements" }
+tokio = { version = "1.48.0", features = ["sync"] }
+
 [lints]
 workspace = true
