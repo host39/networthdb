@@ -20,5 +20,8 @@ tauri = { workspace = true }
 tauri-plugin-opener = { workspace = true }
 tauri-plugin-single-instance = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+networthdb-statements = { path = "../../packages/statements" }
+
 [lints]
 workspace = true
