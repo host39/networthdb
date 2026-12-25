@@ -82,7 +82,7 @@ Public routes (no token required): `/`, `/health`, `/health/ready` and the sign-
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
-| `PUBLIC_API_URL` | No | `http://localhost:3000` | Base URL for API requests from the browser (inlined at build time) |
+| `PUBLIC_API_URL` | No | Page origin in production, `http://localhost:3000` in development | Base URL for API requests from the browser (inlined at build time) |
 
 ## MCP Server
 

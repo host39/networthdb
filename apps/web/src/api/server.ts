@@ -16,7 +16,7 @@ export async function serverAddress(): Promise<string> {
   if (!isNative()) {
     // Browsers only sign and hash there.
     if (!window.isSecureContext) throw new Error("Open this page with https to sign in.");
-    return new URL(API_URL, window.location.href).href;
+    return new URL(API_URL || window.location.origin, window.location.href).href;
   }
   const { server } = await deviceStatus();
   if (!server) throw new Error("Connect to a server first.");
