@@ -11,8 +11,10 @@ import { count } from "@web/utils/count";
 import { longMonth, monthName, monthYear } from "@web/utils/dates";
 import {
   calendarMonths,
+  isAnnual,
   type MonthState,
   type MonthStatus,
+  periodName,
   yearLabel,
 } from "@web/utils/statements";
 import { useState } from "react";
@@ -118,26 +120,51 @@ function Statements({
         if (!overview.data) return null;
         const months = calendarMonths(overview.data);
         const inside = months.filter((state) => state.status !== "outside");
+        const annualStatements = overview.data.statements.filter(isAnnual);
+        const annual = annualStatements.find((statement) => statement.id === picked);
         // What needs a look first, else the newest statement.
         const start =
           inside.findLast((state) => state.status === "mismatch" || state.status === "missing") ??
           inside.findLast((state) => state.statement) ??
           inside[0];
-        const chosen = months.find((state) => state.month === picked) ?? start;
+        const chosen: MonthState | undefined = annual
+          ? { month: annual.from, status: "annual", statement: annual }
+          : (months.find((state) => state.month === picked) ?? start);
         return (
           <>
             <Coverage overview={overview.data} months={inside}>
               <StatusPill accountId={account.id} job={job} />
             </Coverage>
             <div className="grid items-start gap-3 md:gap-3.5 lg:grid-cols-[1fr_270px]">
-              <Calendar
-                overview={overview.data}
-                months={new Map(months.map((state) => [state.month, state]))}
-                chosen={chosen?.month}
-                onChoose={setPicked}
-              />
+              <div className="grid gap-3">
+                <Calendar
+                  overview={overview.data}
+                  months={new Map(months.map((state) => [state.month, state]))}
+                  chosen={annual ? undefined : chosen?.month}
+                  onChoose={setPicked}
+                />
+                {annualStatements.length > 0 && (
+                  <section className="card card-body" aria-label="Annual Statements">
+                    <h2 className="card-heading mb-2">Annual Statements</h2>
+                    <div className="flex flex-wrap gap-2">
+                      {annualStatements.map((statement) => (
+                        <button
+                          key={statement.id}
+                          type="button"
+                          className="btn btn-small"
+                          aria-pressed={statement.id === picked}
+                          onClick={() => setPicked(statement.id)}
+                        >
+                          {periodName(statement.period)}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </div>
               {chosen && (
                 <StatementPanel
+                  key={chosen.statement?.id ?? chosen.month}
                   accountId={account.id}
                   overview={overview.data}
                   state={chosen}
