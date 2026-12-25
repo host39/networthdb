@@ -8,7 +8,7 @@ use networthdb_core::domains::statements::entities::{FileFormat, Statement, Stat
 use networthdb_core::domains::statements::repositories::{StatementChange, StatementRepository};
 use networthdb_core::shared::dates::DateRange;
 use networthdb_core::{DomainError, DomainResult, SecretBox, UserId};
-use sqlx::{FromRow, PgConnection};
+use sqlx::{FromRow, PgConnection, types::Json};
 use uuid::Uuid;
 
 use crate::DbPool;
@@ -33,6 +33,7 @@ pub(super) struct StatementRow {
     approximate: bool,
     transactions_synced: bool,
     period: String,
+    annual_months: Option<Json<Vec<jiff::civil::Date>>>,
 }
 
 impl StatementRow {
@@ -50,6 +51,7 @@ impl StatementRow {
                 to: self.period_end.to_jiff(),
             },
             approximate: self.approximate,
+            annual_months: self.annual_months.map(|months| months.0),
             opening_balance: self.opening_balance,
             closing_balance: self.closing_balance,
             transactions_synced: self.transactions_synced,
@@ -142,8 +144,8 @@ macro_rules! insert_statement {
         concat!(
             "INSERT INTO statements (created_at, opening_balance, closing_balance, period_start,
                period_end, id, user_id, account_id, import_id, approximate, transactions_synced,
-               period)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ",
+               period, annual_months)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) ",
             $conflict
         )
     };
@@ -153,7 +155,7 @@ pub(super) const INSERT: &str = insert_statement!("");
 /// Changes what a new file can say about a statement that is there.
 const SAVE: &str = insert_statement!(
     "ON CONFLICT (id) DO UPDATE SET opening_balance = $2, closing_balance = $3,
-       period_start = $4, period_end = $5, approximate = $10"
+       period_start = $4, period_end = $5, approximate = $10, annual_months = $13"
 );
 
 pub(super) async fn write_statement(
@@ -174,6 +176,7 @@ pub(super) async fn write_statement(
         .bind(statement.approximate)
         .bind(statement.transactions_synced)
         .bind(statement.period.to_string())
+        .bind(statement.annual_months.as_ref().map(Json))
         .execute(connection)
         .await?;
     Ok(())
@@ -265,8 +268,36 @@ impl StatementRepository for SqlxStatementRepository {
             )
             .await?;
         }
+        for statement in change.coverage {
+            sqlx::query(
+                "UPDATE statements SET period_start = $4, period_end = $5, approximate = $6,
+                   annual_months = $7
+                 WHERE user_id = $1 AND account_id = $2 AND id = $3",
+            )
+            .bind(user.uuid())
+            .bind(account.id)
+            .bind(statement.id)
+            .bind(statement.range.from.to_sqlx())
+            .bind(statement.range.to.to_sqlx())
+            .bind(statement.approximate)
+            .bind(statement.annual_months.map(Json))
+            .execute(&mut *transaction)
+            .await
+            .map_err(failed(key))?;
+        }
         for change in &change.ledger {
             ledger::apply(&mut transaction, user, change).await?;
+        }
+        if let Some(id) = change.remove {
+            sqlx::query(
+                "DELETE FROM statements WHERE user_id = $1 AND account_id = $2 AND id = $3",
+            )
+            .bind(user.uuid())
+            .bind(account.id)
+            .bind(id)
+            .execute(&mut *transaction)
+            .await
+            .map_err(failed(key))?;
         }
         transaction.commit().await.map_err(failed(key))
     }

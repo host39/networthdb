@@ -81,19 +81,36 @@ impl Coverage {
 }
 
 fn segments(statements: &[Statement]) -> Vec<Segment> {
-    let mut ordered: Vec<&Statement> = statements.iter().collect();
-    ordered.sort_by_key(|statement| statement.range.from);
+    let mut ordered = Vec::new();
+    for statement in statements {
+        let ranges = match &statement.annual_months {
+            Some(months) => months
+                .iter()
+                .filter_map(|&month| {
+                    let from = statement.range.from.max(month);
+                    let to = statement
+                        .range
+                        .to
+                        .min(day_before(month.saturating_add(1.month())));
+                    (from <= to).then_some(DateRange { from, to })
+                })
+                .collect(),
+            None => vec![statement.range],
+        };
+        ordered.extend(ranges.into_iter().map(|range| Segment {
+            range,
+            approximate: statement.approximate,
+        }));
+    }
+    ordered.sort_by_key(|segment| segment.range.from);
     let mut segments: Vec<Segment> = Vec::new();
-    for statement in ordered {
+    for segment in ordered {
         match segments.last_mut() {
-            Some(last) if statement.range.from <= day_after(last.range.to) => {
-                last.range.to = last.range.to.max(statement.range.to);
-                last.approximate |= statement.approximate;
+            Some(last) if segment.range.from <= day_after(last.range.to) => {
+                last.range.to = last.range.to.max(segment.range.to);
+                last.approximate |= segment.approximate;
             }
-            _ => segments.push(Segment {
-                range: statement.range,
-                approximate: statement.approximate,
-            }),
+            _ => segments.push(segment),
         }
     }
     segments
@@ -177,7 +194,12 @@ fn annual_months(statements: &[Statement]) -> impl Iterator<Item = Date> {
     statements
         .iter()
         .filter(|statement| statement.period.is_annual())
-        .flat_map(|statement| months_in(statement.range))
+        .flat_map(|statement| {
+            statement
+                .annual_months
+                .clone()
+                .unwrap_or_else(|| months_in(statement.range).collect())
+        })
 }
 
 #[cfg(test)]

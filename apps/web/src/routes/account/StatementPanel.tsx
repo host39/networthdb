@@ -1,13 +1,22 @@
 import type { Statement, StatementFile, StatementOverview } from "@networthdb/contracts";
-import { reimportStatement, statementFile } from "@web/api/books";
+import { deleteStatement, reimportStatement, statementFile } from "@web/api/books";
 import { describe, saveFile } from "@web/api/client";
 import { useWrite } from "@web/api/queries";
+import { ConfirmAnnualReplacement } from "@web/components/Accounts/ConfirmAnnualReplacement";
+import { ConfirmDialog } from "@web/components/Ui/ConfirmDialog";
+import { Failure } from "@web/components/Ui/Failure";
 import { toast } from "@web/components/Ui/toasts";
 import { isNative } from "@web/native";
 import { longDate, longMonth, monthEnd, monthStart } from "@web/utils/dates";
 import { money } from "@web/utils/money";
-import { isAnnual, type MonthState, periodName, statementOf } from "@web/utils/statements";
-import type { ReactNode } from "react";
+import {
+  emptyMonths,
+  isAnnual,
+  type MonthState,
+  periodName,
+  statementOf,
+} from "@web/utils/statements";
+import { type ReactNode, useState } from "react";
 import { LuCheck, LuDownload, LuEye, LuUpload } from "react-icons/lu";
 
 /** The neighbour that a mismatched month disagrees with, and by how much. */
@@ -48,9 +57,6 @@ export function StatementPanel({
   onUpload: (period: string) => void;
 }) {
   const { statement, month, status } = state;
-  const again = useWrite(() => reimportStatement(accountId, statement?.id ?? ""), {
-    done: "Ledger imported again from the statement",
-  });
   const wrong = mismatch(overview, state);
   const title = statement && isAnnual(statement) ? periodName(statement.period) : longMonth(month);
   return (
@@ -83,18 +89,74 @@ export function StatementPanel({
             {statement ? "Add File" : "Upload Statement"}
           </button>
         )}
-        {statement && (
-          <button
-            type="button"
-            className="btn btn-small"
-            disabled={again.isPending}
-            onClick={() => again.mutate()}
-          >
-            Re-Import Ledger
-          </button>
-        )}
+        {statement && <StatementActions accountId={accountId} statement={statement} />}
       </div>
     </section>
+  );
+}
+
+function StatementActions({ accountId, statement }: { accountId: string; statement: Statement }) {
+  const [confirmMonths, setConfirmMonths] = useState<string[]>();
+  const [remove, setRemove] = useState<Statement>();
+  const again = useWrite(
+    (months?: string[]) => reimportStatement(accountId, statement.id, months),
+    { done: "Ledger imported again from the statement", quiet: true }
+  );
+  const drop = useWrite((id: string) => deleteStatement(accountId, id), {
+    done: "Statement deleted",
+    quiet: true,
+  });
+  return (
+    <>
+      <button
+        type="button"
+        className="btn btn-small"
+        disabled={again.isPending}
+        onClick={() => {
+          void again
+            .mutateAsync(undefined)
+            .catch((error: unknown) => setConfirmMonths(emptyMonths(error)));
+        }}
+      >
+        Re-Import Ledger
+      </button>
+      {isAnnual(statement) && (
+        <button type="button" className="btn btn-small" onClick={() => setRemove(statement)}>
+          Delete Statement
+        </button>
+      )}
+      <Failure text={again.error && !confirmMonths ? describe(again.error) : undefined} />
+      {confirmMonths && (
+        <ConfirmAnnualReplacement
+          key={confirmMonths.join(",")}
+          months={confirmMonths}
+          onConfirm={() =>
+            again.mutateAsync(confirmMonths).catch((error: unknown) => {
+              const months = emptyMonths(error);
+              if (months) setConfirmMonths(months);
+              throw error;
+            })
+          }
+          onClose={() => {
+            setConfirmMonths(undefined);
+            again.reset();
+          }}
+        />
+      )}
+      {remove && (
+        <ConfirmDialog
+          title={`Delete ${periodName(remove.period)} Statement?`}
+          action="Delete Statement"
+          onConfirm={() => drop.mutateAsync(remove.id)}
+          onClose={() => setRemove(undefined)}
+        >
+          <p>
+            All files and ledger rows from this statement will be removed. The ledger will restore
+            rows from the monthly files.
+          </p>
+        </ConfirmDialog>
+      )}
+    </>
   );
 }
 

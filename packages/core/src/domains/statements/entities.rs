@@ -1,7 +1,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use jiff::Timestamp;
+use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -51,6 +51,9 @@ pub struct Statement {
     pub range: DateRange,
     /// The days come from the period and not from the statement itself.
     pub approximate: bool,
+    /// Months represented by an annual file or explicitly approved for replacement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annual_months: Option<Vec<Date>>,
     pub opening_balance: Option<i64>,
     pub closing_balance: Option<i64>,
     pub transactions_synced: bool,
@@ -77,6 +80,7 @@ impl Statement {
             period,
             range: period.range(),
             approximate: !period.is_annual(),
+            annual_months: None,
             opening_balance: None,
             closing_balance: None,
             transactions_synced: false,

@@ -37,6 +37,10 @@ pub struct Statement {
     pub transactions_synced: bool,
     pub import_id: Option<Uuid>,
     pub files: Vec<StatementFile>,
+    // The first days of the months the annual statement replaces, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub annual_months: Option<Vec<Date>>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, ToSchema)]
