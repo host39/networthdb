@@ -193,75 +193,7 @@ impl LedgerRepository for SqlxLedgerRepository {
     async fn apply(&self, user: UserId, change: LedgerChange) -> DomainResult<()> {
         let key = "database.transactions.apply.failed";
         let mut transaction = self.pool.begin().await.map_err(failed(key))?;
-        if let Some(id) = change.synced_statement {
-            // Two syncs at once would each add the transactions and remove only the old ones.
-            let import: Option<Option<Uuid>> = sqlx::query_scalar(
-                "SELECT import_id FROM statements WHERE user_id = $1 AND id = $2 FOR UPDATE",
-            )
-            .bind(user.uuid())
-            .bind(id)
-            .fetch_optional(&mut *transaction)
-            .await
-            .map_err(failed(key))?;
-            if import != Some(change.remove_import) {
-                return Err(stale());
-            }
-        }
-        if let Some(id) = change.remove_import {
-            sqlx::query(
-                "UPDATE statements SET transactions_synced = false
-                 WHERE user_id = $1 AND import_id = $2",
-            )
-            .bind(user.uuid())
-            .bind(id)
-            .execute(&mut *transaction)
-            .await
-            .map_err(failed(key))?;
-            sqlx::query("DELETE FROM transaction_imports WHERE user_id = $1 AND id = $2")
-                .bind(user.uuid())
-                .bind(id)
-                .execute(&mut *transaction)
-                .await
-                .map_err(failed(key))?;
-        }
-        if let Some(import) = &change.add_import {
-            insert_import(&mut transaction, import)
-                .await
-                .map_err(failed(key))?;
-        }
-        if !change.insert.is_empty() {
-            insert(&mut transaction, &change.insert)
-                .await
-                .map_err(failed(key))?;
-        }
-        if !change.update.is_empty() {
-            let updated = update(&mut transaction, user, &change.update)
-                .await
-                .map_err(failed(key))?;
-            if updated != change.update.len() as u64 {
-                return Err(stale());
-            }
-        }
-        if !change.delete.is_empty() {
-            sqlx::query("DELETE FROM transactions WHERE user_id = $1 AND id = ANY($2)")
-                .bind(user.uuid())
-                .bind(&change.delete)
-                .execute(&mut *transaction)
-                .await
-                .map_err(failed(key))?;
-        }
-        if let Some(id) = change.synced_statement {
-            sqlx::query(
-                "UPDATE statements SET transactions_synced = true, import_id = $3
-                 WHERE user_id = $1 AND id = $2",
-            )
-            .bind(user.uuid())
-            .bind(id)
-            .bind(change.add_import.map(|import| import.id))
-            .execute(&mut *transaction)
-            .await
-            .map_err(failed(key))?;
-        }
+        apply(&mut transaction, user, &change).await?;
         transaction.commit().await.map_err(failed(key))
     }
 
@@ -352,6 +284,84 @@ impl LedgerRepository for SqlxLedgerRepository {
             created_at: created_at.to_jiff(),
         }))
     }
+}
+
+pub(super) async fn apply(
+    connection: &mut PgConnection,
+    user: UserId,
+    change: &LedgerChange,
+) -> DomainResult<()> {
+    let key = "database.transactions.apply.failed";
+    if let Some(id) = change.synced_statement {
+        // Two syncs at once would each add the transactions and remove only the old ones.
+        let import: Option<Option<Uuid>> = sqlx::query_scalar(
+            "SELECT import_id FROM statements WHERE user_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(user.uuid())
+        .bind(id)
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(failed(key))?;
+        if import != Some(change.remove_import) {
+            return Err(stale());
+        }
+    }
+    if let Some(id) = change.remove_import {
+        sqlx::query(
+            "UPDATE statements SET transactions_synced = false
+             WHERE user_id = $1 AND import_id = $2",
+        )
+        .bind(user.uuid())
+        .bind(id)
+        .execute(&mut *connection)
+        .await
+        .map_err(failed(key))?;
+        sqlx::query("DELETE FROM transaction_imports WHERE user_id = $1 AND id = $2")
+            .bind(user.uuid())
+            .bind(id)
+            .execute(&mut *connection)
+            .await
+            .map_err(failed(key))?;
+    }
+    if let Some(import) = &change.add_import {
+        insert_import(connection, import)
+            .await
+            .map_err(failed(key))?;
+    }
+    if !change.insert.is_empty() {
+        insert(connection, &change.insert)
+            .await
+            .map_err(failed(key))?;
+    }
+    if !change.update.is_empty() {
+        let updated = update(connection, user, &change.update)
+            .await
+            .map_err(failed(key))?;
+        if updated != change.update.len() as u64 {
+            return Err(stale());
+        }
+    }
+    if !change.delete.is_empty() {
+        sqlx::query("DELETE FROM transactions WHERE user_id = $1 AND id = ANY($2)")
+            .bind(user.uuid())
+            .bind(&change.delete)
+            .execute(&mut *connection)
+            .await
+            .map_err(failed(key))?;
+    }
+    if let Some(id) = change.synced_statement {
+        sqlx::query(
+            "UPDATE statements SET transactions_synced = true, import_id = $3
+             WHERE user_id = $1 AND id = $2",
+        )
+        .bind(user.uuid())
+        .bind(id)
+        .bind(change.add_import.as_ref().map(|import| import.id))
+        .execute(&mut *connection)
+        .await
+        .map_err(failed(key))?;
+    }
+    Ok(())
 }
 
 pub(super) async fn insert_import(

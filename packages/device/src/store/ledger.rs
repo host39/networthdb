@@ -427,7 +427,11 @@ pub fn insert(numbers: &mut Numbers<'_>, item: &Transaction) -> StoreResult<()> 
     write(numbers, no, item)
 }
 
-fn apply(connection: &Connection, user: UserId, change: &LedgerChange) -> StoreResult<()> {
+pub(super) fn apply(
+    connection: &Connection,
+    user: UserId,
+    change: &LedgerChange,
+) -> StoreResult<()> {
     if let Some(id) = change.synced_statement {
         // Two syncs at once would each add the transactions and remove only the old ones.
         let statement: Option<StoredStatement> = records::get(connection, user, id)?;

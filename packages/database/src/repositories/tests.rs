@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use jiff::civil::{Date, date};
 use networthdb_core::domains::accounts::entities::{
@@ -16,7 +17,9 @@ use networthdb_core::domains::mail::entities::{
 };
 use networthdb_core::domains::mail::repositories::{MailSourceRepository, SyncJobRepository};
 use networthdb_core::domains::statements::entities::{FileFormat, Statement};
-use networthdb_core::domains::statements::repositories::StatementRepository;
+use networthdb_core::domains::statements::repositories::{
+    NewStatementFile, StatementChange, StatementRepository,
+};
 use networthdb_core::domains::taxonomy::entities::{Category, Tag};
 use networthdb_core::domains::taxonomy::repositories::TaxonomyRepository;
 use networthdb_core::shared::dates::DateRange;
@@ -65,6 +68,105 @@ fn transaction(source: &Account, target: &Account, on: Date, amount: i64) -> Tra
 
 fn code(error: &DomainError) -> &str {
     error.code()
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn cancelled_statement_import_leaves_no_files_or_duplicate_rows() {
+    let database = TestDatabase::migrated().await;
+    let accounts = SqlxAccountRepository::new(database.pool.clone(), secrets());
+    let statements = SqlxStatementRepository::new(database.pool.clone(), secrets());
+    let ledger = SqlxLedgerRepository::new(database.pool.clone());
+    let user = database.user("owner").await;
+    let (bank, other) = (account(user, "Bank"), account(user, "Other"));
+    for account in [&bank, &other] {
+        accounts.insert(account).await.expect("inserted");
+    }
+    let bank = accounts
+        .get(user, bank.id)
+        .await
+        .expect("read")
+        .expect("bank");
+    let statement = Statement::new(
+        user,
+        bank.id,
+        "2024-06".parse().expect("period"),
+        SystemClock.now(),
+    );
+    let import = TransactionImport::new(user, bank.id, SystemClock.now());
+    let mut row = transaction(&bank, &other, date(2024, 6, 2), 100);
+    row.import_id = Some(import.id);
+    let plan = || StatementChange {
+        before: Vec::new(),
+        files: vec![NewStatementFile {
+            statement: statement.clone(),
+            format: FileFormat::Csv,
+            content: b"first file".to_vec(),
+        }],
+        ledger: vec![LedgerChange {
+            insert: vec![row.clone()],
+            add_import: Some(import.clone()),
+            synced_statement: Some(statement.id),
+            ..LedgerChange::default()
+        }],
+    };
+    let mut lock = database.pool.begin().await.expect("lock connection");
+    sqlx::query("LOCK TABLE transactions IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *lock)
+        .await
+        .expect("lock transactions");
+    let upload = {
+        let (statements, bank, plan) = (statements.clone(), bank.clone(), plan());
+        tokio::spawn(async move { statements.apply(&bank, plan).await })
+    };
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE relation = 'transactions'::regclass
+                 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                 AND NOT granted)",
+            )
+            .fetch_one(&database.pool)
+            .await
+            .expect("database progress");
+            if waiting {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("import started writing transactions");
+    assert!(
+        statements
+            .list(user, bank.id)
+            .await
+            .expect("list")
+            .is_empty()
+    );
+    upload.abort();
+    assert!(
+        upload
+            .await
+            .expect_err("request was cancelled")
+            .is_cancelled()
+    );
+    lock.rollback().await.expect("unlock");
+
+    statements.apply(&bank, plan()).await.expect("retry");
+    let stored = statements.list(user, bank.id).await.expect("list");
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].files.len(), 1);
+    assert_eq!(stored[0].import_id, Some(import.id));
+    assert_eq!(
+        ledger
+            .list(user, &TransactionFilter::default(), None)
+            .await
+            .expect("ledger")
+            .total,
+        1
+    );
+    database.drop().await;
 }
 
 #[tokio::test]

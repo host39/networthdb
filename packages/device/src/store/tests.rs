@@ -11,10 +11,13 @@ use networthdb_core::domains::ledger::repositories::{
 };
 use networthdb_core::domains::mail::entities::{JobStatus, SyncJob};
 use networthdb_core::domains::statements::entities::{FileFormat, Statement};
+use networthdb_core::domains::statements::repositories::{NewStatementFile, StatementChange};
+use networthdb_core::domains::statements::services::StatementUpload;
 use networthdb_core::domains::taxonomy::entities::{Category, Tag};
 use networthdb_core::shared::dates::DateRange;
 use networthdb_core::{Clock, PaginationOptions, SystemClock, UserId};
-use networthdb_routes::Repositories;
+use networthdb_mail::MailSources;
+use networthdb_routes::{Repositories, Services};
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -79,6 +82,151 @@ pub fn statement(account: &Account, period: &str) -> Statement {
 
 fn code(error: &DomainError) -> &str {
     error.code()
+}
+
+#[tokio::test]
+async fn statement_changes_roll_back_with_their_files_and_rows() {
+    let books = Books::new();
+    let (bank, other) = (account(OWNER, "Bank"), account(OWNER, "Other"));
+    let repositories = &books.repositories;
+    for account in [&bank, &other] {
+        repositories
+            .accounts
+            .insert(account)
+            .await
+            .expect("inserted");
+    }
+    let statement = statement(&bank, "2024-06");
+    let import = TransactionImport::new(OWNER, bank.id, SystemClock.now());
+    let mut row = transaction(&bank, &other, date(2024, 6, 2), 100);
+    row.import_id = Some(import.id);
+    let plan = || StatementChange {
+        before: Vec::new(),
+        files: vec![NewStatementFile {
+            statement: statement.clone(),
+            format: FileFormat::Csv,
+            content: b"first file".to_vec(),
+        }],
+        ledger: vec![LedgerChange {
+            insert: vec![row.clone()],
+            add_import: Some(import.clone()),
+            synced_statement: Some(statement.id),
+            ..LedgerChange::default()
+        }],
+    };
+    let mut invalid = plan();
+    invalid.ledger.push(LedgerChange {
+        synced_statement: Some(Uuid::new_v4()),
+        ..LedgerChange::default()
+    });
+    let statements = &repositories.statements;
+    assert!(statements.apply(&bank, invalid).await.is_err());
+    assert!(
+        statements
+            .list(OWNER, bank.id)
+            .await
+            .expect("list")
+            .is_empty()
+    );
+    assert!(
+        statements
+            .file(OWNER, statement.id, FileFormat::Csv)
+            .await
+            .expect("file")
+            .is_none()
+    );
+    assert!(
+        repositories
+            .ledger
+            .find(OWNER, &[row.id])
+            .await
+            .expect("rows")
+            .is_empty()
+    );
+    assert!(
+        repositories
+            .ledger
+            .find_import(OWNER, import.id)
+            .await
+            .expect("import")
+            .is_none()
+    );
+    statements.apply(&bank, plan()).await.expect("retry");
+    assert_eq!(
+        repositories
+            .ledger
+            .find(OWNER, &[row.id])
+            .await
+            .expect("rows"),
+        [row]
+    );
+    assert!(statements.list(OWNER, bank.id).await.expect("list")[0].transactions_synced);
+}
+
+#[tokio::test]
+async fn annual_upload_leaves_an_unreadable_month_untouched() {
+    let books = Books::new();
+    let bank = account(OWNER, "HDFC");
+    let repositories = &books.repositories;
+    repositories.accounts.insert(&bank).await.expect("account");
+    let june = statement(&bank, "2024-06");
+    repositories
+        .statements
+        .add_file(&june, FileFormat::Pdf, b"unreadable statement")
+        .await
+        .expect("existing file");
+    repositories
+        .ledger
+        .apply(
+            OWNER,
+            LedgerChange {
+                synced_statement: Some(june.id),
+                ..LedgerChange::default()
+            },
+        )
+        .await
+        .expect("marked as previously imported");
+    let before = repositories
+        .statements
+        .list(OWNER, bank.id)
+        .await
+        .expect("list");
+
+    let services = Services::new(
+        books.store.repositories(),
+        Arc::new(networthdb_cards::load().expect("cards")),
+        Arc::new(MailSources::new(None)),
+    );
+    let annual = StatementUpload {
+        file_name: "2024.csv".to_owned(),
+        content: b"Date,Description,Ref,Credited,Debited\n2024-06-02,Coffee,,0,1.00".to_vec(),
+        period: Some("2024".to_owned()),
+        opening_balance: None,
+        closing_balance: None,
+    };
+    let error = services
+        .statements
+        .upload(OWNER, bank.id, annual)
+        .await
+        .expect_err("unreadable month");
+    assert_eq!(error.public_message(), "This file could not be read.");
+    assert_eq!(
+        repositories
+            .statements
+            .list(OWNER, bank.id)
+            .await
+            .expect("list"),
+        before
+    );
+    assert_eq!(
+        repositories
+            .ledger
+            .list(OWNER, &TransactionFilter::default(), None)
+            .await
+            .expect("ledger")
+            .total,
+        0
+    );
 }
 
 #[tokio::test]
