@@ -351,13 +351,45 @@ async fn ledger_changes_apply_as_one() {
     let gone = transaction(&first, &second, date(2024, 6, 2), 1);
     item.values.amount = 7;
     let change = LedgerChange {
-        update: vec![item.clone(), gone],
+        update: vec![
+            (item.clone(), item.updated_at),
+            (gone.clone(), gone.updated_at),
+        ],
         ..LedgerChange::default()
     };
     let error = ledger.apply(user, change).await.expect_err("one is gone");
     assert_eq!(code(&error), "STALE");
     let kept = ledger.find(user, &[item.id]).await.expect("found");
     assert_eq!(kept[0].values.amount, 100, "nothing changed");
+
+    let seen = kept[0].updated_at;
+    let mut newer = kept[0].clone();
+    newer.updated_at = Transaction::next_update(seen, SystemClock.now());
+    newer.values.amount = 200;
+    ledger
+        .apply(
+            user,
+            LedgerChange {
+                update: vec![(newer.clone(), seen)],
+                ..LedgerChange::default()
+            },
+        )
+        .await
+        .expect("newer edit saved");
+    for change in [
+        LedgerChange {
+            update: vec![(item.clone(), seen)],
+            ..LedgerChange::default()
+        },
+        LedgerChange {
+            delete: vec![(item.id, seen)],
+            ..LedgerChange::default()
+        },
+    ] {
+        let error = ledger.apply(user, change).await.expect_err("stale version");
+        assert_eq!(code(&error), "STALE");
+    }
+    assert_eq!(ledger.find(user, &[item.id]).await.expect("found"), [newer]);
 
     let foreign = account(database.user("other").await, "HDFC");
     accounts.insert(&foreign).await.expect("inserted");

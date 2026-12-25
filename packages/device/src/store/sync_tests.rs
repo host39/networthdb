@@ -87,14 +87,20 @@ impl Books {
     }
 
     async fn update(&self, item: &Transaction, description: &str) {
-        let mut item = item.clone();
+        let ledger = &self.repositories.ledger;
+        let mut item = ledger
+            .find(OWNER, &[item.id])
+            .await
+            .expect("read")
+            .pop()
+            .expect("item");
+        let seen = item.updated_at;
         item.values.description = description.to_owned();
-        item.updated_at = SystemClock.now();
+        item.updated_at = Transaction::next_update(seen, SystemClock.now());
         let change = LedgerChange {
-            update: vec![item],
+            update: vec![(item, seen)],
             ..LedgerChange::default()
         };
-        let ledger = &self.repositories.ledger;
         ledger.apply(OWNER, change).await.expect("updated");
     }
 
@@ -149,7 +155,7 @@ async fn a_second_device_gets_everything() {
     one.insert(vec![tagged]).await;
     let ledger = &one.repositories.ledger;
     let change = LedgerChange {
-        delete: vec![item.id],
+        delete: vec![(item.id, item.updated_at)],
         ..LedgerChange::default()
     };
     ledger.apply(OWNER, change).await.expect("deleted");
@@ -183,8 +189,14 @@ async fn the_later_change_wins_and_a_deletion_over_both() {
     assert_eq!(one.descriptions().await, ["later"]);
     assert_eq!(two.descriptions().await, ["later"]);
 
+    let latest = one
+        .repositories
+        .ledger
+        .find(OWNER, &[item.id])
+        .await
+        .expect("read");
     let change = LedgerChange {
-        delete: vec![item.id],
+        delete: vec![(item.id, latest[0].updated_at)],
         ..LedgerChange::default()
     };
     one.repositories

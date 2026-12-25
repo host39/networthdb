@@ -129,10 +129,17 @@ export async function updateTransactions(accountId: string, updates: Transaction
   return updated;
 }
 
-export async function deleteTransactions(accountId: string, ids: string[]) {
+export async function deleteTransactions(
+  accountId: string,
+  targets: { id: string; updatedAt: string }[]
+) {
   let deleted = 0;
-  for (let start = 0; start < ids.length; start += BATCH) {
-    const body = { ids: ids.slice(start, start + BATCH) };
+  for (let start = 0; start < targets.length; start += BATCH) {
+    const batch = targets.slice(start, start + BATCH);
+    const body = {
+      ids: batch.map(({ id }) => id),
+      versions: Object.fromEntries(batch.map(({ id, updatedAt }) => [id, updatedAt])),
+    };
     const path = `${ledger(accountId)}/batch/delete`;
     const answer = await details(deletedTransactionsSchema, path, { method: "POST", body });
     deleted += answer.deleted;

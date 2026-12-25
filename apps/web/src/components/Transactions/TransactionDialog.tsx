@@ -121,7 +121,7 @@ function TransactionForm({
       },
     }
   );
-  const drop = useWrite(() => deleteTransactions(accountId, [transaction?.id ?? ""]), {
+  const drop = useWrite(() => deleteTransactions(accountId, transaction ? [transaction] : []), {
     quiet: true,
     done: "Transaction deleted",
   });

@@ -451,11 +451,12 @@ fn apply(connection: &Connection, user: UserId, change: &LedgerChange) -> StoreR
     for item in &change.insert {
         insert(&mut numbers, item)?;
     }
-    for item in &change.update {
-        records::find(connection, Kind::Transaction, item.id)?.ok_or_else(stale)?;
+    for (item, seen) in &change.update {
+        check_version(connection, item.id, *seen)?;
         insert(&mut numbers, item)?;
     }
-    for id in &change.delete {
+    for (id, seen) in &change.delete {
+        check_version(connection, *id, *seen)?;
         records::delete_transaction(connection, *id)?;
     }
     if let Some(id) = change.synced_statement {
@@ -464,6 +465,18 @@ fn apply(connection: &Connection, user: UserId, change: &LedgerChange) -> StoreR
         stored.statement.transactions_synced = true;
         stored.statement.import_id = change.add_import.as_ref().map(|import| import.id);
         records::put(connection, &stored)?;
+    }
+    Ok(())
+}
+
+fn check_version(connection: &Connection, id: Uuid, seen: Timestamp) -> StoreResult<()> {
+    let no = records::find(connection, Kind::Transaction, id)?.ok_or_else(stale)?;
+    let updated: Option<i64> = connection
+        .prepare_cached("SELECT updated FROM transactions WHERE no = ?")?
+        .query_row([no], |row| row.get(0))
+        .optional()?;
+    if updated != Some(seen.as_microsecond()) {
+        return Err(stale());
     }
     Ok(())
 }
