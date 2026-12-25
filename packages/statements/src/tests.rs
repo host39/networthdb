@@ -105,7 +105,10 @@ async fn reads_a_workbook_from_before_2007() {
     assert_eq!(changes, [-10_000, 20_050]);
     assert_eq!(
         BankStatementReader.mail_rules(&account),
-        MailRules::default()
+        MailRules {
+            from_addresses: vec!["icicibank.com".to_owned(), "icicibank.co.in".to_owned()],
+            ..MailRules::default()
+        }
     );
 }
 

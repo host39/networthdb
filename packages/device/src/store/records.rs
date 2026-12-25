@@ -243,6 +243,9 @@ fn bury(connection: &Connection, no: i64) -> StoreResult<()> {
 pub fn release(connection: &Connection, kind: Kind, no: i64, id: Uuid) -> StoreResult<()> {
     match kind {
         Kind::Account => {
+            connection
+                .prepare_cached("DELETE FROM statement_mail WHERE account_id = ?")?
+                .execute([id])?;
             bury_transactions(connection, "source = ?", no)?;
             bury_transactions(connection, "destination = ?", no)?;
             for statement in all::<StoredStatement>(connection, NOBODY)? {

@@ -1,5 +1,10 @@
 import type { Statement, StatementFile, StatementOverview } from "@networthdb/contracts";
-import { deleteStatement, reimportStatement, statementFile } from "@web/api/books";
+import {
+  deleteStatement,
+  deleteStatementFile,
+  reimportStatement,
+  statementFile,
+} from "@web/api/books";
 import { describe, saveFile } from "@web/api/client";
 import { useWrite } from "@web/api/queries";
 import { ConfirmAnnualReplacement } from "@web/components/Accounts/ConfirmAnnualReplacement";
@@ -17,7 +22,7 @@ import {
   statementOf,
 } from "@web/utils/statements";
 import { type ReactNode, useState } from "react";
-import { LuCheck, LuDownload, LuEye, LuUpload } from "react-icons/lu";
+import { LuCheck, LuDownload, LuEye, LuTrash2, LuUpload } from "react-icons/lu";
 
 /** The neighbour that a mismatched month disagrees with, and by how much. */
 function mismatch(overview: StatementOverview, state: MonthState) {
@@ -120,11 +125,9 @@ function StatementActions({ accountId, statement }: { accountId: string; stateme
       >
         Re-Import Ledger
       </button>
-      {isAnnual(statement) && (
-        <button type="button" className="btn btn-small" onClick={() => setRemove(statement)}>
-          Delete Statement
-        </button>
-      )}
+      <button type="button" className="btn btn-small" onClick={() => setRemove(statement)}>
+        Delete Statement
+      </button>
       <Failure text={again.error && !confirmMonths ? describe(again.error) : undefined} />
       {confirmMonths && (
         <ConfirmAnnualReplacement
@@ -151,8 +154,8 @@ function StatementActions({ accountId, statement }: { accountId: string; stateme
           onClose={() => setRemove(undefined)}
         >
           <p>
-            All files and ledger rows from this statement will be removed. The ledger will restore
-            rows from the monthly files.
+            All files and ledger rows from this statement will be removed.
+            {isAnnual(remove) && " The ledger will restore rows from the monthly files."}
           </p>
         </ConfirmDialog>
       )}
@@ -268,10 +271,77 @@ function FileButton({
       toast(describe(error), "bad");
     }
   };
+  const label = FORMATS[format] ?? format.toUpperCase();
   return (
-    <button type="button" className="btn btn-small" onClick={open}>
-      {readable ? <LuEye size={13} aria-hidden /> : <LuDownload size={13} aria-hidden />}
-      {FORMATS[format] ?? format.toUpperCase()}
-    </button>
+    <span className="inline-flex gap-1">
+      <button type="button" className="btn btn-small" onClick={open}>
+        {readable ? <LuEye size={13} aria-hidden /> : <LuDownload size={13} aria-hidden />}
+        {label}
+      </button>
+      <RemoveFile accountId={accountId} statementId={statementId} format={format} label={label} />
+    </span>
+  );
+}
+
+function RemoveFile({
+  accountId,
+  statementId,
+  format,
+  label,
+}: {
+  accountId: string;
+  statementId: string;
+  format: string;
+  label: string;
+}) {
+  const [ask, setAsk] = useState(false);
+  const [months, setMonths] = useState<string[]>();
+  const drop = useWrite(
+    (confirmed?: string[]) => deleteStatementFile(accountId, statementId, format, confirmed),
+    { done: "Statement file deleted", quiet: true }
+  );
+  const close = () => {
+    setAsk(false);
+    setMonths(undefined);
+  };
+  const remove = (confirmed?: string[]) =>
+    drop.mutateAsync(confirmed).catch((error: unknown) => {
+      const affected = emptyMonths(error);
+      if (affected) setMonths(affected);
+      throw error;
+    });
+  return (
+    <>
+      <button
+        type="button"
+        className="btn btn-small"
+        aria-label={`Delete ${label} File`}
+        onClick={() => setAsk(true)}
+      >
+        <LuTrash2 size={13} aria-hidden />
+      </button>
+      {months ? (
+        <ConfirmAnnualReplacement
+          key={months.join(",")}
+          months={months}
+          onConfirm={() => remove(months)}
+          onClose={close}
+        />
+      ) : (
+        ask && (
+          <ConfirmDialog
+            title={`Delete ${label} File?`}
+            action="Delete File"
+            onConfirm={() => remove()}
+            onClose={close}
+          >
+            <p>
+              Deleting this file removes its ledger rows. Any remaining file can provide replacement
+              rows.
+            </p>
+          </ConfirmDialog>
+        )
+      )}
+    </>
   );
 }

@@ -35,6 +35,7 @@ function Status({ status }: { status: JobStatus }) {
 const REPORT = [
   ["found", "Emails Found"],
   ["matched", "Emails Matched"],
+  ["pending", "Ready for Review"],
   ["stored", "Statements Added"],
   ["known", "Already There"],
   ["other", "For Other Accounts"],
@@ -149,12 +150,14 @@ function Job({
         <Status status={job.status} />
       </header>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-        {REPORT.map(([field, label]) => (
-          <div key={field} className="rounded-[2px] border border-line px-2.5 py-2">
-            <p className="text-xs text-muted">{label}</p>
-            <p className="figure text-lg">{job.report[field]}</p>
-          </div>
-        ))}
+        {REPORT.filter(([field]) => field !== "stored" || job.report.stored > 0).map(
+          ([field, label]) => (
+            <div key={field} className="rounded-[2px] border border-line px-2.5 py-2">
+              <p className="text-xs text-muted">{label}</p>
+              <p className="figure text-lg">{job.report[field]}</p>
+            </div>
+          )
+        )}
       </div>
       {job.error && (
         <p role="alert" className="mt-3 rounded-[3px] bg-alert-soft px-3 py-2 text-alert">

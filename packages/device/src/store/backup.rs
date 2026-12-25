@@ -95,6 +95,7 @@ fn replace(connection: &Connection, books: &Books) -> StoreResult<()> {
         "DELETE FROM transactions;
          DELETE FROM transaction_tags;
          DELETE FROM jobs;
+         DELETE FROM statement_mail;
          INSERT INTO words (words) VALUES ('delete-all');",
     )?;
     for account in &books.accounts {

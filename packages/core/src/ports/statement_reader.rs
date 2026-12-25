@@ -46,6 +46,7 @@ pub trait StatementReader: Send + Sync {
 
     /// Which mails carry the statements of such an account.
     fn mail_rules(&self, account: &Account) -> MailRules;
+    fn file_digest(&self, content: &[u8]) -> [u8; 32];
 
     /// `None` when nothing reads this kind of file of the account's bank. `annual` says that the
     /// file is known to cover a year.

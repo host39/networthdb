@@ -5,8 +5,8 @@ use axum::http::{HeaderName, StatusCode};
 use jiff::civil::Date;
 use networthdb_contracts::{
     BalanceGap, BalanceStatus, CalendarYear, CoverageGap, CoverageSegment, DetailsResponse,
-    ErrorResponse, ListResponse, Statement, StatementFile, StatementOverview, SupportedBank,
-    UploadOutcome, YearLayout,
+    ErrorResponse, ListResponse, MailedStatement, Statement, StatementFile, StatementOverview,
+    SupportedBank, UploadOutcome, YearLayout,
 };
 use networthdb_core::DomainError;
 use networthdb_core::domains::statements::entities::{self, FileFormat};
@@ -26,9 +26,15 @@ pub fn router() -> OpenApiRouter<Books> {
     OpenApiRouter::new()
         .routes(routes!(supported_banks))
         .routes(routes!(statement_overview, upload_statement))
-        .routes(routes!(download_file))
+        .routes(routes!(download_file, delete_file))
         .routes(routes!(sync_statement))
         .routes(routes!(delete_statement))
+}
+
+pub fn review() -> OpenApiRouter<Books> {
+    OpenApiRouter::new()
+        .routes(routes!(pending_mail))
+        .routes(routes!(approve_mail, discard_mail))
 }
 
 #[derive(ToSchema)]
@@ -150,6 +156,38 @@ async fn download_file(
 }
 
 #[utoipa::path(
+    delete,
+    path = "/accounts/{accountId}/statements/{statementId}/files/{format}",
+    tag = "statements",
+    security(("bearerAuth" = [])),
+    params(
+        ("accountId" = Uuid, Path), ("statementId" = Uuid, Path), ("format" = String, Path),
+        ("replaceEmptyMonths" = Option<String>, Query, description = "Comma-separated approved months")
+    ),
+    responses(
+        (status = NO_CONTENT, description = "Removed and the ledger updated from available files"),
+        (status = "4XX", description = "Refused", body = ErrorResponse)
+    )
+)]
+async fn delete_file(
+    State(state): State<Books>,
+    Caller(user): Caller,
+    PathParams((account, id, format)): PathParams<(Uuid, Uuid, String)>,
+    QueryParams(query): QueryParams<SyncStatement>,
+) -> Result<StatusCode, HttpError> {
+    let format = format
+        .parse()
+        .map_err(|_| DomainError::validation("Format is invalid.").with_field("format"))?;
+    let months = approved_months(query.replace_empty_months.as_deref().unwrap_or_default())?;
+    state
+        .services
+        .statements
+        .delete_file(user, account, id, format, &months)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
     post,
     path = "/accounts/{accountId}/statements/{statementId}/sync",
     tag = "statements",
@@ -202,6 +240,94 @@ async fn delete_statement(
     PathParams((account, id)): PathParams<(Uuid, Uuid)>,
 ) -> Result<StatusCode, HttpError> {
     state.services.statements.delete(user, account, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/accounts/{accountId}/statements/mail",
+    tag = "statements",
+    security(("bearerAuth" = [])),
+    params(("accountId" = Uuid, Path)),
+    responses(
+        (status = OK, description = "Mail attachments waiting for review", body = ListResponse<MailedStatement>),
+        (status = "4XX", description = "Refused", body = ErrorResponse)
+    )
+)]
+async fn pending_mail(
+    State(state): State<Books>,
+    Caller(user): Caller,
+    PathParams(account): PathParams<Uuid>,
+) -> Result<Json<ListResponse<MailedStatement>>, HttpError> {
+    let pending = state
+        .services
+        .statements
+        .pending_mail(user, account)
+        .await?;
+    Ok(list(
+        pending
+            .into_iter()
+            .map(|mail| MailedStatement {
+                id: mail.id,
+                name: mail.name,
+                sender: mail.sender,
+                sent: mail.sent,
+            })
+            .collect(),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/accounts/{accountId}/statements/mail/{mailId}",
+    tag = "statements",
+    security(("bearerAuth" = [])),
+    params(
+        ("accountId" = Uuid, Path),
+        ("mailId" = Uuid, Path),
+        ("replaceEmptyMonths" = Option<String>, Query, description = "Comma-separated approved months")
+    ),
+    responses(
+        (status = OK, description = "Accepted and uploaded", body = ListResponse<UploadOutcome>),
+        (status = "4XX", description = "Refused", body = ErrorResponse)
+    )
+)]
+async fn approve_mail(
+    State(state): State<Books>,
+    Caller(user): Caller,
+    PathParams((account, mail)): PathParams<(Uuid, Uuid)>,
+    QueryParams(query): QueryParams<SyncStatement>,
+) -> Result<Json<ListResponse<UploadOutcome>>, HttpError> {
+    let months = approved_months(query.replace_empty_months.as_deref().unwrap_or_default())?;
+    let answers = state
+        .services
+        .statements
+        .approve_mail(user, account, mail, &months)
+        .await?;
+    Ok(list(answers.into_iter().map(outcome_contract).collect()))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/accounts/{accountId}/statements/mail/{mailId}",
+    tag = "statements",
+    security(("bearerAuth" = [])),
+    params(("accountId" = Uuid, Path), ("mailId" = Uuid, Path)),
+    responses(
+        (status = NO_CONTENT, description = "Removed from review"),
+        (status = "4XX", description = "Refused", body = ErrorResponse)
+    )
+)]
+async fn discard_mail(
+    State(state): State<Books>,
+    Caller(user): Caller,
+    PathParams((account, mail)): PathParams<(Uuid, Uuid)>,
+) -> Result<StatusCode, HttpError> {
+    state
+        .services
+        .statements
+        .discard_mail(user, account, mail)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
