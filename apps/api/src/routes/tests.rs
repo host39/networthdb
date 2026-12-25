@@ -1090,6 +1090,41 @@ async fn a_session_that_ends_during_an_upload_changes_nothing() {
     server.database.drop().await;
 }
 
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn an_upload_reserves_only_its_owners_slot() {
+    let server = Server::start().await;
+    let owner = server.sign_up("owner").await;
+    let peer = server.sign_up("peer").await;
+    let backup = export(&peer).await;
+    let (started, has_started) = oneshot::channel();
+    let (finish, may_finish) = oneshot::channel();
+    let start = stream::once(async {
+        started.send(()).expect("upload observed");
+        Bytes::from(file_field("backup.zip"))
+    });
+    let end = stream::once(async {
+        may_finish.await.expect("upload released");
+        Bytes::from_static(b"\r\n--edge--\r\n")
+    });
+    let body = Body::from_stream(start.chain(end).map(Ok::<_, Infallible>));
+    let client = owner.clone();
+    let upload = tokio::spawn(async move { client.call("POST", RESTORE, FORM, body).await });
+    has_started.await.expect("first upload started");
+    for _ in 0..2 {
+        restore(&owner, &backup, BACKUP_PASSWORD, true)
+            .await
+            .refused(StatusCode::UNPROCESSABLE_ENTITY, "UPLOAD_BUSY");
+    }
+    restore(&peer, &backup, BACKUP_PASSWORD, true).await.ok();
+    finish.send(()).expect("upload released");
+    upload.await.expect("request ended");
+    let beyond_limit = "x".repeat(4097);
+    let response = restore(&owner, &backup, &beyond_limit, true).await;
+    assert_eq!(response.body["field"], "password");
+    server.database.drop().await;
+}
+
 /// A backup whose records name a file that is not there.
 async fn without_files(backup: &[u8]) -> Vec<u8> {
     let mut whole = EncryptedZip

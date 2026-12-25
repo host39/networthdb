@@ -1,5 +1,8 @@
 //! IMAP mailboxes, always over TLS and opened read-only.
 
+mod bounded;
+
+use std::io::ErrorKind;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -21,6 +24,7 @@ use tokio_rustls::client::TlsStream;
 use tokio_rustls::rustls::pki_types::ServerName;
 use tokio_rustls::rustls::{ClientConfig, RootCertStore};
 
+use crate::imap::bounded::Bounded;
 use crate::{MAX_MESSAGE_BYTES, message};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -29,8 +33,11 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
 const ATTEMPTS: u32 = 3;
 const RETRY_DELAY: Duration = Duration::from_secs(1);
 const HEADERS_AT_ONCE: usize = 50;
+const MAX_HEADER_REPLY_BYTES: usize = 2 * 1024 * 1024;
+const MESSAGE_REPLY_OVERHEAD: usize = 64 * 1024;
+const LARGE_REPLY: &str = "The mail server sent more data than this job can read.";
 
-type Connection = Session<TlsStream<TcpStream>>;
+type Connection = Session<Bounded<TlsStream<TcpStream>>>;
 
 pub struct ImapServers {
     tls: TlsConnector,
@@ -53,7 +60,7 @@ struct Server {
 #[derive(Debug)]
 struct Mail {
     uid: u32,
-    size: u64,
+    size: Option<u64>,
 }
 
 /// Why something with the server failed.
@@ -70,6 +77,9 @@ impl From<ImapError> for Failure {
                 Self::Refused("The mail server refused a request.")
             }
             ImapError::Validate(_) => Self::Refused("The mail server cannot take these settings."),
+            ImapError::Io(error) if error.kind() == ErrorKind::FileTooLarge => {
+                Self::Refused(LARGE_REPLY)
+            }
             _ => Self::Connection,
         }
     }
@@ -126,8 +136,8 @@ impl ImapMailbox {
         find(self.open().await?, query).await
     }
 
-    async fn fetch(&mut self, uid: u32) -> Result<Option<Vec<u8>>, Failure> {
-        fetch(self.open().await?, uid).await
+    async fn fetch(&mut self, mail: &Mail) -> Result<Option<Vec<u8>>, Failure> {
+        fetch(self.open().await?, mail).await
     }
 
     async fn open(&mut self) -> Result<&mut Connection, Failure> {
@@ -165,12 +175,12 @@ impl Mailbox for ImapMailbox {
         let Some(mail) = self.mails.pop() else {
             return Ok(None);
         };
-        if mail.size > MAX_MESSAGE_BYTES {
+        if mail.size.is_some_and(|size| size > MAX_MESSAGE_BYTES) {
             return Ok(None);
         }
         let mut attempt = 1;
         let raw = loop {
-            match self.fetch(mail.uid).await {
+            match self.fetch(&mail).await {
                 Ok(raw) => break raw,
                 Err(failure) => self.recover(failure, &mut attempt).await?,
             }
@@ -204,7 +214,7 @@ impl Server {
             .await
             .map_err(|_| Failure::Connection)?
             .map_err(|_| Failure::Connection)?;
-        let mut client = Client::new(stream);
+        let mut client = Client::new(Bounded::new(stream, MAX_HEADER_REPLY_BYTES));
         answered(async { Ok(client.read_response().await?) })
             .await?
             .ok_or(Failure::Connection)?;
@@ -243,6 +253,7 @@ async fn answered<T>(command: impl Future<Output = Result<T, ImapError>>) -> Res
 
 /// The mails whose headers match, the newest last.
 async fn find(connection: &mut Connection, query: &MailQuery) -> Result<Vec<Mail>, Failure> {
+    connection.get_mut().limit(MAX_HEADER_REPLY_BYTES);
     let uids = answered(connection.uid_search(criteria(query))).await?;
     let mut uids: Vec<u32> = uids.into_iter().collect();
     uids.sort_unstable();
@@ -250,6 +261,7 @@ async fn find(connection: &mut Connection, query: &MailQuery) -> Result<Vec<Mail
     for uids in uids.chunks(HEADERS_AT_ONCE) {
         let set: Vec<String> = uids.iter().map(u32::to_string).collect();
         let parts = "(UID RFC822.SIZE BODY.PEEK[HEADER])";
+        connection.get_mut().limit(MAX_HEADER_REPLY_BYTES);
         let fetched = answered(async {
             let fetched = connection.uid_fetch(set.join(","), parts).await?;
             fetched.try_collect::<Vec<_>>().await
@@ -261,7 +273,7 @@ async fn find(connection: &mut Connection, query: &MailQuery) -> Result<Vec<Mail
             let is_wanted = message::headers(headers)
                 .is_some_and(|mail| query.accepts(&mail.subject, &mail.from, mail.received));
             if is_wanted {
-                let size = u64::from(fetch.size.unwrap_or_default());
+                let size = fetch.size.map(u64::from);
                 mails.push(Mail { uid, size });
             }
         }
@@ -272,17 +284,23 @@ async fn find(connection: &mut Connection, query: &MailQuery) -> Result<Vec<Mail
 }
 
 /// `None` when the mail was deleted meanwhile.
-async fn fetch(connection: &mut Connection, uid: u32) -> Result<Option<Vec<u8>>, Failure> {
+async fn fetch(connection: &mut Connection, mail: &Mail) -> Result<Option<Vec<u8>>, Failure> {
+    let uid = mail.uid;
+    let limit = mail.size.unwrap_or(MAX_MESSAGE_BYTES) as usize + 1;
+    connection.get_mut().limit(limit + MESSAGE_REPLY_OVERHEAD);
+    let parts = format!("(UID BODY.PEEK[]<0.{limit}>)");
     let fetched = answered(async {
-        let fetched = connection
-            .uid_fetch(uid.to_string(), "(UID BODY.PEEK[])")
-            .await?;
+        let fetched = connection.uid_fetch(uid.to_string(), parts).await?;
         fetched.try_collect::<Vec<_>>().await
     });
     let fetched = fetched.await?;
     forget_news(connection);
     let mail = fetched.iter().find(|fetch| fetch.uid == Some(uid));
-    Ok(mail.and_then(|fetch| fetch.body()).map(<[u8]>::to_vec))
+    let body = mail.and_then(|fetch| fetch.body());
+    if body.is_some_and(|body| body.len() >= limit) {
+        return Err(Failure::Refused(LARGE_REPLY));
+    }
+    Ok(body.map(<[u8]>::to_vec))
 }
 
 /// Servers also tell about other mails. The queue for that would fill up.
