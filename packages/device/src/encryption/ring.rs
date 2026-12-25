@@ -10,6 +10,7 @@ use uuid::Uuid;
 const RECORD: &str = "networthdb/record/v1";
 const FILE: &str = "networthdb/file/v1";
 const DEVICE: &str = "networthdb/device/v1";
+const RETIRED: &str = "networthdb/device-retired/v1";
 /// More than anyone replaces.
 const MOST_RETIRED: usize = 1000;
 
@@ -39,6 +40,40 @@ impl Ring {
 
     pub fn kid(&self) -> String {
         self.current.kid().to_string()
+    }
+
+    /// Retains every local key still needed while changing the current one.
+    pub fn replaced(&self, current: Keys) -> Self {
+        let old = std::iter::once(&self.current)
+            .chain(&self.old)
+            .cloned()
+            .collect();
+        Self { current, old }
+    }
+
+    pub fn seal_retired(&self, user: Uuid) -> DomainResult<Envelope> {
+        let old: Vec<_> = self
+            .old
+            .iter()
+            .map(|keys| keys.export().to_string())
+            .collect();
+        self.current
+            .seal_value(&mut OsRandom, RETIRED, "keys", &user.to_string(), &old)
+            .map_err(|error| damaged(&error))
+    }
+
+    pub fn restore_retired(&mut self, user: Uuid, sealed: &Envelope) -> DomainResult<()> {
+        let old: Vec<String> = self
+            .current
+            .open_value(RETIRED, "keys", &user.to_string(), sealed)
+            .map_err(|error| damaged(&error))?;
+        for key in old {
+            let keys = Keys::import(&key).map_err(|error| damaged(&error))?;
+            if !self.has(&keys.kid().to_string()) {
+                self.old.push(keys);
+            }
+        }
+        Ok(())
     }
 
     /// Whether this is the current key or one that it replaced.

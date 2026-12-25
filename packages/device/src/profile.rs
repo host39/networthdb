@@ -47,6 +47,13 @@ impl<T: Default + DeserializeOwned + Serialize> JsonFile<T> {
         file.sync_all()?;
         fs::rename(part, &self.path)
     }
+
+    pub fn remove(&self) -> io::Result<()> {
+        match fs::remove_file(&self.path) {
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+            result => result,
+        }
+    }
 }
 
 /// Makes the folder, which nobody else may read.

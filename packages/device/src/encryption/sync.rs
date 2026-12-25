@@ -58,6 +58,9 @@ pub enum Outcome {
 #[derive(Debug, Default, Deserialize, Serialize)]
 pub struct Settled {
     pub kid: Option<String>,
+    /// Once the encrypted copy exists, a later report of plaintext cannot start a download.
+    #[serde(default)]
+    known_sealed: bool,
 }
 
 #[derive(Clone)]
@@ -69,6 +72,7 @@ pub struct Sync {
     pub books: Books,
     pub sources: Arc<dyn MailSourceRepository>,
     pub settled: Arc<JsonFile<Settled>>,
+    pub retired: Arc<JsonFile<Option<Envelope>>>,
     pub view: Arc<Mutex<View>>,
     pub kick: Arc<Notify>,
 }
@@ -164,8 +168,8 @@ impl Sync {
             view.phase = status.phase;
             view.is_elsewhere = false;
         });
-        let settled = self.settled_kid()?;
-        let was_sealed = settled.as_ref().is_some_and(|kid| self.ring.has(kid));
+        let mut settled = self.read_settled()?;
+        let was_sealed = settled.known_sealed || settled.kid.is_some();
         if was_sealed && matches!(status.phase, None | Some(EncryptionPhase::Sealing)) {
             return Err(DomainError::business_rule(
                 "The server says that it can read the account, although everything was encrypted. \
@@ -173,6 +177,17 @@ impl Sync {
                 "ENCRYPTION_MIXED_UP",
             )
             .into());
+        }
+        // Stay Encrypted can deliberately start again after a device sent the plaintext.
+        if !was_sealed
+            && task != Some(Task::Start)
+            && matches!(
+                status.phase,
+                Some(EncryptionPhase::Sealed | EncryptionPhase::Opening | EncryptionPhase::Opened)
+            )
+        {
+            settled.known_sealed = true;
+            self.write_settled(&settled)?;
         }
         match (status.phase, task) {
             (Some(EncryptionPhase::Sealing), Some(Task::TurnOff)) => {
@@ -219,19 +234,28 @@ impl Sync {
         Ok(None)
     }
 
-    fn settled_kid(&self) -> DomainResult<Option<String>> {
-        let settled = self.settled.read();
-        let settled = settled.map_err(|error| DomainError::internal("device.folder.failed", error));
-        settled.map(|settled| settled.kid)
+    fn read_settled(&self) -> DomainResult<Settled> {
+        self.settled
+            .read()
+            .map_err(|error| DomainError::internal("device.folder.failed", error))
     }
 
-    fn settle(&self, before: Option<String>) -> DomainResult<()> {
-        let kid = Some(self.ring.kid());
-        if before == kid {
-            return Ok(());
-        }
+    fn write_settled(&self, settled: &Settled) -> DomainResult<()> {
         self.settled
-            .write(&Settled { kid })
+            .write(settled)
+            .map_err(|error| DomainError::internal("device.folder.failed", error))
+    }
+
+    fn settle(&self, before: Settled) -> DomainResult<()> {
+        let kid = Some(self.ring.kid());
+        if before.kid != kid {
+            self.write_settled(&Settled {
+                kid,
+                known_sealed: true,
+            })?;
+        }
+        self.retired
+            .remove()
             .map_err(|error| DomainError::internal("device.folder.failed", error))
     }
 
@@ -295,7 +319,7 @@ impl Sync {
 
     async fn pull(&self, version: i64) -> Result<(), DeviceError> {
         let kid = self.ring.kid();
-        let is_settled = self.settled_kid()?.as_ref() == Some(&kid);
+        let is_settled = self.read_settled()?.kid.as_ref() == Some(&kid);
         if self.store.standing(&kid).await?.version > version {
             tracing::warn!("device.sync.server.older");
             self.store.rewind().await?;
