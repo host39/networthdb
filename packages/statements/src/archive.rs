@@ -9,9 +9,9 @@ use zip::result::ZipError;
 use crate::error::{FileError, with_passwords};
 
 const EXTENSIONS: [&str; 4] = ["pdf", "csv", "xlsx", "xls"];
-const MAX_FILES: usize = 100;
+pub(crate) const MAX_FILES: usize = 100;
 const MAX_FILE_SIZE: u64 = 50 * 1024 * 1024;
-const MAX_TOTAL_SIZE: usize = 200 * 1024 * 1024;
+pub(crate) const MAX_TOTAL_SIZE: usize = 200 * 1024 * 1024;
 
 pub type Archive<'a> = ZipArchive<Cursor<&'a [u8]>>;
 

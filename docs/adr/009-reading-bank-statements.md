@@ -10,7 +10,7 @@ Banks send statements as protected PDFs, a few as CSV files, Excel workbooks or 
 
 ## Decision
 
-- `packages/statements` implements the `StatementReader` port of the core. It gets bytes and passwords and returns a period, the days covered, two balances and rows. It does no IO.
+- `packages/statements` implements the `StatementReader` port of the core. It gets bytes and passwords and returns a period, the days covered, two balances and rows. On Linux it exchanges this data with the parser over anonymous pipes.
 - The statements of bank accounts have one reader for all banks (`packages/statements/src/tables`). It finds the table by its headings, whose many names it knows, and uses the position of each word to tell the columns apart. PDFs, workbooks and CSV files go the same way.
 - An account statement prints the balance after each transaction. The reader follows it from row to row, or from day to day where a bank shuffles the rows of a day, and refuses a file that does not add up. Nothing in it is guessed: a wrong row would be worse than none.
 - A credit card is a `Variant` in `VARIANTS`. The older ones have a module with a `Layout`: functions that clean the text and find its dates, balances and rows. A card without a `Layout`, and every workbook but that of BOB, is read by the headings of its table. Cards print no running balance, so nothing proves their rows.
@@ -19,7 +19,9 @@ Banks send statements as protected PDFs, a few as CSV files, Excel workbooks or 
 - Files are stored as uploaded. A protected PDF stays protected, and the text is read again when it is needed instead of being stored beside the file.
 - A statement can have several files. Transactions come from the first one that has any: a workbook (`.xlsx` before `.xls`), the PDF, then a CSV file.
 - The statement of a year replaces the rows of the months it covers, whichever was uploaded first.
-- Archives have limits on the number and size of their files, PDFs on their pages, workbooks on the rounds of their password hash. Reading runs on the blocking pool, and a file that makes a reader panic counts as broken.
+- Archives have limits on the number and size of their files, PDFs on their pages, and workbooks on the rounds of their password hash.
+- On Linux the server and desktop app parse statements and unpack archives in a subprocess. Each has a 512 MiB address-space limit, a five-second CPU limit and an eight-second wall-clock limit, with at most two concurrent workers. A crash or limit failure counts as a broken file, and canceled requests stop their workers.
+- Android reads statements on the blocking pool with the format limits below. A reader panic counts as a broken file.
 - Before interpreting a PDF page, the reader counts its operations and walks invoked forms, including forms that draw no text. It reads page content without annotation appearances.
 - The reader bounds the cell count and the combined text of expanded Excel cells. It checks legacy shared-string references before handing the workbook to `calamine`.
 

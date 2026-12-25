@@ -1,6 +1,7 @@
 //! The transaction file format: `Date,Description,Ref,Credited,Debited`, further columns ignored.
 
 use jiff::civil::Date;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::domains::ledger::entities::TransactionInput;
@@ -9,7 +10,7 @@ use crate::shared::money::parse_amount;
 
 const HEADER: [&str; 5] = ["date", "description", "ref", "credited", "debited"];
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CsvRow {
     pub date: Date,
     pub description: String,
