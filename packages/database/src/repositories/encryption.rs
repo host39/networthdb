@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use networthdb_core::domains::encryption::entities::{
     Phase, RecordKind, SealedChange, SealedFile, SealedRecord, SealedState,
 };
-use networthdb_core::domains::encryption::repositories::SealedRepository;
+use networthdb_core::domains::encryption::repositories::{FinishSeal, SealedRepository};
 use networthdb_core::{DomainResult, UserId};
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
@@ -296,7 +296,22 @@ impl SealedRepository for SqlxSealedRepository {
         Ok(true)
     }
 
-    async fn unsealed(&self, user: UserId) -> DomainResult<u64> {
+    async fn finish_seal(&self, user: UserId) -> DomainResult<FinishSeal> {
+        let mut transaction = self.pool.begin().await.map_err(failed(PHASE))?;
+        // A takeover, cancellation, or sealed write must wait until the completeness check and
+        // plaintext deletion are finished.
+        let phase: Option<String> =
+            sqlx::query_scalar("SELECT phase FROM sealed_accounts WHERE user_id = $1 FOR UPDATE")
+                .bind(user.uuid())
+                .fetch_optional(&mut *transaction)
+                .await
+                .map_err(failed(PHASE))?;
+        match phase.as_deref() {
+            Some("sealed") => return Ok(FinishSeal::Done),
+            Some("sealing") => {}
+            _ => return Ok(FinishSeal::WrongPhase),
+        }
+
         let mut missing = 0;
         let settings = "SELECT count(*) FROM client_settings WHERE user_id = $1 AND NOT EXISTS (
               SELECT FROM sealed_records WHERE user_id = $1 AND kind = $2)";
@@ -319,23 +334,23 @@ impl SealedRepository for SqlxSealedRepository {
             let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
                 .bind(user.uuid())
                 .bind(kind)
-                .fetch_one(&self.pool)
+                .fetch_one(&mut *transaction)
                 .await
                 .map_err(failed("database.encryption.unsealed.failed"))?;
             missing += count.unsigned_abs();
         }
-        Ok(missing)
-    }
-
-    async fn finish_seal(&self, user: UserId) -> DomainResult<bool> {
-        let mut transaction = self.pool.begin().await.map_err(failed(PHASE))?;
-        let is_done =
-            Self::change_phase(&mut transaction, user, Phase::Sealing, Phase::Sealed).await?;
-        if is_done {
-            delete_plaintext(&mut transaction, user).await?;
-            transaction.commit().await.map_err(failed(PHASE))?;
+        if missing != 0 {
+            return Ok(FinishSeal::Missing(missing));
         }
-        Ok(is_done)
+        run(
+            &mut transaction,
+            user,
+            "UPDATE sealed_accounts SET phase = 'sealed' WHERE user_id = $1",
+        )
+        .await?;
+        delete_plaintext(&mut transaction, user).await?;
+        transaction.commit().await.map_err(failed(PHASE))?;
+        Ok(FinishSeal::Done)
     }
 
     async fn cancel_seal(&self, user: UserId) -> DomainResult<bool> {
