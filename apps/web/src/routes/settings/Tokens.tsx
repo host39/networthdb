@@ -48,6 +48,7 @@ function NoPrograms() {
 function Programs() {
   const program = useQuery(programQuery);
   const change = useWrite(setProgram);
+  const failed = program.error instanceof ApiError && program.error.code === "PROGRAMS_UNAVAILABLE";
   return (
     <section className="card card-body">
       <h2 className="card-heading mb-2.5">Programs on This Computer</h2>
@@ -56,16 +57,17 @@ function Programs() {
         through this app, while the app runs. It cannot change your sign-in, mail sources or
         backups. What an AI client reads goes to the company that runs its model.
       </p>
-      <Loaded queries={[program]}>
+      <Loaded queries={failed ? [] : [program]}>
         {() => (
           <div className="flex flex-col gap-3">
+            {failed && <Failure text={describe(program.error)} />}
             <Segmented
               label="Access"
               value={program.data?.access ?? "none"}
               options={[...ACCESS]}
               onChange={(access) => change.mutate(access === "none" ? null : access)}
             />
-            {program.data && (
+            {program.data && !failed && (
               <>
                 <CopyField label="NETWORTHDB_URL" value={program.data.url} />
                 <CopyField label="NETWORTHDB_TOKEN" value={program.data.token} />

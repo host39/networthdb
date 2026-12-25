@@ -55,7 +55,7 @@ A token never reaches backups, mail sources, client settings or anything about y
 
 The server cannot read an account with [end-to-end encryption](./encryption.md), so the Linux app answers instead, while it runs. In the app, open Settings, Access Tokens and choose what programs may do. The page then shows the address and the token for `NETWORTHDB_URL` and `NETWORTHDB_TOKEN`. No setting of the server is needed.
 
-The app listens on `127.0.0.1` only and refuses browsers. The token works until you choose None, choose again or sign out, and other programs that you run can use it if they read your client's settings. `statements_sync` and the `jobs` tools work there too.
+The app listens on a Unix socket in its private directory. Only programs running as your Linux user can connect. Copy the `unix://` address and current token after updating from a version that used a loopback address. The token works until you choose None, choose again or sign out. `statements_sync` and the `jobs` tools work there too.
 
 ## Tools
 
