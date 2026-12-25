@@ -3,7 +3,8 @@ use networthdb_core::domains::statements::period::Period;
 use networthdb_core::shared::dates::DateRange;
 
 use crate::banks::lines::Direction;
-use crate::banks::{Layout, Variant, lines};
+use crate::banks::{Layout, Parsed, Variant, lines};
+use crate::error::FileError;
 use crate::text::amounts::parse_amount;
 use crate::text::clean::clean;
 use crate::text::dates::{Span, date_after_label, parse_date, range_after_label};
@@ -23,7 +24,7 @@ const PERIOD_LABELS: [&str; 3] = [
 
 const LAYOUT: Layout = Layout {
     clean: |raw| clean(raw, &END, &notices("SPENDS OVERVIEW")),
-    csv_period,
+    export,
     ..Layout::new(
         |text| {
             date_after_label(text, "STATEMENT DATE").or_else(|| {
@@ -40,13 +41,7 @@ const LAYOUT: Layout = Layout {
         },
         |text| table_column(text, "Previous Balance", "Previous Balance", 300),
         |text| amount_below_line(summary(text), "Total Amount due"),
-        |text| {
-            if text.contains(CSV_ROWS) {
-                csv_rows(text)
-            } else {
-                text_rows(text)
-            }
-        },
+        text_rows,
     )
 };
 
@@ -117,29 +112,18 @@ fn summary(text: &str) -> &str {
         .map_or(summary, |end| &summary[..end.start()])
 }
 
-fn csv_period(text: &str, annual: bool) -> Option<Period> {
-    if !text.contains(CSV_ROWS) {
-        return None;
-    }
-    let mut days: Vec<_> = csv_rows(text).into_iter().map(|row| row.date).collect();
-    days.sort_unstable();
-    let range = DateRange {
-        from: *days.first()?,
-        to: *days.last()?,
-    };
-    days.dedup_by_key(|day| day.first_of_month());
-    (annual || days.len() >= YEAR_EXPORT_MONTHS).then(|| Period::fiscal_year_of(range))
-}
-
 /// The export of the bank's website, with the transactions between two headings.
-fn csv_rows(text: &str) -> Vec<CsvRow> {
-    let records = csv_records(text);
+fn export(text: &str, annual: bool) -> Result<Option<Parsed>, FileError> {
+    if !text.contains(CSV_ROWS) {
+        return Ok(None);
+    }
+    let records = csv_records(text).map_err(FileError::Csv)?;
     let starts_with = |record: &Vec<String>, heading| {
         record
             .first()
             .is_some_and(|field| field.trim().starts_with(heading))
     };
-    records
+    let rows: Vec<_> = records
         .iter()
         .skip_while(|record| !starts_with(record, CSV_ROWS))
         .take_while(|record| !starts_with(record, CSV_NOTICES))
@@ -149,7 +133,23 @@ fn csv_rows(text: &str) -> Vec<CsvRow> {
                 .is_some_and(|field| field.trim().eq_ignore_ascii_case("date"))
         })
         .filter_map(|record| csv_row(record))
-        .collect()
+        .collect();
+    let mut days: Vec<_> = rows.iter().map(|row| row.date).collect();
+    days.sort_unstable();
+    let period = days
+        .first()
+        .copied()
+        .zip(days.last().copied())
+        .and_then(|(from, to)| {
+            days.dedup_by_key(|day| day.first_of_month());
+            (annual || days.len() >= YEAR_EXPORT_MONTHS)
+                .then(|| Period::fiscal_year_of(DateRange { from, to }))
+        });
+    Ok(Some(Parsed {
+        period,
+        rows,
+        ..Parsed::default()
+    }))
 }
 
 fn csv_row(record: &[String]) -> Option<CsvRow> {
