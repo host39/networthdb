@@ -36,6 +36,7 @@ import type { EncryptionStatus } from "@contracts/generated/EncryptionStatus";
 import type { ErrorResponse } from "@contracts/generated/ErrorResponse";
 import type { HealthResponse } from "@contracts/generated/HealthResponse";
 import type { JobStatus } from "@contracts/generated/JobStatus";
+import type { MailedStatement } from "@contracts/generated/MailedStatement";
 import type { MailRules } from "@contracts/generated/MailRules";
 import type { MailSource } from "@contracts/generated/MailSource";
 import type { MailSourceSettings } from "@contracts/generated/MailSourceSettings";
@@ -117,6 +118,7 @@ export type { ExportBackupRequest } from "@contracts/generated/ExportBackupReque
 export type { HealthResponse } from "@contracts/generated/HealthResponse";
 export type { JobStatus } from "@contracts/generated/JobStatus";
 export type { ListResponse } from "@contracts/generated/ListResponse";
+export type { MailedStatement } from "@contracts/generated/MailedStatement";
 export type { MailRules } from "@contracts/generated/MailRules";
 export type { MailSource } from "@contracts/generated/MailSource";
 export type { MailSourceInput } from "@contracts/generated/MailSourceInput";
@@ -482,6 +484,13 @@ export const supportedBankSchema = z.object({
   variants: z.array(z.string()),
 }) satisfies z.ZodType<SupportedBank>;
 
+export const mailedStatementSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  sender: z.string(),
+  sent: z.string().nullable(),
+}) satisfies z.ZodType<MailedStatement>;
+
 export const statementSchema = z.object({
   id: z.string(),
   period: z.string(),
@@ -597,6 +606,7 @@ export const syncReportSchema = z.object({
   read: z.number().int(),
   matched: z.number().int(),
   stored: z.number().int(),
+  pending: z.number().int().default(0),
   known: z.number().int(),
   other: z.number().int(),
   skipped: z.number().int(),

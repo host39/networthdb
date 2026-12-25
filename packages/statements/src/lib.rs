@@ -18,6 +18,7 @@ use networthdb_core::ports::statement_reader::{
 };
 use networthdb_core::shared::dates::DateRange;
 use networthdb_core::{DomainError, DomainResult};
+use sha2::{Digest, Sha256};
 
 use crate::banks::{ACCOUNT_BANKS, Parsed, VARIANTS, Variant};
 use crate::error::FileError;
@@ -46,15 +47,55 @@ impl StatementReader for BankStatementReader {
     }
 
     fn mail_rules(&self, account: &Account) -> MailRules {
-        let Some(variant) = card(account) else {
-            return MailRules::default();
+        let domains = match account.bank.trim().to_ascii_lowercase().as_str() {
+            "au" => &["aubank.in"][..],
+            "axis" => &["axisbank.com"],
+            "bandhan" => &["bandhanbank.com"],
+            "bob" => &["bankofbaroda.in", "bobcard.co.in"],
+            "canara" => &["canarabank.com"],
+            "central" => &["centralbankofindia.co.in"],
+            "csb" => &["csb.co.in"],
+            "dbs" => &["dbs.com"],
+            "federal" => &["federalbank.co.in"],
+            "hdfc" => &["hdfcbank.com", "hdfcbank.net"],
+            "hsbc" => &["hsbc.co.in", "hsbc.com"],
+            "icici" => &["icicibank.com", "icicibank.co.in"],
+            "idbi" => &["idbibank.in"],
+            "idfc" => &["idfcfirstbank.com"],
+            "indian" => &["indianbank.in"],
+            "indusind" => &["indusind.com"],
+            "iob" => &["iob.in"],
+            "karnataka" => &["karnatakabank.com"],
+            "kotak" => &["kotak.com"],
+            "kvb" => &["kvb.co.in"],
+            "onecard" => &["getonecard.app"],
+            "pnb" => &["pnb.co.in", "pnbcard.in"],
+            "rbl" => &["rblbank.com"],
+            "sbi" => &["sbicard.com", "sbi.co.in"],
+            "sib" => &["southindianbank.com"],
+            "standard-chartered" => &["sc.com", "standardchartered.com"],
+            "uco" => &["ucobank.com"],
+            "union" => &["unionbankofindia.co.in"],
+            "yes" => &["yesbank.in"],
+            _ => &[],
         };
         let texts = |values: &[&str]| values.iter().map(|value| (*value).to_owned()).collect();
+        let from_addresses = texts(domains);
+        let Some(variant) = card(account) else {
+            return MailRules {
+                from_addresses,
+                ..MailRules::default()
+            };
+        };
         MailRules {
             subjects: texts(variant.mail_subjects),
             body_contains: texts(variant.mail_body),
-            from_addresses: Vec::new(),
+            from_addresses,
         }
+    }
+
+    fn file_digest(&self, content: &[u8]) -> [u8; 32] {
+        Sha256::digest(content).into()
     }
 
     async fn read(

@@ -37,8 +37,8 @@ pub use crate::store::statements::FileSource;
 pub use crate::store::sync::{Content, FileTask, Incoming, Outgoing, Task};
 
 const SCHEMA: &str = include_str!("schema.sql");
-/// Goes up with every change of the schema. Another one starts over from the server's records.
-const VERSION: i64 = 1;
+const MAIL_REVIEW: &str = include_str!("mail_review.sql");
+const VERSION: i64 = 2;
 /// Requests that read at once.
 const READERS: usize = 3;
 /// What each connection keeps decrypted in memory, in KiB.
@@ -81,9 +81,15 @@ impl Store {
         // What a first load wrote may still be beside the database, where reading it is slow.
         writer.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         let version: i64 = writer.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version != VERSION {
+        if !(0..=VERSION).contains(&version) {
+            return Err(StoreError::UnsupportedVersion(version));
+        }
+        if version < VERSION {
             let transaction = writer.transaction()?;
-            transaction.execute_batch(SCHEMA)?;
+            if version == 0 {
+                transaction.execute_batch(SCHEMA)?;
+            }
+            transaction.execute_batch(MAIL_REVIEW)?;
             transaction.pragma_update(None, "user_version", VERSION)?;
             transaction.commit()?;
         }

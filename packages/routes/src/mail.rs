@@ -245,6 +245,7 @@ fn job(job: entities::SyncJob) -> SyncJob {
             read: report.read,
             matched: report.matched,
             stored: report.stored,
+            pending: report.pending,
             known: report.known,
             other: report.other,
             skipped: report.skipped,

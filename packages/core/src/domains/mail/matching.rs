@@ -46,9 +46,7 @@ impl MailQuery {
         let since = self.since.saturating_sub(1.day());
         let is_in_time =
             date.is_some_and(|date| date >= since && self.until.is_none_or(|until| date < until));
-        is_in_time
-            && contains_any(subject, &self.rules.subjects)
-            && (self.rules.from_addresses.is_empty() || self.is_sender(from))
+        is_in_time && contains_any(subject, &self.rules.subjects) && self.is_sender(from)
     }
 
     pub fn accepts_message(&self, message: &Message) -> bool {
@@ -76,7 +74,7 @@ impl MailQuery {
 }
 
 fn is_domain(address: &str, domain: &str) -> bool {
-    address.split_once('@').is_some_and(|(_, host)| {
+    address.rsplit_once('@').is_some_and(|(_, host)| {
         host == domain
             || host
                 .strip_suffix(domain)
@@ -123,7 +121,7 @@ mod tests {
         let bank = MailRules {
             subjects: texts(&["Example Card Statement"]),
             body_contains: texts(&["Gold"]),
-            from_addresses: Vec::new(),
+            from_addresses: texts(&["bank.example"]),
         };
         MailQuery::new(&account, bank, synced)
     }
@@ -142,11 +140,13 @@ mod tests {
         let subject = "Your EXAMPLE card statement for June";
         let day = Some(date(2024, 7, 2));
         let bank = query(None, None);
-        assert!(bank.accepts(subject, "", day));
-        assert!(!bank.accepts("Offers", "", day));
-        assert!(!bank.accepts(subject, "", None));
-        assert!(!bank.accepts(subject, "", Some(date(2024, 3, 8))));
-        assert!(!bank.accepts(subject, "", Some(date(2024, 11, 30))));
+        let sender = "statements@bank.example";
+        assert!(bank.accepts(subject, sender, day));
+        assert!(!bank.accepts(subject, "", day));
+        assert!(!bank.accepts("Offers", sender, day));
+        assert!(!bank.accepts(subject, sender, None));
+        assert!(!bank.accepts(subject, sender, Some(date(2024, 3, 8))));
+        assert!(!bank.accepts(subject, sender, Some(date(2024, 11, 30))));
 
         let own = query(
             Some(MailRules {
@@ -172,7 +172,7 @@ mod tests {
         let bank = query(None, None);
         let mut message = Message {
             subject: "Example Card Statement".to_owned(),
-            from: String::new(),
+            from: "statements@bank.example".to_owned(),
             sent: Some(date(2024, 7, 2)),
             received: Some(date(2024, 7, 2)),
             body: "For your gold card".to_owned(),

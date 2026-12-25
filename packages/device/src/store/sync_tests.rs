@@ -7,6 +7,7 @@ use networthdb_core::domains::accounts::entities::Account;
 use networthdb_core::domains::ledger::entities::Transaction;
 use networthdb_core::domains::ledger::repositories::{LedgerChange, TransactionFilter};
 use networthdb_core::domains::statements::entities::{FileFormat, Statement};
+use networthdb_core::domains::statements::repositories::StatementChange;
 use networthdb_core::domains::taxonomy::entities::Tag;
 use networthdb_core::{Clock, DomainResult, SystemClock};
 use uuid::Uuid;
@@ -275,6 +276,51 @@ async fn files_and_statements_of_two_devices_come_together() {
     assert_eq!(lists[0], lists[1]);
     let files: Vec<_> = lists[0].iter().map(|item| item.files.len()).collect();
     assert_eq!(files, [3, 1]);
+}
+
+#[tokio::test]
+async fn a_removed_statement_file_does_not_return_from_another_device() {
+    let mut server = Server::default();
+    let (one, two, bank, _, _) = devices(&mut server).await;
+    let june = statement(&bank, "2024-06");
+    let first = &one.repositories.statements;
+    let second = &two.repositories.statements;
+    for format in [FileFormat::Pdf, FileFormat::Csv] {
+        first
+            .add_file(&june, format, b"content")
+            .await
+            .expect("file");
+    }
+    server.sync(&one, KID).await.expect("synced");
+    server.sync(&two, KID).await.expect("synced");
+    second
+        .add_file(&june, FileFormat::Xlsx, b"workbook")
+        .await
+        .expect("new format");
+
+    let edit = StatementChange {
+        before: first.list(OWNER, bank.id).await.expect("list"),
+        remove_file: Some((june.id, FileFormat::Pdf)),
+        ..StatementChange::default()
+    };
+    first.apply(&bank, edit).await.expect("deleted");
+    for _ in 0..2 {
+        server.sync(&one, KID).await.expect("synced");
+        server.sync(&two, KID).await.expect("synced");
+    }
+    for statements in [first, second] {
+        let list = statements.list(OWNER, bank.id).await.expect("list");
+        assert!(list[0].has(FileFormat::Csv));
+        assert!(list[0].has(FileFormat::Xlsx));
+        assert!(!list[0].has(FileFormat::Pdf));
+    }
+    second
+        .add_file(&june, FileFormat::Pdf, b"replacement PDF")
+        .await
+        .expect("new PDF");
+    server.sync(&two, KID).await.expect("synced");
+    server.sync(&one, KID).await.expect("synced");
+    assert!(first.list(OWNER, bank.id).await.expect("list")[0].has(FileFormat::Pdf));
 }
 
 #[tokio::test]

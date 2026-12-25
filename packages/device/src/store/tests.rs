@@ -1,6 +1,9 @@
+use std::collections::VecDeque;
+
+use async_trait::async_trait;
 use jiff::civil::{Date, date};
 use networthdb_core::domains::accounts::entities::{
-    Account, AccountDraft, AccountSecrets, AccountType,
+    Account, AccountDraft, AccountSecrets, AccountType, MailRules,
 };
 use networthdb_core::domains::dashboard::Bucket;
 use networthdb_core::domains::ledger::entities::{
@@ -9,11 +12,16 @@ use networthdb_core::domains::ledger::entities::{
 use networthdb_core::domains::ledger::repositories::{
     AccountTotals, LedgerChange, TransactionFilter,
 };
-use networthdb_core::domains::mail::entities::{JobStatus, SyncJob};
+use networthdb_core::domains::mail::entities::{
+    JobStatus, SettingsDraft, SourceDraft, SourceSettings, SyncJob,
+};
+use networthdb_core::domains::mail::matching::MailQuery;
 use networthdb_core::domains::statements::entities::{FileFormat, Statement};
 use networthdb_core::domains::statements::repositories::{NewStatementFile, StatementChange};
 use networthdb_core::domains::statements::services::StatementUpload;
 use networthdb_core::domains::taxonomy::entities::{Category, Tag};
+use networthdb_core::ports::mail_reader::{MailReader, Mailbox, Message};
+use networthdb_core::ports::statement_reader::NamedFile;
 use networthdb_core::shared::dates::DateRange;
 use networthdb_core::{Clock, PaginationOptions, SystemClock, UserId};
 use networthdb_mail::MailSources;
@@ -82,6 +90,48 @@ pub fn statement(account: &Account, period: &str) -> Statement {
 
 fn code(error: &DomainError) -> &str {
     error.code()
+}
+
+#[tokio::test]
+async fn installing_mail_review_preserves_existing_local_records() {
+    let folder = TempDir::new().expect("folder");
+    let path = folder.path().join("books.db");
+    let bank = account(OWNER, "Bank");
+    {
+        let version_one = Store::open(&path, &KEY, OWNER).expect("opened");
+        version_one
+            .repositories()
+            .accounts
+            .insert(&bank)
+            .await
+            .expect("local account");
+        version_one
+            .write_quietly("store.test.previous-version", |connection| {
+                connection.execute_batch("DROP TABLE statement_mail; PRAGMA user_version = 1;")?;
+                Ok(())
+            })
+            .await
+            .expect("simulated previous version");
+    }
+    let upgraded =
+        Store::open(&path, &KEY, OWNER).expect("upgraded without replacing the database");
+    let repositories = upgraded.repositories();
+    assert_eq!(
+        repositories
+            .accounts
+            .get(OWNER, bank.id)
+            .await
+            .expect("read"),
+        Some(bank.clone())
+    );
+    assert!(
+        repositories
+            .statements
+            .pending_mail(OWNER, bank.id)
+            .await
+            .expect("queue")
+            .is_empty()
+    );
 }
 
 #[tokio::test]
@@ -332,6 +382,220 @@ async fn a_year_requires_confirmation_for_missing_months_with_rows() {
         .await
         .expect("removed");
     assert_eq!(descriptions(&books).await, ["March"]);
+}
+
+struct TestMail(std::sync::Mutex<VecDeque<Message>>);
+
+struct TestMailbox(VecDeque<Message>);
+
+#[async_trait]
+impl MailReader for TestMail {
+    async fn check(&self, _: &SourceSettings) -> DomainResult<()> {
+        Ok(())
+    }
+
+    async fn search(&self, _: &SourceSettings, _: &MailQuery) -> DomainResult<Box<dyn Mailbox>> {
+        let messages = std::mem::take(&mut *self.0.lock().expect("mail queue"));
+        Ok(Box::new(TestMailbox(messages)))
+    }
+}
+
+#[async_trait]
+impl Mailbox for TestMailbox {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    async fn next(&mut self) -> DomainResult<Option<Message>> {
+        Ok(self.0.pop_front())
+    }
+}
+
+#[tokio::test]
+async fn mail_only_changes_ledger_after_approval() {
+    const BANK_CSV: &[u8] =
+        include_bytes!("../../../statements/tests/fixtures/tables/accounts/kotak.csv");
+    const APP_CSV: &[u8] = b"Date,Description,Ref,Credited,Debited\n2024-05-04,Coffee,,0,1.00";
+    let books = Books::new();
+    let mut bank = account(OWNER, "Kotak");
+    bank.secrets.mail = Some(MailRules {
+        subjects: vec!["Bank statement".to_owned()],
+        from_addresses: vec!["bank.example".to_owned()],
+        ..MailRules::default()
+    });
+    books
+        .repositories
+        .accounts
+        .insert(&bank)
+        .await
+        .expect("account");
+    let today = SystemClock.today();
+    let mail = |sender: &str, name: &str, content: &[u8]| Message {
+        subject: "Bank statement".to_owned(),
+        from: sender.to_owned(),
+        sent: Some(today),
+        received: Some(today),
+        body: String::new(),
+        files: vec![NamedFile {
+            name: name.to_owned(),
+            content: content.to_vec(),
+        }],
+    };
+    let unread = Arc::new(TestMail(std::sync::Mutex::new(VecDeque::from([
+        mail("notices@unrelated.example", "account.csv", BANK_CSV),
+        mail(
+            "notices@unrelated.example",
+            "account.xlsx",
+            b"sample attachment",
+        ),
+        mail(
+            "notices@unrelated.example",
+            "account.pdf",
+            b"sample attachment",
+        ),
+        mail("statement@bank.example", "export.csv", APP_CSV),
+        mail("statement@bank.example", "account.csv", BANK_CSV),
+        mail("statement@bank.example", "copy.csv", BANK_CSV),
+    ]))));
+    let services = Services::new(
+        books.store.repositories(),
+        Arc::new(networthdb_cards::load().expect("cards")),
+        unread.clone(),
+    );
+    services
+        .sources
+        .create(
+            OWNER,
+            SourceDraft {
+                label: "Test mail".to_owned(),
+                settings: SettingsDraft::Thunderbird {
+                    profile: "sample".to_owned(),
+                },
+            },
+        )
+        .await
+        .expect("mail source");
+    let sync = async || {
+        let job = services
+            .sync
+            .start(OWNER, bank.id)
+            .await
+            .expect("scheduled");
+        let claimed = services.sync.claim().await.expect("claim").expect("job");
+        services.sync.run(claimed).await.expect("fetched");
+        services
+            .sync
+            .job(OWNER, job.id)
+            .await
+            .expect("report")
+            .report
+    };
+    let report = sync().await;
+    assert_eq!(report.pending, 1);
+    assert_eq!(report.known, 1);
+    assert_eq!(report.other, 1);
+    assert!(descriptions(&books).await.is_empty());
+    let pending = services
+        .statements
+        .pending_mail(OWNER, bank.id)
+        .await
+        .expect("pending");
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].sender, "statement@bank.example");
+
+    services
+        .statements
+        .discard_mail(OWNER, bank.id, pending[0].id)
+        .await
+        .expect("discarded");
+    assert!(descriptions(&books).await.is_empty());
+    unread.0.lock().expect("mail queue").push_back(mail(
+        "statement@bank.example",
+        "account.csv",
+        BANK_CSV,
+    ));
+    assert_eq!(sync().await.pending, 1);
+
+    let pending = services
+        .statements
+        .pending_mail(OWNER, bank.id)
+        .await
+        .expect("pending");
+    let outcomes = services
+        .statements
+        .approve_mail(OWNER, bank.id, pending[0].id, &[])
+        .await
+        .expect("accepted");
+    assert_eq!(outcomes[0].transactions, Some(2));
+    assert_eq!(descriptions(&books).await.len(), 2);
+    assert!(
+        services
+            .statements
+            .pending_mail(OWNER, bank.id)
+            .await
+            .expect("pending")
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn deleting_one_statement_file_restores_rows_from_the_remaining_file() {
+    let books = Books::new();
+    let mut card = account(OWNER, "OneCard");
+    card.account_type = AccountType::CreditCard;
+    card.secrets.passwords = vec!["example".to_owned()];
+    books
+        .repositories
+        .accounts
+        .insert(&card)
+        .await
+        .expect("account");
+    let services = Services::new(
+        books.store.repositories(),
+        Arc::new(networthdb_cards::load().expect("cards")),
+        Arc::new(MailSources::new(None)),
+    );
+    let upload = async |input| services.statements.upload(OWNER, card.id, input).await;
+    let base = upload(csv_statement("2021-08", "2021-08-03,Original CSV,,1,0"))
+        .await
+        .expect("CSV");
+    let format = FileFormat::Pdf;
+    let content = include_bytes!("../../../statements/tests/fixtures/files/onecard.pdf");
+    let pdf = StatementUpload {
+        file_name: "2021-08.pdf".to_owned(),
+        content: content.to_vec(),
+        period: Some("2021-08".to_owned()),
+        opening_balance: None,
+        closing_balance: None,
+        replace_empty_months: Vec::new(),
+    };
+    assert_eq!(
+        upload(pdf.clone()).await.expect("PDF")[0].transactions,
+        Some(5)
+    );
+    assert_eq!(descriptions(&books).await.len(), 5);
+    let id = base[0].statement.id;
+    services
+        .statements
+        .delete_file(OWNER, card.id, id, format, &[])
+        .await
+        .expect("deleted PDF");
+    assert_eq!(descriptions(&books).await, ["Original CSV"]);
+    assert!(
+        services
+            .statements
+            .download(OWNER, card.id, id, FileFormat::Csv)
+            .await
+            .is_ok()
+    );
+    assert!(
+        services
+            .statements
+            .download(OWNER, card.id, id, format)
+            .await
+            .is_err()
+    );
+    assert_eq!(upload(pdf).await.expect("new PDF")[0].transactions, Some(5));
 }
 
 fn csv_statement(period: &str, rows: &str) -> StatementUpload {

@@ -44,6 +44,21 @@ fn month(year: i16, month: i8) -> Option<Period> {
     Some(Period::Month(date(year, month, 1)))
 }
 
+#[test]
+fn supported_banks_have_default_statement_senders() {
+    for bank in BankStatementReader.banks() {
+        let account = account(bank.bank, &[]);
+        assert!(
+            !BankStatementReader
+                .mail_rules(&account)
+                .from_addresses
+                .is_empty(),
+            "{}",
+            bank.bank
+        );
+    }
+}
+
 #[tokio::test]
 async fn reads_a_protected_pdf() {
     let account = account("OneCard", &["other", "example"]);
@@ -105,7 +120,10 @@ async fn reads_a_workbook_from_before_2007() {
     assert_eq!(changes, [-10_000, 20_050]);
     assert_eq!(
         BankStatementReader.mail_rules(&account),
-        MailRules::default()
+        MailRules {
+            from_addresses: vec!["icicibank.com".to_owned(), "icicibank.co.in".to_owned()],
+            ..MailRules::default()
+        }
     );
 }
 

@@ -8,8 +8,7 @@ use crate::domains::accounts::services::AccountService;
 use crate::domains::mail::entities::{MailSource, SourceDraft, SyncJob, SyncReport};
 use crate::domains::mail::matching::MailQuery;
 use crate::domains::mail::repositories::{MailSourceRepository, SyncJobRepository};
-use crate::domains::statements::period::Period;
-use crate::domains::statements::services::{Mailed, StatementService};
+use crate::domains::statements::services::StatementService;
 use crate::ports::clock::Clock;
 use crate::ports::mail_reader::{MailReader, Message};
 use crate::shared::errors::{DomainError, DomainResult};
@@ -134,6 +133,10 @@ impl SyncService {
         let query = MailQuery::new(&account, self.statements.mail_rules(&account), None);
         if query.rules.subjects.is_empty() {
             let message = "Enter the subjects of this account's statement mails first.";
+            return Err(DomainError::validation(message).with_field("mail"));
+        }
+        if query.rules.from_addresses.is_empty() {
+            let message = "Enter the senders of this account's statement mails first.";
             return Err(DomainError::validation(message).with_field("mail"));
         }
         let job = SyncJob::new(user, account.id, self.clock.now());
@@ -277,25 +280,21 @@ impl SyncService {
         message: Message,
     ) -> DomainResult<()> {
         let is_annual = is_annual(&message);
-        let month = message.sent.map(Period::arriving_on);
         for file in message.files {
             let name = file.name.clone();
             let result = self
                 .statements
-                .add_mailed(account, file, is_annual, month)
+                .stage_mailed(account, file, &message.from, message.sent, is_annual)
                 .await;
             match result {
-                Ok(outcomes) => {
-                    for outcome in outcomes {
-                        match outcome {
-                            Mailed::Stored => report.stored += 1,
-                            Mailed::Known => report.known += 1,
-                            Mailed::Other => report.other += 1,
-                        }
-                    }
-                }
+                Ok(Some(true)) => report.pending += 1,
+                Ok(Some(false)) => report.known += 1,
+                Ok(None) => report.other += 1,
                 Err(error) if error.is_internal() => return Err(error),
                 Err(error) => {
+                    if error.code() == "STATEMENT_MAIL_QUEUE_FULL" {
+                        report.skipped += 1;
+                    }
                     let sent = message.sent.map(|day| format!(" of {day}"));
                     let sent = sent.unwrap_or_default();
                     report.warn(format!("{name}{sent}: {error}"));

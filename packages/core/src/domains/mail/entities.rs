@@ -217,6 +217,8 @@ pub struct SyncReport {
     pub matched: u64,
     /// Statement files that are new.
     pub stored: u64,
+    #[serde(default)]
+    pub pending: u64,
     /// Statement files that were there already.
     pub known: u64,
     /// Files that are no statement of this account.

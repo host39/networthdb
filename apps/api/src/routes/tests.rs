@@ -725,7 +725,10 @@ impl Owner {
         let mut card = bank("OneCard");
         card["accountType"] = json!("credit_card");
         card["passwords"] = json!([password]);
-        card["mail"] = json!({ "subjects": ["card bill"] });
+        card["mail"] = json!({
+            "subjects": ["card bill"],
+            "fromAddresses": ["bank.example"],
+        });
         id(&self.client.post("/api/v1/accounts", card).await.ok())
     }
 
@@ -744,6 +747,16 @@ impl Owner {
         let uri = format!("/api/v1/accounts/{account}/statements/sync");
         let job = self.client.post(&uri, json!({})).await.ok();
         self.ended(&id(&job)).await
+    }
+
+    async fn pending_mail(&self, account: &str) -> Value {
+        let uri = format!("/api/v1/accounts/{account}/statements/mail");
+        self.client.get(&uri).await.ok()
+    }
+
+    async fn approve_mail(&self, account: &str, mail: &str) -> TestResponse {
+        let uri = format!("/api/v1/accounts/{account}/statements/mail/{mail}");
+        self.client.post(&uri, json!({})).await
     }
 }
 
@@ -825,26 +838,34 @@ async fn statements_arrive_from_mail_once() {
     assert_eq!(first["status"], "completed", "{first}");
     let report = &first["report"];
     assert_eq!(
-        (&report["found"], &report["stored"]),
+        (&report["found"], &report["pending"]),
         (&json!(1), &json!(1))
     );
-    let uri = format!("/api/v1/accounts/{card}/statements");
-    let statements = owner.client.get(&uri).await.ok();
-    assert_eq!(statements["statements"][0]["period"], "2021-08");
-    assert_eq!(owner.transactions(&card).await, 5);
+    let pending = owner.pending_mail(&card).await;
+    assert_eq!(pending["total"], 1);
+    assert_eq!(pending["items"][0]["sender"], "cards@bank.example");
+    let mail = id(&pending["items"][0]);
+    assert_eq!(owner.transactions(&card).await, 0);
 
     let second = owner.sync_mail(&card).await;
     assert_eq!(second["report"]["found"], 0, "{second}");
     // Changed rules can match mails that were read before.
-    let rules = json!({ "mail": { "subjects": ["bill"] } });
+    let rules = json!({ "mail": { "subjects": ["bill"], "fromAddresses": ["bank.example"] } });
     let account = format!("/api/v1/accounts/{card}");
     owner.client.json("PATCH", &account, rules).await.ok();
     let third = owner.sync_mail(&card).await;
     let report = &third["report"];
     assert_eq!(
-        (&report["known"], &report["stored"]),
+        (&report["known"], &report["pending"]),
         (&json!(1), &json!(0))
     );
+    assert_eq!(owner.pending_mail(&card).await["total"], 1);
+    assert_eq!(owner.transactions(&card).await, 0);
+    assert_eq!(owner.approve_mail(&card, &mail).await.ok()["total"], 1);
+    assert_eq!(owner.pending_mail(&card).await["total"], 0);
+    let uri = format!("/api/v1/accounts/{card}/statements");
+    let statements = owner.client.get(&uri).await.ok();
+    assert_eq!(statements["statements"][0]["period"], "2021-08");
     assert_eq!(owner.transactions(&card).await, 5);
 
     // As a server leaves it that stops in the middle of a job.
@@ -856,12 +877,17 @@ async fn statements_arrive_from_mail_once() {
     let other = owner.sync_mail(&locked).await;
     assert_eq!(owner.ended(&id(&third)).await["status"], "completed");
     assert_eq!(other["status"], "completed");
-    assert_eq!(other["report"]["stored"], 0);
-    let warning = other["report"]["warnings"][0].as_str().expect("a warning");
-    assert!(
-        warning.starts_with("statement.pdf of 2021-09-02: "),
-        "{warning}"
+    assert_eq!(other["report"]["pending"], 1);
+    let pending = owner.pending_mail(&locked).await;
+    let mail = id(&pending["items"][0]);
+    let refused = owner.approve_mail(&locked, &mail).await;
+    assert_eq!(
+        refused.body["error"],
+        "None of the account's passwords opens this file."
     );
+    refused.refused(StatusCode::BAD_REQUEST, "VALIDATION_ERROR");
+    assert_eq!(owner.pending_mail(&locked).await["total"], 1);
+    assert_eq!(owner.transactions(&locked).await, 0);
 
     let cancel = format!("/api/v1/jobs/{}/cancel", id(&other));
     assert_eq!(
@@ -1323,7 +1349,8 @@ async fn the_mcp_tools_follow_jobs_and_scopes() {
     let owner = Owner::new(&server, "owner").await;
     let (_, token) = access_token(&owner.client, json!(["read"])).await;
     let reader = Assistant::new(&server, &token).await;
-    let start = json!({ "id": owner.card("example").await });
+    let card = owner.card("example").await;
+    let start = json!({ "id": card });
     let refused = reader.call("statements_sync", start.clone()).await;
     assert!(refused.is_err(), "{refused:?}");
     let refused = reader.call("tags_create", json!({ "name": "Trip" })).await;
@@ -1337,12 +1364,22 @@ async fn the_mcp_tools_follow_jobs_and_scopes() {
     owner.client.post("/api/v1/sources", source).await.ok();
     let (_, token) = access_token(&owner.client, json!(["read", "write"])).await;
     let assistant = Assistant::new(&server, &token).await;
-    let job = assistant.data("statements_sync", start).await;
+    let job = assistant.data("statements_sync", start.clone()).await;
     let job = json!({ "id": id(&job) });
     let ended = assistant.data("jobs_wait", job.clone()).await;
     assert_eq!(ended["status"], "completed", "{ended}");
     assert_eq!(assistant.data("jobs_get", job).await, ended);
     assert_eq!(assistant.total("jobs_list", json!({})).await, 1);
+    assert_eq!(ended["report"]["pending"], 1);
+    assert_eq!(assistant.total("transactions_list", start.clone()).await, 0);
+
+    let pending = owner.pending_mail(&card).await;
+    let mail = id(&pending["items"][0]);
+    let uri = format!("/api/v1/accounts/{card}/statements/mail/{mail}");
+    let program = owner.client.with_token(token);
+    assert!(!program.post(&uri, json!({})).await.status.is_success());
+    owner.approve_mail(&card, &mail).await.ok();
+    assert_eq!(assistant.total("transactions_list", start).await, 5);
 
     let cards = assistant.total("credit_cards_catalog_list", json!({}));
     assert_eq!(cards.await, 27);

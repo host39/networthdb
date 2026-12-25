@@ -31,4 +31,4 @@ skipped: number,
 /**
  * What needs a look, such as a file that no password opens.
  */
-warnings: Array<string>, };
+warnings: Array<string>, pending: number, };
