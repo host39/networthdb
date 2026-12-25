@@ -6,6 +6,7 @@ mod programs;
 mod ring;
 mod sync;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -66,6 +67,8 @@ struct Account {
     user: UserId,
     client: Client,
     state: RwLock<State>,
+    /// Waits for current requests before discarding the local books.
+    books: RwLock<()>,
 }
 
 #[derive(Clone)]
@@ -110,6 +113,8 @@ struct Memory {
     seen: i64,
     /// The newest key this account actually opened here, even after sign-out.
     key_id: Option<String>,
+    /// Whether a key was successfully written to the system store.
+    has_persisted_key: Option<bool>,
     /// The key was made here, and the server has not said yet that it knows it.
     is_new: bool,
     /// The key of the database, sealed with the key of the account.
@@ -195,6 +200,10 @@ impl Encryption {
 
     fn names(&self) -> JsonFile<Names> {
         JsonFile::new(self.folder.join("names.json"))
+    }
+
+    fn last(&self) -> JsonFile<Uuid> {
+        JsonFile::new(self.folder.join("last.json"))
     }
 
     /// Remembers what the person typed to sign in at `server`.
@@ -300,7 +309,7 @@ impl Encryption {
             return Ok(account);
         }
         let client = Client::new(Arc::clone(&self.remote), server.clone(), token.clone());
-        let last: JsonFile<Uuid> = JsonFile::new(self.folder.join("last.json"));
+        let last = self.last();
         let user = match client.who().await {
             Ok(user) => user,
             // Without the server, the last person goes on where they were.
@@ -324,7 +333,11 @@ impl Encryption {
             // The same person signed in again.
             account.client.set_token(token.clone());
             if let State::Open(open) = &*account.state.read().await {
-                self.remember(user, &open.sync.ring.current, token);
+                if self.remember(user, &open.sync.ring.current, token) {
+                    let mut memory = self.memory(user).read().map_err(folder_failed)?;
+                    memory.has_persisted_key = Some(true);
+                    self.memory(user).write(&memory).map_err(folder_failed)?;
+                }
                 open.sync.kick.notify_one();
             }
             return Ok(Arc::clone(account));
@@ -333,6 +346,7 @@ impl Encryption {
             user,
             client,
             state: RwLock::new(State::Unknown),
+            books: RwLock::default(),
         });
         let before = current.replace(Arc::clone(&account));
         drop(current);
@@ -392,7 +406,7 @@ impl Encryption {
         let header = vault.as_ref().map(|vault| &vault.header);
         if memory.is_new && header.is_none() {
             // The server never got it.
-            self.forget(account.user);
+            self.forget(account.user)?;
             (held, memory) = (None, Memory::default());
         }
         if let Some(header) = header
@@ -416,8 +430,8 @@ impl Encryption {
         }
         match standing(held.as_ref(), memory.seen, header, &retired, has_ended) {
             Ok(Standing::Off) => {
+                self.forget(account.user)?;
                 self.set_state(account, State::Off).await;
-                self.forget(account.user);
             }
             Ok(Standing::Locked) => {
                 memory.seen = memory.seen.max(1);
@@ -445,16 +459,6 @@ impl Encryption {
 
     async fn set_state(&self, account: &Account, state: State) {
         *account.state.write().await = state;
-    }
-
-    fn delete_database(&self, user: UserId) {
-        for file in Store::files(&self.database(user)) {
-            if let Err(error) = std::fs::remove_file(file)
-                && error.kind() != std::io::ErrorKind::NotFound
-            {
-                tracing::warn!(error = %error, "device.store.delete.failed");
-            }
-        }
     }
 
     fn remove_database(&self, user: UserId) -> Answer<()> {
@@ -491,6 +495,9 @@ impl Encryption {
         let user = account.user;
         // The tasks of the one before end first.
         self.set_state(account, State::Unknown).await;
+        if memory.store.is_none() && !memory.is_new && memory.has_persisted_key.is_none() {
+            memory.has_persisted_key = Some(false);
+        }
         let path = self.database(user);
         let key = match &memory.store {
             Some(sealed) => {
@@ -527,6 +534,9 @@ impl Encryption {
         memory.store = Some(ring.seal_here(user.uuid(), &base64url::encode(&key))?);
         store.use_key(&ring.kid()).await?;
         let is_remembered = self.remember(user, &ring.current, &account.client.token());
+        if is_remembered {
+            memory.has_persisted_key = Some(true);
+        }
         self.keep_encrypted(account, &memory)?;
         self.pin_name(account, &ring.kid())?;
 
@@ -591,6 +601,15 @@ impl Encryption {
     ) -> Pin<Box<dyn Future<Output = ()> + Send>> {
         Box::pin(async move {
             let _turn = self.turn.lock().await;
+            if !self
+                .account
+                .read()
+                .await
+                .as_ref()
+                .is_some_and(|active| Arc::ptr_eq(active, &account))
+            {
+                return;
+            }
             tracing::info!(?outcome, "device.encryption.changed");
             let has_ended = outcome == Outcome::Off;
             if let Err(error) = self.look(&account, has_ended).await {
@@ -614,6 +633,7 @@ impl Encryption {
             // Also when it refuses the session: it would still get to read the request.
             Err(error) => return Err(error),
         };
+        let _books = account.books.read().await;
         let state = account.state.read().await.clone();
         match state {
             State::Off => Ok(Err(request)),
@@ -712,10 +732,11 @@ impl Encryption {
         let vault = keys.create(slots, epoch).map_err(|error| refused(&error))?;
         // Remembered first: the vault may exist although the answer gets lost.
         memory.is_new = true;
+        memory.has_persisted_key =
+            Some(self.remember(account.user, &keys, &account.client.token()));
         self.memory(account.user)
             .write(&memory)
             .map_err(folder_failed)?;
-        self.remember(account.user, &keys, &account.client.token());
         if let Err(error) = account.client.create(&vault).await {
             self.set_state(&account, State::Unknown).await;
             return Err(error);
@@ -864,14 +885,14 @@ impl Encryption {
         if !matches!(&*account.state.read().await, State::Unproven) {
             return Err(changed().into());
         }
-        self.forget(account.user);
+        self.forget(account.user)?;
         self.look(&account, false).await
     }
 
     /// Encryption is off, so the server may be believed again.
-    fn forget(&self, user: UserId) {
-        self.delete_books(user, &Memory::default());
-        let mut names = self.names().read().unwrap_or_default();
+    fn forget(&self, user: UserId) -> Answer<()> {
+        self.delete_books(user, &Memory::default())?;
+        let mut names = self.names().read().map_err(folder_failed)?;
         let current = names.current.clone();
         names
             .encrypted
@@ -879,31 +900,37 @@ impl Encryption {
         names
             .key_ids
             .retain(|(name, _)| Some(name) != current.as_ref());
-        let forgotten = self.settled(user).write(&Settled::default());
-        if let Err(error) = forgotten.and_then(|()| self.names().write(&names)) {
-            tracing::warn!(error = %error, "device.memory.write.failed");
-        }
+        self.settled(user).remove().map_err(folder_failed)?;
+        Ok(self.names().write(&names).map_err(folder_failed)?)
     }
 
     /// Deletes the key and the books, and leaves `memory`.
-    fn delete_books(&self, user: UserId, memory: &Memory) {
-        self.secrets.delete(&user.to_string());
-        self.delete_database(user);
-        if let Ok(files) = std::fs::read_dir(&self.folder) {
-            let prefix = format!("{user}.");
-            for entry in files.flatten() {
-                let name = entry.file_name();
-                if name.to_str().is_some_and(|name| {
-                    name.starts_with(&prefix) && name.ends_with(".retired.json")
-                }) && let Err(error) = std::fs::remove_file(entry.path())
-                {
-                    tracing::warn!(error = %error, "device.memory.delete.failed");
-                }
+    fn delete_books(&self, user: UserId, memory: &Memory) -> Answer<()> {
+        let before = self.memory(user).read().map_err(folder_failed)?;
+        let may_have_key = before
+            .has_persisted_key
+            .unwrap_or(before.is_new || before.store.is_some());
+        if !self.secrets.delete(&user.to_string()) && may_have_key {
+            return Err(DomainError::business_rule(
+                "The device could not remove the key from the system secret store. Try again.",
+                "LOCAL_KEY_DELETE_FAILED",
+            )
+            .into());
+        }
+        self.remove_database(user)?;
+        let files = std::fs::read_dir(&self.folder).map_err(folder_failed)?;
+        let prefix = format!("{user}.");
+        for entry in files {
+            let entry = entry.map_err(folder_failed)?;
+            let name = entry.file_name();
+            if name.to_str().is_some_and(|name| {
+                name.starts_with(&prefix)
+                    && (name.ends_with(".retired.json") || name.ends_with(".retired.part"))
+            }) {
+                std::fs::remove_file(entry.path()).map_err(folder_failed)?;
             }
         }
-        if let Err(error) = self.memory(user).write(memory) {
-            tracing::warn!(error = %error, "device.memory.write.failed");
-        }
+        Ok(self.memory(user).write(memory).map_err(folder_failed)?)
     }
 
     /// Replaces the key. The sync seals everything again.
@@ -1094,23 +1121,113 @@ impl Encryption {
         Ok((account, open))
     }
 
-    /// Deletes what this device has of the account: the person signed out.
-    pub async fn sign_out(self: &Arc<Self>) {
+    /// Deletes the last account when signing out and all saved accounts when changing server.
+    pub async fn sign_out(&self, all: bool, discard: bool) -> Answer<()> {
         let _turn = self.turn.lock().await;
-        let Some(account) = self.account.write().await.take() else {
-            return;
+        let account = self.account.read().await.clone();
+        let _books = match &account {
+            Some(account) => Some(account.books.write().await),
+            None => None,
         };
-        self.set_state(&account, State::Unknown).await;
-        // That the account is encrypted stays, so that the next sign-in cannot be told otherwise.
-        let before = self.memory(account.user).read().unwrap_or_default();
-        let memory = Memory {
-            seen: before.seen,
-            key_id: before
-                .key_id
-                .or_else(|| before.store.map(|store| store.kid)),
-            ..Memory::default()
+        let last = self.last().read().map_err(folder_failed)?;
+        let mut users = BTreeSet::new();
+        if let Some(account) = &account {
+            users.insert(account.user.uuid());
+        } else if !last.is_nil() {
+            users.insert(last);
+        }
+        if all {
+            for entry in std::fs::read_dir(&self.folder).map_err(folder_failed)? {
+                let entry = entry.map_err(folder_failed)?;
+                let name = entry.file_name();
+                if let Some((id, _)) = name.to_str().and_then(|name| name.split_once('.'))
+                    && let Ok(user) = id.parse::<Uuid>()
+                {
+                    users.insert(user);
+                }
+            }
+        }
+        let mut kept = Vec::new();
+        for user in users.into_iter().map(UserId::new) {
+            let before = self.memory(user).read().map_err(folder_failed)?;
+            if !discard
+                && self
+                    .may_have_unsent(user, &before, account.as_deref())
+                    .await
+            {
+                return Err(DomainError::business_rule(
+                    "This device may have unsent changes. Confirm that you want to delete its books.",
+                    "LOCAL_CHANGES_UNSENT",
+                )
+                .into());
+            }
+            // Keep the trust history so a later sign-in still checks encryption and the key ID.
+            let memory = Memory {
+                seen: before.seen,
+                key_id: before
+                    .key_id
+                    .or_else(|| before.store.map(|store| store.kid)),
+                ..Memory::default()
+            };
+            kept.push((user, memory));
+        }
+        if let Some(account) = self.account.write().await.take() {
+            self.set_state(&account, State::Unknown).await;
+        }
+        for (user, memory) in kept {
+            self.delete_books(user, &memory)?;
+        }
+        self.last().remove().map_err(folder_failed)?;
+        Ok(())
+    }
+
+    async fn may_have_unsent(
+        &self,
+        user: UserId,
+        memory: &Memory,
+        account: Option<&Account>,
+    ) -> bool {
+        if let Some(account) = account.filter(|account| account.user == user)
+            && let State::Open(open) = &*account.state.read().await
+        {
+            return open
+                .sync
+                .store
+                .standing(&open.sync.ring.kid())
+                .await
+                .map_or(true, |standing| standing.changed > 0);
+        }
+        let path = self.database(user);
+        if !path.try_exists().unwrap_or(true) {
+            return false;
+        }
+        let Some(sealed) = memory.store.as_ref() else {
+            return true;
         };
-        self.delete_books(account.user, &memory);
+        let Some(keys) = self
+            .remembered(user)
+            .and_then(|value| Keys::import(&value.keys).ok())
+        else {
+            return true;
+        };
+        let Ok(ring) = self.ring(user, keys, &[]) else {
+            return true;
+        };
+        let Ok(key) = ring.open_here::<String>(user.uuid(), sealed) else {
+            return true;
+        };
+        let Some(key) = base64url::decode(&key).and_then(|key| StoreKey::try_from(key).ok()) else {
+            return true;
+        };
+        let store = blocking(move || {
+            Store::open(&path, &key, user).map_err(|error| error.domain("device.store.open.failed"))
+        })
+        .await;
+        let Ok(store) = store else { return true };
+        store
+            .standing(&ring.kid())
+            .await
+            .map_or(true, |standing| standing.changed > 0)
     }
 }
 
@@ -1282,6 +1399,7 @@ mod tests {
                 HeaderValue::from_static("Bearer test"),
             ),
             state: RwLock::new(State::Locked),
+            books: RwLock::default(),
         };
         (folder, Arc::new(encryption), Arc::new(account))
     }
@@ -1319,6 +1437,7 @@ mod tests {
             user: UserId::new(Uuid::new_v4()),
             client: account.client.clone(),
             state: RwLock::new(State::Locked),
+            books: RwLock::default(),
         };
         let other_memory = Memory::default();
         assert!(
@@ -1475,5 +1594,73 @@ mod tests {
             .await
             .expect("local standing");
         assert_eq!(standing.changed, 1);
+    }
+
+    fn save_books(encryption: &Encryption, user: UserId, remember_key: bool) {
+        let ring = Ring::new(Keys::generate(&mut OsRandom), &[]);
+        let key = random_key();
+        Store::open(&encryption.database(user), &key, user).expect("a local database");
+        let memory = Memory {
+            seen: 1,
+            key_id: Some(ring.kid()),
+            store: Some(
+                ring.seal_here(user.uuid(), &base64url::encode(&key))
+                    .expect("sealed key"),
+            ),
+            ..Memory::default()
+        };
+        encryption.memory(user).write(&memory).expect("saved books");
+        if remember_key {
+            encryption.remember(
+                user,
+                &ring.current,
+                &HeaderValue::from_static("Bearer expired"),
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn signs_out_the_last_account_even_when_no_session_loaded() {
+        let (_folder, encryption, account) = device();
+        save_books(&encryption, account.user, true);
+        encryption
+            .last()
+            .write(&account.user.uuid())
+            .expect("last account");
+        assert!(encryption.remembered(account.user).is_some());
+
+        encryption
+            .sign_out(false, false)
+            .await
+            .expect("local sign-out");
+        assert!(!encryption.database(account.user).exists());
+        assert!(encryption.remembered(account.user).is_none());
+        let remembered = encryption.memory(account.user).read().expect("memory");
+        assert_eq!(remembered.seen, 1);
+        assert!(remembered.key_id.is_some());
+        assert!(remembered.store.is_none());
+    }
+
+    #[tokio::test]
+    async fn changing_server_checks_each_saved_account_before_deleting() {
+        let (_folder, encryption, account) = device();
+        let other_user = UserId::new(Uuid::new_v4());
+        save_books(&encryption, account.user, true);
+        save_books(&encryption, other_user, false);
+        encryption
+            .last()
+            .write(&account.user.uuid())
+            .expect("last account");
+
+        assert!(encryption.sign_out(true, false).await.is_err());
+        assert!(encryption.database(account.user).exists());
+        assert!(encryption.database(other_user).exists());
+        encryption
+            .sign_out(true, true)
+            .await
+            .expect("confirmed change of server");
+        assert!(!encryption.database(account.user).exists());
+        assert!(!encryption.database(other_user).exists());
+        assert!(encryption.remembered(account.user).is_none());
     }
 }

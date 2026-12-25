@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use axum::body::{Body, Bytes};
-use axum::extract::{FromRequestParts, State as Shared};
+use axum::extract::{FromRequestParts, Query, State as Shared};
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::request::Parts;
-use axum::http::{HeaderValue, Request, Response, StatusCode};
+use axum::http::{HeaderValue, Method, Request, Response, StatusCode, Uri};
 use axum::response::IntoResponse;
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
@@ -38,6 +38,13 @@ const SIGN_IN: [&str; 2] = [
 #[derive(Deserialize)]
 struct Login {
     username: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Leave {
+    #[serde(default)]
+    discard_local_changes: bool,
 }
 
 pub fn router() -> Router<Arc<State>> {
@@ -88,6 +95,16 @@ async fn connect(
                 .into(),
         );
     }
+    let changes_server = state
+        .profile
+        .read()
+        .await
+        .server
+        .as_ref()
+        .is_some_and(|current| current != &server);
+    if changes_server {
+        state.encryption.sign_out(true, false).await?;
+    }
     state
         .remember(Profile {
             server: Some(server),
@@ -96,8 +113,14 @@ async fn connect(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn disconnect(Shared(state): Shared<Arc<State>>) -> Result<StatusCode, DeviceError> {
-    state.encryption.sign_out().await;
+async fn disconnect(
+    Shared(state): Shared<Arc<State>>,
+    Query(leave): Query<Leave>,
+) -> Result<StatusCode, DeviceError> {
+    state
+        .encryption
+        .sign_out(true, leave.discard_local_changes)
+        .await?;
     state.remember(Profile::default()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -292,10 +315,17 @@ impl State {
         answer.unwrap_or_else(IntoResponse::into_response)
     }
 
-    async fn try_answer(&self, request: Request<Bytes>) -> Result<Response<Body>, DeviceError> {
+    async fn try_answer(&self, mut request: Request<Bytes>) -> Result<Response<Body>, DeviceError> {
         let server = self.profile.read().await.server.clone();
         let server = server.ok_or(DeviceError::NoServer)?;
         let path = request.uri().path().to_owned();
+        if path == LOGOUT && request.method() == Method::POST {
+            let discard = request.uri().query() == Some("discardLocalChanges=true");
+            self.encryption.sign_out(false, discard).await?;
+            *request.uri_mut() = Uri::from_static(LOGOUT);
+            let _ = self.remote.send(&server, request).await;
+            return Ok(StatusCode::NO_CONTENT.into_response());
+        }
         let is_books = path.starts_with("/api/v1/") && !path.starts_with("/api/v1/encryption");
         let request = if is_books {
             match self.encryption.handle(&server, request).await? {
@@ -313,10 +343,6 @@ impl State {
         let token = request.headers().get(AUTHORIZATION).cloned();
         let response = self.remote.send(&server, request).await;
         match (path.as_str(), response, token) {
-            (LOGOUT, response, _) => {
-                self.encryption.sign_out().await;
-                response
-            }
             (PERSON, Ok(response), _) if response.status().is_success() => {
                 let (parts, body) = response.into_parts();
                 let body = body.collect().await;
