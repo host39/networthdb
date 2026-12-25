@@ -8,6 +8,8 @@ pub mod health;
 mod tests;
 #[cfg(test)]
 mod tests_device;
+#[cfg(test)]
+mod tests_server_limits;
 
 use std::sync::Arc;
 
