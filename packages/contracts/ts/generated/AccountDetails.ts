@@ -8,6 +8,6 @@ import type { TextRules } from "./TextRules";
  */
 export type AccountDetails = { 
 /**
- * Passwords of the statement files.
+ * Passwords of the statement files, available in a person's session.
  */
-passwords: Array<string>, mail: MailRules | null, statement: TextRules | null, id: string, label: string, accountType: AccountType, bank: string, variant: string | null, openingDate: string, closingDate: string | null, accountNumber: string, hasPasswords: boolean, hasMailSettings: boolean, hasStatementRules: boolean, };
+passwords?: Array<string>, mail: MailRules | null, statement: TextRules | null, id: string, label: string, accountType: AccountType, bank: string, variant: string | null, openingDate: string, closingDate: string | null, accountNumber: string, hasPasswords: boolean, hasMailSettings: boolean, hasStatementRules: boolean, };
