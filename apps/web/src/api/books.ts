@@ -16,6 +16,7 @@ import {
   deletedTransactionsSchema,
   detailsResponseSchema,
   listResponseSchema,
+  mailedStatementSchema,
   mailSourceSchema,
   rangeSummarySchema,
   restoredBackupSchema,
@@ -201,6 +202,32 @@ export const reimportStatement = (
 
 export const deleteStatement = (accountId: string, statementId: string) =>
   send(`${API}/accounts/${accountId}/statements/${statementId}`, { method: "DELETE" });
+
+export const deleteStatementFile = (
+  accountId: string,
+  statementId: string,
+  format: string,
+  months?: string[]
+) =>
+  send(`${API}/accounts/${accountId}/statements/${statementId}/files/${format}`, {
+    method: "DELETE",
+    query: { replaceEmptyMonths: months?.join(",") },
+  });
+
+export const pendingStatements = (accountId: string) =>
+  items(mailedStatementSchema, `/accounts/${accountId}/statements/mail`);
+
+export async function approveMailedStatement(accountId: string, id: string, months?: string[]) {
+  const answer = await request(
+    listResponseSchema(uploadOutcomeSchema),
+    `${API}/accounts/${accountId}/statements/mail/${id}`,
+    { method: "POST", query: { replaceEmptyMonths: months?.join(",") } }
+  );
+  return answer.items;
+}
+
+export const discardMailedStatement = (accountId: string, id: string) =>
+  remove(`/accounts/${accountId}/statements/mail/${id}`);
 
 export const syncAccount = (accountId: string) =>
   details(syncJobSchema, `/accounts/${accountId}/statements/sync`, { method: "POST" });

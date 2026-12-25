@@ -24,6 +24,16 @@ pub struct StatementFile {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, ToSchema)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
+pub struct MailedStatement {
+    pub id: Uuid,
+    pub name: String,
+    pub sender: String,
+    pub sent: Option<Date>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, ToSchema)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
 pub struct Statement {
     pub id: Uuid,
     /// `2024-06`, `2024` or `FY24-2025`.

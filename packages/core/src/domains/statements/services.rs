@@ -9,10 +9,12 @@ use crate::domains::accounts::services::AccountService;
 use crate::domains::ledger::repositories::LedgerChange;
 use crate::domains::ledger::services::{LedgerService, is_transactions_csv, parse_transactions};
 use crate::domains::statements::coverage::Coverage;
-use crate::domains::statements::entities::{FileFormat, SOURCES, Statement, StatementFileInfo};
+use crate::domains::statements::entities::{
+    FileFormat, MailedStatement, SOURCES, Statement, StatementFileInfo,
+};
 use crate::domains::statements::period::{Period, YearLayout, months_in};
 use crate::domains::statements::repositories::{
-    NewStatementFile, StatementChange, StatementRepository,
+    MAIL_FILE_BYTES, NewStatementFile, StatementChange, StatementRepository,
 };
 use crate::ports::clock::Clock;
 use crate::ports::statement_reader::{NamedFile, StatementReader, StatementReading, SupportedBank};
@@ -86,16 +88,6 @@ impl PendingFile {
             size: self.content.len() as u64,
         }
     }
-}
-
-/// What became of a file that came by mail.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Mailed {
-    Stored,
-    /// The statement has a file of this kind.
-    Known,
-    /// It is no statement of the account.
-    Other,
 }
 
 #[derive(Clone)]
@@ -246,7 +238,10 @@ impl StatementService {
         }
         self.add_files(
             &account,
-            before,
+            StatementChange {
+                before,
+                ..StatementChange::default()
+            },
             statements,
             pending,
             &upload.replace_empty_months,
@@ -254,32 +249,100 @@ impl StatementService {
         .await
     }
 
-    /// Stores a file that came by mail, or each one in a ZIP archive, unless it is there already.
-    /// `annual` says that the mail brought the statement of a year. `month` is for a statement that
-    /// does not say its own.
-    pub async fn add_mailed(
+    pub(crate) async fn stage_mailed(
         &self,
         account: &Account,
         file: NamedFile,
+        sender: &str,
+        sent: Option<Date>,
         annual: bool,
-        month: Option<Period>,
-    ) -> DomainResult<Vec<Mailed>> {
-        let files = if extension(&file.name) == "zip" {
-            self.reader.unpack(account, file.content).await?
-        } else {
-            vec![file]
+    ) -> DomainResult<Option<bool>> {
+        let is_zip = extension(&file.name) == "zip";
+        if !is_zip {
+            upload_format(&file.name)?;
+            if transactions_text(&file.content).is_some() {
+                return Ok(None);
+            }
+        }
+        if file.content.is_empty() || file.content.len() > MAIL_FILE_BYTES {
+            return Err(
+                DomainError::validation("The attachment exceeds the supported size.")
+                    .with_field("file"),
+            );
+        }
+        if file.name.len() > 255 || sender.len() > 320 {
+            return Err(DomainError::validation(
+                "The mail attachment could not be identified.",
+            ));
+        }
+        let candidate = MailedStatement {
+            id: Uuid::now_v7(),
+            name: file.name,
+            sender: sender.to_owned(),
+            sent,
+            annual,
+            month: sent.map(Period::arriving_on),
         };
-        let before = self.statements.list(account.user_id, account.id).await?;
+        let digest = self.reader.file_digest(&file.content);
+        self.statements
+            .stage_mail(account.user_id, account.id, candidate, digest, file.content)
+            .await
+            .map(Some)
+    }
+
+    pub async fn pending_mail(
+        &self,
+        user: UserId,
+        account: Uuid,
+    ) -> DomainResult<Vec<MailedStatement>> {
+        self.accounts.get(user, account).await?;
+        self.statements.pending_mail(user, account).await
+    }
+
+    pub async fn discard_mail(&self, user: UserId, account: Uuid, id: Uuid) -> DomainResult<()> {
+        self.accounts.get(user, account).await?;
+        if self.statements.discard_mail(user, account, id).await? {
+            Ok(())
+        } else {
+            Err(DomainError::not_found("MailedStatement", id.to_string()))
+        }
+    }
+
+    pub async fn approve_mail(
+        &self,
+        user: UserId,
+        account: Uuid,
+        id: Uuid,
+        replace_empty_months: &[Date],
+    ) -> DomainResult<Vec<UploadOutcome>> {
+        let account = self.accounts.get(user, account).await?;
+        account.check_has_statements()?;
+        let (mail, content) = self
+            .statements
+            .mailed_file(user, account.id, id)
+            .await?
+            .ok_or_else(|| DomainError::not_found("MailedStatement", id.to_string()))?;
+        let files = if extension(&mail.name) == "zip" {
+            self.reader.unpack(&account, content).await?
+        } else {
+            vec![NamedFile {
+                name: mail.name,
+                content,
+            }]
+        };
+        let before = self.statements.list(user, account.id).await?;
         let mut statements = before.clone();
-        let mut results = Vec::new();
         let mut pending = Vec::new();
+        let mut known = false;
         for file in files {
             let format = upload_format(&file.name)?;
+            if transactions_text(&file.content).is_some() {
+                continue;
+            }
             let reading = self
-                .read(account, format, annual, file.content.clone())
+                .read(&account, format, mail.annual, file.content.clone())
                 .await?;
             let Some(reading) = reading.filter(|reading| !reading.foreign) else {
-                results.push(Mailed::Other);
                 continue;
             };
             let has_values = !reading.rows.is_empty()
@@ -287,33 +350,39 @@ impl StatementService {
                 || reading.closing_balance.is_some();
             let period = reading
                 .period
-                .or(month.filter(|_| has_values && !annual))
+                .or(mail.month.filter(|_| has_values && !mail.annual))
                 .ok_or_else(|| {
                     no_period("This file does not say its period. Upload it yourself.")
                 })?;
-            let index = self.place(account, &mut statements, period);
+            let index = self.place(&account, &mut statements, period);
             let statement = &mut statements[index];
             if statement.has(format) {
-                results.push(Mailed::Known);
+                known = true;
                 continue;
             }
             statement.describe(&reading, format);
-            let reading = if period.is_annual() == annual {
+            let reading = if period.is_annual() == mail.annual {
                 Some(reading)
             } else {
-                self.read(account, format, period.is_annual(), file.content.clone())
+                self.read(&account, format, period.is_annual(), file.content.clone())
                     .await?
             };
             let file = PendingFile::new(index, format, file.content, reading);
             statement.files.push(file.info());
             pending.push(file);
-            results.push(Mailed::Stored);
         }
-        if !pending.is_empty() {
-            self.add_files(account, before, statements, pending, &[])
-                .await?;
+        if pending.is_empty() && !known {
+            return Err(DomainError::validation(
+                "This mail has no readable statement for this account.",
+            ));
         }
-        Ok(results)
+        let edit = StatementChange {
+            before,
+            approve: Some(id),
+            ..StatementChange::default()
+        };
+        self.add_files(&account, edit, statements, pending, replace_empty_months)
+            .await
     }
 
     /// Reads the transactions of a stored statement again, in place of those it brought before.
@@ -327,10 +396,7 @@ impl StatementService {
         let account = self.accounts.get(user, account).await?;
         let before = self.statements.list(user, account.id).await?;
         let mut statements = before.clone();
-        let index = statements
-            .iter()
-            .position(|statement| statement.id == id)
-            .ok_or_else(|| DomainError::not_found("Statement", id.to_string()))?;
+        let index = statement_index(&statements, id)?;
         let (_, reading) = self
             .transactions(&account, index, &statements[index], &[])
             .await?
@@ -360,11 +426,79 @@ impl StatementService {
     pub async fn delete(&self, user: UserId, account: Uuid, id: Uuid) -> DomainResult<()> {
         let account = self.accounts.get(user, account).await?;
         let before = self.statements.list(user, account.id).await?;
+        let index = statement_index(&before, id)?;
+        self.delete_period(&account, before, index).await
+    }
+
+    /// Discards one format. Other files stay available and the ledger can fall back to them.
+    pub async fn delete_file(
+        &self,
+        user: UserId,
+        account: Uuid,
+        id: Uuid,
+        format: FileFormat,
+        replace_empty_months: &[Date],
+    ) -> DomainResult<()> {
+        let account = self.accounts.get(user, account).await?;
+        let before = self.statements.list(user, account.id).await?;
+        let index = statement_index(&before, id)?;
+        if !before[index].has(format) {
+            return Err(DomainError::not_found("StatementFile", id.to_string()));
+        }
+        if before[index].files.len() == 1 {
+            return self.delete_period(&account, before, index).await;
+        }
         let mut statements = before.clone();
-        let index = statements
-            .iter()
-            .position(|statement| statement.id == id)
-            .ok_or_else(|| DomainError::not_found("Statement", id.to_string()))?;
+        let statement = &mut statements[index];
+        statement.files.retain(|file| file.format != format);
+        let source = self.transactions(&account, index, statement, &[]).await?;
+        let mut change = StatementChange {
+            before,
+            remove_file: Some((id, format)),
+            ..StatementChange::default()
+        };
+        let outranks_removed = source.as_ref().is_some_and(|(source, reading)| {
+            !reading.rows.is_empty()
+                && SOURCES
+                    .iter()
+                    .take_while(|candidate| **candidate != format)
+                    .any(|candidate| candidate == source)
+        });
+        let mut replacements = BTreeMap::new();
+        if !outranks_removed {
+            statement.range = statement.period.range();
+            statement.approximate = !statement.period.is_annual();
+            statement.annual_months = None;
+            statement.opening_balance = None;
+            statement.closing_balance = None;
+            let reading = if let Some((source, reading)) = source {
+                statement.describe(&reading, source);
+                reading
+            } else {
+                StatementReading::default()
+            };
+            change.metadata.push(statement.clone());
+            replacements.insert(index, reading);
+        }
+        self.commit(
+            &account,
+            change,
+            &mut statements,
+            Vec::new(),
+            replacements,
+            replace_empty_months,
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn delete_period(
+        &self,
+        account: &Account,
+        before: Vec<Statement>,
+        index: usize,
+    ) -> DomainResult<()> {
+        let mut statements = before.clone();
         let removed = statements.remove(index);
         let change = StatementChange {
             before,
@@ -372,11 +506,11 @@ impl StatementService {
                 remove_import: removed.import_id,
                 ..LedgerChange::default()
             }],
-            remove: Some(id),
+            remove: Some(removed.id),
             ..StatementChange::default()
         };
         self.commit(
-            &account,
+            account,
             change,
             &mut statements,
             Vec::new(),
@@ -418,7 +552,7 @@ impl StatementService {
     async fn add_files(
         &self,
         account: &Account,
-        before: Vec<Statement>,
+        edit: StatementChange,
         mut statements: Vec<Statement>,
         mut pending: Vec<PendingFile>,
         replace_empty_months: &[Date],
@@ -440,10 +574,7 @@ impl StatementService {
         let mut counts = self
             .commit(
                 account,
-                StatementChange {
-                    before,
-                    ..StatementChange::default()
-                },
+                edit,
                 &mut statements,
                 pending,
                 replacements,
@@ -667,7 +798,7 @@ impl StatementService {
                 }
             }
             statement.annual_months = Some(months.into_iter().collect());
-            edit.coverage.push(statement.clone());
+            edit.metadata.push(statement.clone());
         }
         Ok(())
     }
@@ -795,6 +926,13 @@ impl StatementService {
             .find(|statement| statement.id == id)
             .ok_or_else(|| DomainError::not_found("Statement", id.to_string()))
     }
+}
+
+fn statement_index(statements: &[Statement], id: Uuid) -> DomainResult<usize> {
+    statements
+        .iter()
+        .position(|statement| statement.id == id)
+        .ok_or_else(|| DomainError::not_found("Statement", id.to_string()))
 }
 
 fn represented_months(reading: &StatementReading) -> BTreeSet<Date> {

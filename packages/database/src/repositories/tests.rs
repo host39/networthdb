@@ -19,7 +19,7 @@ use networthdb_core::domains::mail::entities::{
     ImapSettings, JobStatus, MailSource, SettingsDraft, SourceDraft, SourceSettings, SyncJob,
 };
 use networthdb_core::domains::mail::repositories::{MailSourceRepository, SyncJobRepository};
-use networthdb_core::domains::statements::entities::{FileFormat, Statement};
+use networthdb_core::domains::statements::entities::{FileFormat, MailedStatement, Statement};
 use networthdb_core::domains::statements::repositories::{
     NewStatementFile, StatementChange, StatementRepository,
 };
@@ -166,6 +166,90 @@ async fn finish_seal_checks_the_records_after_a_takeover() {
         Phase::Sealed
     );
     assert!(accounts.list(user).await.expect("list").is_empty());
+    database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn statement_mail_waits_sealed_for_its_owner() {
+    let database = TestDatabase::migrated().await;
+    let accounts = SqlxAccountRepository::new(database.pool.clone(), secrets());
+    let statements = SqlxStatementRepository::new(database.pool.clone(), secrets());
+    let user = database.user("owner").await;
+    let other = database.user("other").await;
+    let bank = account(user, "Kotak");
+    accounts.insert(&bank).await.expect("account");
+    let mail = MailedStatement {
+        id: Uuid::now_v7(),
+        name: "test-statement.pdf".to_owned(),
+        sender: "statement@bank.example".to_owned(),
+        sent: None,
+        annual: false,
+        month: None,
+    };
+    let content = b"private attachment".to_vec();
+    let stage = async || {
+        statements
+            .stage_mail(user, bank.id, mail.clone(), [4; 32], content.clone())
+            .await
+    };
+    assert!(stage().await.expect("staged"));
+    assert!(!stage().await.expect("duplicate"));
+    assert_eq!(
+        statements.pending_mail(user, bank.id).await.expect("list"),
+        [mail.clone()]
+    );
+    assert!(
+        statements
+            .pending_mail(other, bank.id)
+            .await
+            .expect("not the owner")
+            .is_empty()
+    );
+    assert!(
+        statements
+            .mailed_file(other, bank.id, mail.id)
+            .await
+            .expect("not the owner")
+            .is_none()
+    );
+    assert!(
+        !statements
+            .discard_mail(other, bank.id, mail.id)
+            .await
+            .expect("not the owner")
+    );
+    assert_eq!(
+        statements
+            .mailed_file(user, bank.id, mail.id)
+            .await
+            .expect("opens"),
+        Some((mail.clone(), content.clone()))
+    );
+    let (info, sealed): (Vec<u8>, Vec<u8>) =
+        sqlx::query_as("SELECT info, content FROM statement_mail")
+            .fetch_one(&database.pool)
+            .await
+            .expect("sealed");
+    assert!(
+        !info
+            .windows(mail.sender.len())
+            .any(|part| part == mail.sender.as_bytes())
+    );
+    assert!(!sealed.windows(content.len()).any(|part| part == content));
+    assert!(
+        statements
+            .discard_mail(user, bank.id, mail.id)
+            .await
+            .expect("discarded")
+    );
+    assert!(
+        statements
+            .list(user, bank.id)
+            .await
+            .expect("list")
+            .is_empty()
+    );
     database.drop().await;
 }
 

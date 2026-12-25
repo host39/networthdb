@@ -77,6 +77,24 @@ pub const SCHEMA_TABLES: &[TableDoc] = &[
         }],
     },
     TableDoc {
+        name: "statement_mail",
+        summary: "Mail attachments awaiting statement review",
+        omitted_columns: &[
+            OmittedColumn {
+                name: "info",
+                reason: SEALED,
+            },
+            OmittedColumn {
+                name: "content",
+                reason: SEALED,
+            },
+            OmittedColumn {
+                name: "digest",
+                reason: "A fingerprint of a private attachment",
+            },
+        ],
+    },
+    TableDoc {
         name: "mail_sources",
         summary: "Mailboxes with statements",
         omitted_columns: &[OmittedColumn {

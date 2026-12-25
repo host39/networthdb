@@ -38,6 +38,17 @@ pub struct StatementFileInfo {
     pub size: u64,
 }
 
+/// A mail attachment awaiting approval on the device or server that fetched it.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct MailedStatement {
+    pub id: Uuid,
+    pub name: String,
+    pub sender: String,
+    pub sent: Option<Date>,
+    pub annual: bool,
+    pub month: Option<Period>,
+}
+
 /// One period of an account, with the files that the owner has for it.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

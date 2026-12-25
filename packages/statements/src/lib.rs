@@ -20,6 +20,7 @@ use networthdb_core::ports::statement_reader::{
 };
 use networthdb_core::shared::dates::DateRange;
 use networthdb_core::{DomainError, DomainResult};
+use sha2::{Digest, Sha256};
 
 #[cfg(target_os = "linux")]
 pub use crate::worker::{STATEMENT_WORKER_ARG, enable_statement_worker, run_statement_worker};
@@ -51,15 +52,39 @@ impl StatementReader for BankStatementReader {
     }
 
     fn mail_rules(&self, account: &Account) -> MailRules {
-        let Some(variant) = card(account) else {
-            return MailRules::default();
+        let domains = match account.bank.trim().to_ascii_lowercase().as_str() {
+            "axis" => &["axisbank.com"][..],
+            "bob" => &["bankofbaroda.in", "bobcard.co.in"],
+            "csb" => &["csb.co.in"],
+            "federal" => &["federalbank.co.in"],
+            "hdfc" => &["hdfcbank.com", "hdfcbank.net"],
+            "icici" => &["icicibank.com", "icicibank.co.in"],
+            "idfc" => &["idfcfirstbank.com"],
+            "indusind" => &["indusind.com"],
+            "kotak" => &["kotak.com", "kotakbank.com"],
+            "onecard" => &["getonecard.app"],
+            "pnb" => &["pnb.co.in", "pnbcard.in"],
+            "sbi" => &["sbicard.com", "sbi.co.in"],
+            "yes" => &["yesbank.in"],
+            _ => &[],
         };
         let texts = |values: &[&str]| values.iter().map(|value| (*value).to_owned()).collect();
+        let from_addresses = texts(domains);
+        let Some(variant) = card(account) else {
+            return MailRules {
+                from_addresses,
+                ..MailRules::default()
+            };
+        };
         MailRules {
             subjects: texts(variant.mail_subjects),
             body_contains: texts(variant.mail_body),
-            from_addresses: Vec::new(),
+            from_addresses,
         }
+    }
+
+    fn file_digest(&self, content: &[u8]) -> [u8; 32] {
+        Sha256::digest(content).into()
     }
 
     async fn read(

@@ -68,6 +68,11 @@ export const accountQuery = (id: string) =>
   queryOptions({ queryKey: ["accounts", id], queryFn: () => books.getAccount(id) });
 export const statementsQuery = (id: string) =>
   queryOptions({ queryKey: ["statements", id], queryFn: () => books.getStatements(id) });
+export const pendingStatementsQuery = (id: string) =>
+  queryOptions({
+    queryKey: ["statements", id, "mail"],
+    queryFn: () => books.pendingStatements(id),
+  });
 export const summaryQuery = (id: string, range: Range) =>
   queryOptions({
     queryKey: ["transactions", "summary", id, range],
