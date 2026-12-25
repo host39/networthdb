@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use jiff::Timestamp;
 use jiff::civil::Date;
 use uuid::Uuid;
 
@@ -188,13 +189,16 @@ impl LedgerService {
         id: Uuid,
         input: TransactionInput,
     ) -> DomainResult<Transaction> {
-        let mut updated = self.updated(user, account, vec![(id, input)]).await?;
+        let mut updated = self.updated(user, account, vec![(id, input, None)]).await?;
         let change = LedgerChange {
             update: updated.clone(),
             ..LedgerChange::default()
         };
         self.ledger.apply(user, change).await?;
-        updated.pop().ok_or_else(|| missing(id))
+        updated
+            .pop()
+            .map(|(item, _)| item)
+            .ok_or_else(|| missing(id))
     }
 
     /// Updates all of `items` or none.
@@ -202,10 +206,10 @@ impl LedgerService {
         &self,
         user: UserId,
         account: Uuid,
-        items: Vec<(Uuid, TransactionInput)>,
+        items: Vec<(Uuid, TransactionInput, Option<Timestamp>)>,
     ) -> DomainResult<usize> {
         check_ids(
-            items.iter().map(|(id, _)| *id),
+            items.iter().map(|(id, _, _)| *id),
             "Each transaction can only be updated once.",
         )?;
         let update = self.updated(user, account, items).await?;
@@ -223,17 +227,22 @@ impl LedgerService {
         &self,
         user: UserId,
         account: Uuid,
-        ids: Vec<Uuid>,
+        items: Vec<(Uuid, Option<Timestamp>)>,
     ) -> DomainResult<usize> {
+        let ids: Vec<_> = items.iter().map(|(id, _)| *id).collect();
         check_ids(
             ids.iter().copied(),
             "Each transaction can only be deleted once.",
         )?;
         self.accounts.get(user, account).await?;
-        self.existing(user, account, &ids).await?;
+        let existing = self.existing(user, account, &ids).await?;
+        let delete = items
+            .into_iter()
+            .map(|(id, expected)| check_version(&existing[&id], expected).map(|seen| (id, seen)))
+            .collect::<DomainResult<_>>()?;
         let count = ids.len();
         let change = LedgerChange {
-            delete: ids,
+            delete,
             ..LedgerChange::default()
         };
         self.ledger.apply(user, change).await?;
@@ -339,19 +348,20 @@ impl LedgerService {
         &self,
         user: UserId,
         account: Uuid,
-        items: Vec<(Uuid, TransactionInput)>,
-    ) -> DomainResult<Vec<Transaction>> {
+        items: Vec<(Uuid, TransactionInput, Option<Timestamp>)>,
+    ) -> DomainResult<Vec<(Transaction, Timestamp)>> {
         let context = self.context(user).await?;
         context.accounts.require(account)?;
-        let ids: Vec<Uuid> = items.iter().map(|(id, _)| *id).collect();
+        let ids: Vec<Uuid> = items.iter().map(|(id, _, _)| *id).collect();
         let existing = self.existing(user, account, &ids).await?;
         let now = self.clock.now();
         items
             .into_iter()
-            .map(|(id, input)| {
-                check(&context, &input)?;
+            .map(|(id, input, expected)| {
                 let transaction = existing.get(&id).ok_or_else(|| missing(id))?;
-                transaction.updated(input, now)
+                let seen = check_version(transaction, expected)?;
+                check(&context, &input)?;
+                Ok((transaction.updated(input, now)?, seen))
             })
             .collect()
     }
@@ -376,6 +386,16 @@ impl LedgerService {
             None => Ok(found),
         }
     }
+}
+
+fn check_version(item: &Transaction, expected: Option<Timestamp>) -> DomainResult<Timestamp> {
+    if expected.is_some_and(|expected| expected != item.updated_at) {
+        return Err(DomainError::business_rule(
+            "Something changed in the meantime. Load it again and retry.",
+            "STALE",
+        ));
+    }
+    Ok(item.updated_at)
 }
 
 fn check(context: &RuleContext, input: &TransactionInput) -> DomainResult<()> {

@@ -106,6 +106,7 @@ export function applyEdit(
   edit: BulkEdit
 ): TransactionUpdate {
   const update = transactionUpdate(transaction);
+  update.updatedAt = transaction.updatedAt;
   update.tagIds = editTags(update.tagIds, edit.tags);
   update.description = editText(update.description, edit.description);
   if (edit.category !== undefined) {

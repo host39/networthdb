@@ -243,12 +243,26 @@ impl LedgerRepository for SqlxLedgerRepository {
             }
         }
         if !change.delete.is_empty() {
-            sqlx::query("DELETE FROM transactions WHERE user_id = $1 AND id = ANY($2)")
-                .bind(user.uuid())
-                .bind(&change.delete)
-                .execute(&mut *transaction)
-                .await
-                .map_err(failed(key))?;
+            let ids: Vec<_> = change.delete.iter().map(|(id, _)| *id).collect();
+            let seen: Vec<_> = change
+                .delete
+                .iter()
+                .map(|(_, seen)| seen.to_sqlx())
+                .collect();
+            let deleted = sqlx::query(
+                "DELETE FROM transactions USING unnest($2::uuid[], $3::timestamptz[]) AS seen(id, updated_at)
+                 WHERE user_id = $1 AND transactions.id = seen.id
+                   AND transactions.updated_at = seen.updated_at",
+            )
+            .bind(user.uuid())
+            .bind(ids)
+            .bind(seen)
+            .execute(&mut *transaction)
+            .await
+            .map_err(failed(key))?;
+            if deleted.rows_affected() != change.delete.len() as u64 {
+                return Err(stale());
+            }
         }
         if let Some(id) = change.synced_statement {
             sqlx::query(
@@ -374,10 +388,9 @@ pub(super) async fn insert_import(
 /// Binds `$1` to `$12`: one array per column of `items`.
 macro_rules! bind_columns {
     ($query:expr, $items:expr) => {{
-        let items: &[Transaction] = $items;
         macro_rules! column {
             ($item:ident => $value:expr) => {
-                items.iter().map(|$item| $value).collect::<Vec<_>>()
+                ($items).map(|$item| $value).collect::<Vec<_>>()
             };
         }
         $query
@@ -409,18 +422,18 @@ pub(super) async fn insert(
            $5::uuid[], $6::uuid[], $7::uuid[], $8::uuid[], $9::uuid[], $10::uuid[], $11::text[],
            $12::text[])",
     );
-    bind_columns!(query, items)
+    bind_columns!(query, items.iter())
         .bind(user.uuid())
         .execute(&mut *connection)
         .await?;
-    insert_tags(connection, user, items).await
+    insert_tags(connection, user, items.iter()).await
 }
 
 /// Returns how many of `items` still exist.
 async fn update(
     connection: &mut PgConnection,
     user: UserId,
-    items: &[Transaction],
+    items: &[(Transaction, jiff::Timestamp)],
 ) -> sqlx::Result<u64> {
     let query = sqlx::query(
         "UPDATE transactions SET updated_at = new.updated_at, amount = new.amount, date = new.date,
@@ -428,31 +441,38 @@ async fn update(
            destination_account_id = new.destination_account_id, category_id = new.category_id,
            subcategory_id = new.subcategory_id, description = new.description, ref_no = new.ref_no
          FROM unnest($1::timestamptz[], $2::timestamptz[], $3::bigint[], $4::date[], $5::uuid[],
-           $6::uuid[], $7::uuid[], $8::uuid[], $9::uuid[], $10::uuid[], $11::text[], $12::text[])
+           $6::uuid[], $7::uuid[], $8::uuid[], $9::uuid[], $10::uuid[], $11::text[], $12::text[],
+           $14::timestamptz[])
            AS new (created_at, updated_at, amount, date, id, source_account_id,
-             destination_account_id, category_id, subcategory_id, import_id, description, ref_no)
-         WHERE transactions.id = new.id AND transactions.user_id = $13",
+             destination_account_id, category_id, subcategory_id, import_id, description, ref_no, seen)
+         WHERE transactions.id = new.id AND transactions.user_id = $13
+           AND transactions.updated_at = new.seen",
     );
-    let result = bind_columns!(query, items)
+    let rows = || items.iter().map(|(item, _)| item);
+    let seen: Vec<_> = items.iter().map(|(_, seen)| seen.to_sqlx()).collect();
+    let result = bind_columns!(query, rows())
         .bind(user.uuid())
+        .bind(seen)
         .execute(&mut *connection)
         .await?;
+    if result.rows_affected() != items.len() as u64 {
+        return Ok(result.rows_affected());
+    }
     sqlx::query("DELETE FROM transaction_tags WHERE user_id = $1 AND transaction_id = ANY($2)")
         .bind(user.uuid())
-        .bind(items.iter().map(|item| item.id).collect::<Vec<_>>())
+        .bind(rows().map(|item| item.id).collect::<Vec<_>>())
         .execute(&mut *connection)
         .await?;
-    insert_tags(connection, user, items).await?;
+    insert_tags(connection, user, rows()).await?;
     Ok(result.rows_affected())
 }
 
-async fn insert_tags(
+async fn insert_tags<'a>(
     connection: &mut PgConnection,
     user: UserId,
-    items: &[Transaction],
+    items: impl Iterator<Item = &'a Transaction>,
 ) -> sqlx::Result<()> {
     let (transactions, tags): (Vec<Uuid>, Vec<Uuid>) = items
-        .iter()
         .flat_map(|item| item.values.tag_ids.iter().map(|tag| (item.id, *tag)))
         .unzip();
     if tags.is_empty() {

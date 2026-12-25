@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use jiff::Timestamp;
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
@@ -68,6 +70,8 @@ pub struct TransactionUpdate {
     pub id: Uuid,
     #[serde(flatten)]
     pub values: TransactionInput,
+    // The version shown to the person before the edit.
+    pub updated_at: Option<Timestamp>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, ToSchema)]
@@ -89,6 +93,8 @@ pub struct UpdatedTransactions {
 #[serde(rename_all = "camelCase")]
 pub struct DeleteTransactionsRequest {
     pub ids: Vec<Uuid>,
+    // The versions shown to the person before the deletion.
+    pub versions: Option<BTreeMap<Uuid, Timestamp>>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, ToSchema)]
