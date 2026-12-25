@@ -58,7 +58,7 @@ export function Shell({ children }: { children: ReactNode }) {
     () => ({
       openSearch: () => setOpened("search"),
       openHelp: () => setOpened("help"),
-      leave: async () => ((await hasUnsent()) ? setOpened("leave") : endSession()),
+      leave: async () => ((await hasUnsent()) ? setOpened("leave") : signOut()),
     }),
     []
   );
@@ -110,12 +110,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <Toasts />
       {opened === "help" && <HelpDialog onClose={close} />}
       {opened === "leave" && (
-        <ConfirmDialog
-          title="Sign Out Now?"
-          action="Sign Out"
-          onConfirm={endSession}
-          onClose={close}
-        >
+        <ConfirmDialog title="Sign Out Now?" action="Sign Out" onConfirm={signOut} onClose={close}>
           The server does not have your last changes yet. Signing out deletes them with everything
           else on this device.
         </ConfirmDialog>
@@ -245,11 +240,6 @@ function PhoneMenu({ user }: { user?: UserResponse }) {
 /** An encrypted account keeps changes on the device until the server has them. */
 async function hasUnsent(): Promise<boolean> {
   return (await queryClient.fetchQuery({ ...encryptionQuery, staleTime: 0 })).unsent > 0;
-}
-
-async function endSession(): Promise<void> {
-  await signOut();
-  queryClient.clear();
 }
 
 function MenuItems({ onChosen, phone }: { onChosen: () => void; phone?: boolean }) {
