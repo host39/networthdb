@@ -28,7 +28,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["deb"],
     "category": "Finance",
     "shortDescription": "Your accounts, statements and net worth",
     "longDescription": "NetworthDB for Linux: sign in to your own NetworthDB server. An encrypted account is opened, searched and calculated on this device.",
