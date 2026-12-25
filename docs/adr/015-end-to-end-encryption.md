@@ -19,7 +19,7 @@ ADR-007 protects a stolen database, but not against whoever runs the server or h
 - The web app shows an encrypted account a page that links to the apps.
 - The server refuses plaintext for an encrypted account on every route, access tokens included.
 - Turning on and off runs in phases, with one complete copy of the books at every moment ([sync](../sync.md)). Any device can take over what another one left unfinished.
-- An AI client reaches the books through the Linux app, on the loopback address with a token of its own ([MCP server](../mcp.md#encrypted-accounts)).
+- An AI client reaches the books through a Unix socket in the Linux app's private directory, with a token of its own ([MCP server](../mcp.md#encrypted-accounts)).
 
 ## A Server That Lies
 

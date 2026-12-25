@@ -1,9 +1,11 @@
 //! Lets a program on this computer, such as the MCP server (`docs/mcp.md`), use the books of an
-//! encrypted account. It speaks the API of the server, on the loopback address only.
+//! encrypted account. It speaks the server's API on a socket in the user's private app folder.
 
+use std::fs::File;
 use std::io;
-use std::net::{Ipv4Addr, SocketAddr};
-use std::time::Duration;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::FileTypeExt;
+use std::path::{Path, PathBuf};
 
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
@@ -11,6 +13,9 @@ use axum::http::header::{AUTHORIZATION, HOST, ORIGIN};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
+use hyper::server::conn::http1;
+use hyper_util::rt::TokioIo;
+use hyper_util::service::TowerToHyperService;
 use networthdb_contracts::{ErrorResponse, ProgramAccess};
 use networthdb_middleware::Caller;
 use networthdb_routes::Books;
@@ -18,17 +23,16 @@ use rsauth::base64url;
 use rsauth::vault::{OsRandom, Random};
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
-use tokio::net::TcpListener;
+use tokio::net::UnixListener;
 use tokio::sync::oneshot;
+use tokio::task::{JoinHandle, JoinSet};
+use url::Url;
 
 use crate::encryption::sync::Sync;
 use crate::error::DeviceError;
 
-/// Always the same one, since it is in the settings of the program.
-const PORT: u16 = 47_821;
-const TRIES: usize = 20;
-const PAUSE: Duration = Duration::from_millis(25);
-const PREFIX: &str = "networthdb_app_";
+const SOCKET: &str = "program.sock";
+const PREFIX: &str = "networthdb_socket_";
 
 /// What a program needs to get in. The device keeps it sealed with the key of the account.
 #[derive(Clone, Deserialize, Serialize)]
@@ -46,46 +50,115 @@ impl Pass {
             token: format!("{PREFIX}{}", base64url::encode(&secret)),
         }
     }
-}
 
-pub fn url() -> String {
-    format!("http://127.0.0.1:{PORT}")
+    /// Tokens copied for a loopback listener may have been disclosed before updating the app.
+    pub fn use_socket(self) -> Self {
+        if self.token.starts_with(PREFIX) {
+            self
+        } else {
+            Self::new(self.access)
+        }
+    }
 }
 
 /// Answers programs until it is dropped. Open connections end with it, so that a token that was
 /// taken back is of no more use.
-pub struct Listener(#[expect(dead_code, reason = "its end is the signal")] oneshot::Sender<()>);
+pub struct Listener {
+    path: PathBuf,
+    close: Option<oneshot::Sender<()>>,
+    server: Option<JoinHandle<()>>,
+}
 
 impl Listener {
-    pub async fn start(pass: Pass, sync: Sync, books: Books) -> Result<Self, DeviceError> {
-        let listener = bind()
-            .await
-            .map_err(|error| DeviceError::ProgramsUnavailable(error.to_string()))?;
-        let app = router(pass, sync, books);
-        let (sender, dropped) = oneshot::channel::<()>();
-        tokio::spawn(async move {
-            let end = async {
-                let _ = dropped.await;
-            };
-            let server = axum::serve(listener, app).with_graceful_shutdown(end);
-            if let Err(error) = server.await {
-                tracing::warn!(error = %error, "device.programs.stopped");
-            }
-        });
-        Ok(Self(sender))
+    pub fn start(folder: &Path, pass: Pass, sync: Sync, books: Books) -> io::Result<Self> {
+        let listener = bind(folder)?;
+        let (close, dropped) = oneshot::channel();
+        let server = tokio::spawn(serve(listener, router(pass, sync, books), dropped));
+        Ok(Self {
+            path: folder.join(SOCKET),
+            close: Some(close),
+            server: Some(server),
+        })
+    }
+
+    pub fn url(&self) -> Result<String, DeviceError> {
+        if self.server.as_ref().is_some_and(JoinHandle::is_finished) {
+            return Err(DeviceError::ProgramsUnavailable(
+                "the socket has stopped listening".to_owned(),
+            ));
+        }
+        let file = Url::from_file_path(&self.path).map_err(|()| {
+            DeviceError::ProgramsUnavailable("the socket needs an absolute path".to_owned())
+        })?;
+        Ok(format!("unix{}", &file.as_str()["file".len()..]))
+    }
+
+    pub async fn stop(mut self) {
+        self.close.take();
+        if let Some(server) = self.server.take() {
+            let _ = server.await;
+        }
     }
 }
 
-/// The listener before this one may need a moment to let go of the address.
-async fn bind() -> io::Result<TcpListener> {
-    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, PORT));
-    for _ in 0..TRIES {
-        if let Ok(listener) = TcpListener::bind(address).await {
-            return Ok(listener);
+impl Drop for Listener {
+    fn drop(&mut self) {
+        self.close.take();
+        if let Some(server) = &self.server {
+            server.abort();
         }
-        tokio::time::sleep(PAUSE).await;
+        if let Err(error) = std::fs::remove_file(&self.path)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            tracing::warn!(error = %error, "device.programs.socket-remove.failed");
+        }
     }
-    TcpListener::bind(address).await
+}
+
+fn bind(folder: &Path) -> io::Result<UnixListener> {
+    // The address passed to the kernel has at most 107 bytes, even if the data directory is long.
+    let directory = File::open(folder)?;
+    let short = PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd())).join(SOCKET);
+    match UnixListener::bind(&short) {
+        Err(error) if error.kind() == io::ErrorKind::AddrInUse => {
+            let path = folder.join(SOCKET);
+            if !std::fs::symlink_metadata(&path)?.file_type().is_socket() {
+                return Err(error);
+            }
+            match std::os::unix::net::UnixStream::connect(&short) {
+                Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
+                    std::fs::remove_file(path)?;
+                    UnixListener::bind(short)
+                }
+                _ => Err(error),
+            }
+        }
+        result => result,
+    }
+}
+
+async fn serve(listener: UnixListener, app: Router, mut dropped: oneshot::Receiver<()>) {
+    let mut connections = JoinSet::new();
+    loop {
+        tokio::select! {
+            biased;
+            _ = &mut dropped => break,
+            _ = connections.join_next(), if !connections.is_empty() => {},
+            accepted = listener.accept() => match accepted {
+                Ok((stream, _)) => {
+                    let service = TowerToHyperService::new(app.clone());
+                    connections.spawn(async move {
+                        let _ = http1::Builder::new().serve_connection(TokioIo::new(stream), service).await;
+                    });
+                }
+                Err(error) => {
+                    tracing::warn!(error = %error, "device.programs.stopped");
+                    break;
+                }
+            },
+        }
+    }
+    connections.shutdown().await;
 }
 
 fn router(pass: Pass, sync: Sync, books: Books) -> Router {
@@ -127,8 +200,7 @@ fn admit(pass: &Pass, request: &Request) -> Result<(), Box<Response>> {
         value.and_then(|value| value.to_str().ok()).unwrap_or("")
     };
     // A page in a browser never gets in, not even one whose name points to this address.
-    let hosts = [format!("127.0.0.1:{PORT}"), format!("localhost:{PORT}")];
-    let is_here = hosts.iter().any(|host| host == header(HOST));
+    let is_here = header(HOST) == "localhost";
     if !is_here || request.headers().contains_key(ORIGIN) {
         return Err(refuse(StatusCode::FORBIDDEN, "Not allowed.", "FORBIDDEN"));
     }
@@ -142,4 +214,63 @@ fn admit(pass: &Pass, request: &Request) -> Result<(), Box<Response>> {
         return Err(refuse(StatusCode::FORBIDDEN, text, "SCOPE_MISSING"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use axum::routing::get;
+    use tempfile::TempDir;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::UnixStream;
+
+    #[tokio::test]
+    async fn connects_at_long_paths_and_replaces_a_stale_socket() {
+        let temp = TempDir::new().expect("a temporary folder");
+        let folders = temp.path().join("x".repeat(120));
+        std::fs::create_dir(&folders).expect("a long path");
+        drop(bind(&folders).expect("the long path binds"));
+        let listener = bind(&folders).expect("the stale socket is replaced");
+        let folder = File::open(&folders).expect("a directory file descriptor");
+        let address = format!("/proc/self/fd/{}/{}", folder.as_raw_fd(), SOCKET);
+        let stream = UnixStream::connect(address)
+            .await
+            .expect("the socket accepts");
+        let (_, _) = listener.accept().await.expect("a connection");
+        drop(stream);
+    }
+
+    #[tokio::test]
+    async fn closing_the_listener_cancels_active_requests() {
+        let temp = TempDir::new().expect("a temporary folder");
+        let listener = bind(temp.path()).expect("a socket");
+        let (reported, received) = oneshot::channel();
+        let reported = std::sync::Arc::new(tokio::sync::Mutex::new(Some(reported)));
+        let app = Router::new().route(
+            "/wait",
+            get(move || async move {
+                if let Some(reported) = reported.lock().await.take() {
+                    let _ = reported.send(());
+                }
+                std::future::pending::<()>().await;
+            }),
+        );
+        let (close, dropped) = oneshot::channel();
+        let server = tokio::spawn(serve(listener, app, dropped));
+        let mut connection = UnixStream::connect(temp.path().join(SOCKET))
+            .await
+            .expect("connect");
+        connection
+            .write_all(b"GET /wait HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .await
+            .expect("request");
+        received.await.expect("request reached the app");
+        drop(close);
+        server.await.expect("server stopped");
+        assert_eq!(
+            connection.read(&mut [0]).await.expect("connection closed"),
+            0
+        );
+    }
 }
