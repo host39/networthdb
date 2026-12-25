@@ -12,7 +12,7 @@ use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
 use networthdb_contracts::{ErrorResponse, ProgramAccess};
-use networthdb_middleware::Caller;
+use networthdb_middleware::{Caller, ProgramCaller};
 use networthdb_routes::Books;
 use rsauth::base64url;
 use rsauth::vault::{OsRandom, Random};
@@ -114,6 +114,7 @@ async fn check(
         Err(error) => return DeviceError::from(error).into_response(),
     }
     request.extensions_mut().insert(Caller(sync.user));
+    request.extensions_mut().insert(ProgramCaller);
     next.run(request).await
 }
 

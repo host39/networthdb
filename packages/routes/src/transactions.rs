@@ -48,6 +48,7 @@ struct TransactionsQuery {
     /// With `to`.
     from: Option<Date>,
     to: Option<Date>,
+    today: Option<Date>,
     /// Part of the description.
     word: Option<String>,
     category_id: Option<Uuid>,
@@ -289,7 +290,10 @@ async fn range_summary(
     QueryParams(query): QueryParams<TransactionsQuery>,
 ) -> Result<Json<DetailsResponse<RangeSummary>>, HttpError> {
     let ledger = &state.services.ledger;
-    let summary = ledger.summary(user, account, query.filter()?).await?;
+    let today = state.today(query.today);
+    let summary = ledger
+        .summary(user, account, query.filter()?, today)
+        .await?;
     Ok(details(RangeSummary {
         from: summary.range.from,
         to: summary.range.to,

@@ -1,13 +1,14 @@
-use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::{Extension, Json};
+use jiff::civil::Date;
 use networthdb_contracts::{
     AccountDetails, AccountListItem, AccountType, CreateAccountRequest, DetailsResponse,
     ErrorResponse, ListResponse, SystemAccount, UpdateAccountRequest,
 };
 use networthdb_core::domains::accounts::entities::{self, Account, AccountDraft, AccountSecrets};
 use networthdb_core::domains::accounts::services::{AccountListQuery, AccountSort, AccountStatus};
-use networthdb_middleware::{Caller, HttpError, JsonBody, PathParams, QueryParams};
+use networthdb_middleware::{Caller, HttpError, JsonBody, PathParams, ProgramCaller, QueryParams};
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -54,6 +55,7 @@ enum Direction {
 #[into_params(parameter_in = Query)]
 #[serde(rename_all = "camelCase")]
 struct AccountsQuery {
+    today: Option<Date>,
     account_type: Option<AccountType>,
     #[serde(default)]
     status: Status,
@@ -81,6 +83,7 @@ async fn list_accounts(
     Caller(user): Caller,
     QueryParams(query): QueryParams<AccountsQuery>,
 ) -> Result<Json<ListResponse<AccountListItem>>, HttpError> {
+    let today = state.today(query.today);
     let query = AccountListQuery {
         account_type: query.account_type.map(core_type),
         status: match query.status {
@@ -96,7 +99,7 @@ async fn list_accounts(
         },
         descending: query.direction == Direction::Desc,
     };
-    let accounts = state.services.accounts.list(user, &query).await?;
+    let accounts = state.services.accounts.list(user, &query, today).await?;
     let items = accounts.into_iter().map(|item| AccountListItem {
         account: summary(&item.account),
         current_balance: item.current_balance,
@@ -144,6 +147,7 @@ async fn system_accounts(
 async fn create_account(
     State(state): State<Books>,
     Caller(user): Caller,
+    program: Option<Extension<ProgramCaller>>,
     JsonBody(body): JsonBody<CreateAccountRequest>,
 ) -> Result<(StatusCode, Json<DetailsResponse<AccountDetails>>), HttpError> {
     let draft = AccountDraft {
@@ -160,7 +164,10 @@ async fn create_account(
         },
     };
     let account = state.services.accounts.create(user, draft).await?;
-    Ok((StatusCode::CREATED, details(full(account))))
+    Ok((
+        StatusCode::CREATED,
+        details(full(account, program.is_none())),
+    ))
 }
 
 #[utoipa::path(
@@ -177,10 +184,11 @@ async fn create_account(
 async fn get_account(
     State(state): State<Books>,
     Caller(user): Caller,
+    program: Option<Extension<ProgramCaller>>,
     PathParams(id): PathParams<Uuid>,
 ) -> Result<Json<DetailsResponse<AccountDetails>>, HttpError> {
     let account = state.services.accounts.get(user, id).await?;
-    Ok(details(full(account)))
+    Ok(details(full(account, program.is_none())))
 }
 
 #[utoipa::path(
@@ -198,6 +206,7 @@ async fn get_account(
 async fn update_account(
     State(state): State<Books>,
     Caller(user): Caller,
+    program: Option<Extension<ProgramCaller>>,
     PathParams(id): PathParams<Uuid>,
     JsonBody(body): JsonBody<UpdateAccountRequest>,
 ) -> Result<Json<DetailsResponse<AccountDetails>>, HttpError> {
@@ -217,7 +226,7 @@ async fn update_account(
         );
     };
     let account = state.services.accounts.update(user, id, change).await?;
-    Ok(details(full(account)))
+    Ok(details(full(account, program.is_none())))
 }
 
 #[utoipa::path(
@@ -263,10 +272,10 @@ fn summary(account: &Account) -> networthdb_contracts::Account {
     }
 }
 
-fn full(account: Account) -> AccountDetails {
+fn full(account: Account, show_passwords: bool) -> AccountDetails {
     AccountDetails {
         account: summary(&account),
-        passwords: account.secrets.passwords,
+        passwords: show_passwords.then_some(account.secrets.passwords),
         mail: account
             .secrets
             .mail

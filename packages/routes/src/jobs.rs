@@ -1,12 +1,14 @@
 //! Works off the background jobs. The queue is in the database, so what a restart cuts off runs
 //! again. Only one server may run on a database at a time.
 
+use std::future::{Future, pending};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use networthdb_core::DomainResult;
 use networthdb_core::domains::mail::entities::SyncJob;
 use networthdb_core::domains::mail::services::SyncService;
+use networthdb_core::{DomainError, DomainResult, UserId};
 use tokio::sync::Notify;
 use tokio::task::JoinSet;
 
@@ -14,10 +16,16 @@ const AT_ONCE: usize = 4;
 /// How long to wait when the database does not answer.
 const RETRY: Duration = Duration::from_secs(60);
 const MAX_JOB_TIME: Duration = Duration::from_secs(5 * 60);
+const OWNER_CHECK_INTERVAL: Duration = Duration::from_secs(5);
+
+type OwnerCheck =
+    dyn Fn(UserId) -> Pin<Box<dyn Future<Output = DomainResult<bool>> + Send>> + Send + Sync;
+
 #[derive(Clone)]
 pub struct JobRunner {
     service: SyncService,
     wake: Arc<Notify>,
+    owner_check: Option<Arc<OwnerCheck>>,
 }
 
 impl JobRunner {
@@ -25,7 +33,17 @@ impl JobRunner {
         Self {
             service,
             wake: Arc::new(Notify::new()),
+            owner_check: None,
         }
+    }
+
+    pub fn with_owner_check<F, Fut>(mut self, check: F) -> Self
+    where
+        F: Fn(UserId) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = DomainResult<bool>> + Send + 'static,
+    {
+        self.owner_check = Some(Arc::new(move |user| Box::pin(check(user))));
+        self
     }
 
     /// Tells the runner about a new job.
@@ -73,9 +91,33 @@ impl JobRunner {
 
     async fn run_job(&self, job: SyncJob) -> DomainResult<()> {
         let (user, id) = (job.user_id, job.id);
-        match tokio::time::timeout(MAX_JOB_TIME, self.service.run(job)).await {
-            Ok(result) => result,
-            Err(_) => self.service.time_out(user, id).await,
+        if let Some(check) = &self.owner_check {
+            let active = check_owner(check, user).await;
+            if !matches!(active, Ok(true)) {
+                self.service.cancel(user, id).await?;
+                return active.map(|_| ());
+            }
+        }
+        tokio::select! {
+            biased;
+            stopped = self.owner_stopped(user) => {
+                self.service.cancel(user, id).await?;
+                stopped
+            }
+            () = tokio::time::sleep(MAX_JOB_TIME) => self.service.time_out(user, id).await,
+            finished = self.service.run(job) => finished,
+        }
+    }
+
+    async fn owner_stopped(&self, user: UserId) -> DomainResult<()> {
+        let Some(check) = &self.owner_check else {
+            return pending().await;
+        };
+        loop {
+            tokio::time::sleep(OWNER_CHECK_INTERVAL).await;
+            if !check_owner(check, user).await? {
+                return Ok(());
+            }
         }
     }
 
@@ -84,4 +126,10 @@ impl JobRunner {
             tracing::warn!(error = %error, "api.jobs.purge.failed");
         }
     }
+}
+
+async fn check_owner(check: &Arc<OwnerCheck>, user: UserId) -> DomainResult<bool> {
+    tokio::time::timeout(OWNER_CHECK_INTERVAL, check(user))
+        .await
+        .map_err(|error| DomainError::internal("api.jobs.owner.check.failed", error))?
 }

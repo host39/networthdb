@@ -235,7 +235,7 @@ export const textRulesSchema = z.object({
 }) satisfies z.ZodType<TextRules>;
 
 export const accountDetailsSchema = accountSchema.extend({
-  passwords: z.array(z.string()),
+  passwords: z.array(z.string()).optional(),
   mail: mailRulesSchema.nullable(),
   statement: textRulesSchema.nullable(),
   id: z.string(),

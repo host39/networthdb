@@ -98,12 +98,12 @@ impl LedgerService {
         user: UserId,
         account: Uuid,
         filter: TransactionFilter,
+        today: Date,
     ) -> DomainResult<RangeSummary> {
         self.accounts.get(user, account).await?;
         let range = match filter.range {
             Some(range) => range,
             None => {
-                let today = self.clock.today();
                 let first = self.ledger.first_date(user, Some(account)).await?;
                 DateRange {
                     from: first.unwrap_or(today).min(today),

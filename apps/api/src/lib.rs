@@ -11,9 +11,9 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::middleware::from_fn;
-use networthdb_core::SecretBox;
 use networthdb_core::domains::cards::services::CardService;
 use networthdb_core::domains::encryption::services::EncryptionService;
+use networthdb_core::{DomainError, SecretBox};
 use networthdb_database::DbPool;
 use networthdb_database::repositories::{
     SqlxAccountRepository, SqlxBackupRepository, SqlxDashboardRepository, SqlxLedgerRepository,
@@ -65,8 +65,17 @@ pub fn create_app(dependencies: AppDependencies) -> (Router, JobRunner) {
         Arc::new(cards),
         Arc::new(MailSources::new(config.thunderbird)),
     );
-    let books = Books::new(services);
-    let jobs = books.jobs.clone();
+    let books = Books::new(services).with_time_zone(config.program_time_zone);
+    let auth_service = Arc::clone(auth.service());
+    let jobs = books.jobs.clone().with_owner_check(move |user| {
+        let auth = Arc::clone(&auth_service);
+        async move {
+            auth.user(rsauth::UserId::from(user.uuid()))
+                .await
+                .map(|user| user.is_some_and(|user| user.is_active()))
+                .map_err(|error| DomainError::internal("api.jobs.owner.check.failed", error))
+        }
+    });
 
     let encryption = Encryption {
         books,

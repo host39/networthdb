@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
 use networthdb_backup::EncryptedZip;
 use networthdb_core::domains::accounts::repositories::AccountRepository;
 use networthdb_core::domains::accounts::services::AccountService;
@@ -32,6 +34,7 @@ pub struct Books {
     pub services: Arc<Services>,
     pub jobs: JobRunner,
     upload_dir: Option<Arc<Path>>,
+    time_zone: TimeZone,
 }
 
 impl Books {
@@ -41,6 +44,7 @@ impl Books {
             jobs: JobRunner::new(services.sync.clone()),
             services: Arc::new(services),
             upload_dir: None,
+            time_zone: TimeZone::UTC,
         }
     }
 
@@ -51,6 +55,15 @@ impl Books {
 
     pub(crate) fn upload_dir(&self) -> Option<&Path> {
         self.upload_dir.as_deref()
+    }
+
+    pub fn with_time_zone(mut self, time_zone: TimeZone) -> Self {
+        self.time_zone = time_zone;
+        self
+    }
+
+    pub(crate) fn today(&self, date: Option<Date>) -> Date {
+        date.unwrap_or_else(|| SystemClock.now().to_zoned(self.time_zone.clone()).date())
     }
 }
 
@@ -123,7 +136,6 @@ impl Services {
                 Arc::clone(&repositories.ledger),
                 accounts.clone(),
                 taxonomy.clone(),
-                Arc::clone(&clock),
             ),
             rules: RuleService::new(
                 repositories.rules,

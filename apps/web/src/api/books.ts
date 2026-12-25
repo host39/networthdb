@@ -40,6 +40,7 @@ import {
   uploadOutcomeSchema,
 } from "@networthdb/contracts";
 import { type Query, request, send } from "@web/api/client";
+import { today } from "@web/utils/dates";
 import type { Range } from "@web/utils/period";
 import { z } from "zod";
 
@@ -70,7 +71,8 @@ async function items<T extends z.ZodType>(schema: T, path: string, query?: Query
 
 const remove = (path: string) => send(`${API}${path}`, { method: "DELETE" });
 
-export const listAccounts = () => items(accountListItemSchema, "/accounts", { status: "all" });
+export const listAccounts = () =>
+  items(accountListItemSchema, "/accounts", { status: "all", today: today() });
 export const listSystemAccounts = () => items(systemAccountSchema, "/accounts/system");
 export const listBanks = () => items(supportedBankSchema, "/accounts/banks");
 export const getAccount = (id: string) => details(accountDetailsSchema, `/accounts/${id}`);
@@ -148,7 +150,9 @@ export async function deleteTransactions(
 }
 
 export const getSummary = (accountId: string, range: Range) =>
-  details(rangeSummarySchema, `${ledger(accountId)}/summary`, { query: range });
+  details(rangeSummarySchema, `${ledger(accountId)}/summary`, {
+    query: { ...range, today: today() },
+  });
 export const getBalance = async (accountId: string, on: string) =>
   (await details(balanceSchema, `${ledger(accountId)}/balance`, { query: { on } })).balance;
 
@@ -185,7 +189,7 @@ export const listJobs = () => items(syncJobSchema, "/jobs");
 export const cancelJob = (id: string) => send(`${API}/jobs/${id}/cancel`, { method: "POST" });
 
 export const getDashboard = (range: Range) =>
-  details(dashboardSchema, "/dashboard", { query: range });
+  details(dashboardSchema, "/dashboard", { query: { ...range, today: today() } });
 
 export const listCategories = () => items(categorySchema, "/categories");
 export const createCategory = (name: string, parentId?: string) =>
