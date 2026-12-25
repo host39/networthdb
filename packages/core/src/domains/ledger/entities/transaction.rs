@@ -129,9 +129,15 @@ impl Transaction {
     pub fn updated(&self, values: TransactionInput, now: Timestamp) -> DomainResult<Self> {
         Ok(Self {
             values: values.checked()?,
-            updated_at: now,
+            updated_at: Self::next_update(self.updated_at, now),
             ..self.clone()
         })
+    }
+
+    /// Keep a distinct version at the precision both stores support.
+    pub fn next_update(previous: Timestamp, now: Timestamp) -> Timestamp {
+        let next = Timestamp::from_microsecond(previous.as_microsecond().saturating_add(1));
+        now.max(next.unwrap_or(previous))
     }
 }
 

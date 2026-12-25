@@ -193,6 +193,7 @@ impl RuleService {
         };
         let mut change = LedgerChange::default();
         for transaction in transactions {
+            let seen = transaction.updated_at;
             let before = transaction.values.clone();
             let mut walked = rules.walk(transaction, &context);
             for warning in walked.warnings {
@@ -217,11 +218,11 @@ impl RuleService {
                 .map_or(Some(before.date), |date| Some(date.min(before.date)));
             if walked.deleted {
                 report.deleted += 1;
-                change.delete.push(walked.transaction.id);
+                change.delete.push((walked.transaction.id, seen));
             } else if before != *after {
                 report.mutated += 1;
-                walked.transaction.updated_at = now;
-                change.update.push(walked.transaction);
+                walked.transaction.updated_at = Transaction::next_update(seen, now);
+                change.update.push((walked.transaction, seen));
             }
         }
         if !dry_run {

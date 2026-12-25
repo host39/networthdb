@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use async_trait::async_trait;
+use jiff::Timestamp;
 use jiff::civil::Date;
 use uuid::Uuid;
 
@@ -43,8 +44,8 @@ pub struct LedgerChange {
     pub remove_import: Option<Uuid>,
     pub add_import: Option<TransactionImport>,
     pub insert: Vec<Transaction>,
-    pub update: Vec<Transaction>,
-    pub delete: Vec<Uuid>,
+    pub update: Vec<(Transaction, Timestamp)>,
+    pub delete: Vec<(Uuid, Timestamp)>,
     /// The statement whose transactions `add_import` holds (or that has none).
     pub synced_statement: Option<Uuid>,
 }

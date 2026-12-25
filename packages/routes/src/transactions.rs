@@ -233,7 +233,7 @@ async fn update_batch(
     JsonBody(body): JsonBody<UpdateTransactionsRequest>,
 ) -> Result<Json<DetailsResponse<UpdatedTransactions>>, HttpError> {
     let items = body.items.into_iter();
-    let items = items.map(|item| (item.id, core_input(item.values)));
+    let items = items.map(|item| (item.id, core_input(item.values), item.updated_at));
     let ledger = &state.services.ledger;
     let updated = ledger.update_many(user, account, items.collect()).await?;
     Ok(details(UpdatedTransactions {
@@ -260,7 +260,12 @@ async fn delete_batch(
     JsonBody(body): JsonBody<DeleteTransactionsRequest>,
 ) -> Result<Json<DetailsResponse<DeletedTransactions>>, HttpError> {
     let ledger = &state.services.ledger;
-    let deleted = ledger.delete_many(user, account, body.ids).await?;
+    let versions = body.versions.unwrap_or_default();
+    let items = body
+        .ids
+        .into_iter()
+        .map(|id| (id, versions.get(&id).copied()));
+    let deleted = ledger.delete_many(user, account, items.collect()).await?;
     Ok(details(DeletedTransactions {
         deleted: deleted as u64,
     }))
@@ -358,7 +363,7 @@ async fn delete_transaction(
     PathParams((account, id)): PathParams<(Uuid, Uuid)>,
 ) -> Result<StatusCode, HttpError> {
     let ledger = &state.services.ledger;
-    ledger.delete_many(user, account, vec![id]).await?;
+    ledger.delete_many(user, account, vec![(id, None)]).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
