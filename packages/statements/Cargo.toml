@@ -22,7 +22,6 @@ networthdb-core = { workspace = true }
 regex = { workspace = true }
 sha2 = "0.11.3"
 tokio = { workspace = true }
-# 9.10 is younger than the seven-day cooldown (docs/dependency-updates.md).
 zip = { workspace = true }
 
 [dev-dependencies]
