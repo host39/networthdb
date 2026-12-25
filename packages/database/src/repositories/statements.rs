@@ -3,15 +3,16 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use jiff_sqlx::{Date, Timestamp, ToSqlx};
+use networthdb_core::domains::accounts::entities::Account;
 use networthdb_core::domains::statements::entities::{FileFormat, Statement, StatementFileInfo};
-use networthdb_core::domains::statements::repositories::StatementRepository;
+use networthdb_core::domains::statements::repositories::{StatementChange, StatementRepository};
 use networthdb_core::shared::dates::DateRange;
 use networthdb_core::{DomainError, DomainResult, SecretBox, UserId};
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
 use crate::DbPool;
-use crate::repositories::{failed, seal_context, unreadable};
+use crate::repositories::{failed, ledger, seal_context, stale, unreadable};
 
 #[derive(Clone)]
 pub struct SqlxStatementRepository {
@@ -86,6 +87,22 @@ impl SqlxStatementRepository {
         .execute(connection)
         .await;
         Ok(inserted.map(|_| ()))
+    }
+
+    async fn save_file(
+        &self,
+        connection: &mut PgConnection,
+        statement: &Statement,
+        format: FileFormat,
+        content: &[u8],
+    ) -> DomainResult<()> {
+        let key = "database.statements.add-file.failed";
+        write_statement(connection, SAVE, statement)
+            .await
+            .map_err(file_failed(key))?;
+        self.insert_file(connection, statement, format, content)
+            .await?
+            .map_err(file_failed(key))
     }
 }
 
@@ -167,21 +184,50 @@ fn context(user: UserId, statement: Uuid, format: FileFormat) -> String {
     seal_context(&column, user, statement)
 }
 
+async fn lock_account(
+    connection: &mut PgConnection,
+    user: UserId,
+    account: Uuid,
+) -> DomainResult<Timestamp> {
+    sqlx::query_scalar(
+        "SELECT updated_at FROM accounts WHERE user_id = $1 AND id = $2 FOR NO KEY UPDATE",
+    )
+    .bind(user.uuid())
+    .bind(account)
+    .fetch_optional(connection)
+    .await
+    .map_err(failed("database.statements.lock-account.failed"))?
+    .ok_or_else(stale)
+}
+
+async fn list(
+    connection: &mut PgConnection,
+    user: UserId,
+    account: Uuid,
+    lock: bool,
+) -> DomainResult<Vec<Statement>> {
+    let sql = if lock {
+        "SELECT * FROM statements WHERE user_id = $1 AND account_id = $2
+         ORDER BY period_start, period FOR UPDATE"
+    } else {
+        "SELECT * FROM statements WHERE user_id = $1 AND account_id = $2
+         ORDER BY period_start, period"
+    };
+    let rows: Vec<StatementRow> = sqlx::query_as(sql)
+        .bind(user.uuid())
+        .bind(account)
+        .fetch_all(&mut *connection)
+        .await
+        .map_err(failed("database.statements.list.failed"))?;
+    with_files(connection, user, rows).await
+}
+
 #[async_trait]
 impl StatementRepository for SqlxStatementRepository {
     async fn list(&self, user: UserId, account: Uuid) -> DomainResult<Vec<Statement>> {
         let key = "database.statements.list.failed";
         let mut connection = self.pool.acquire().await.map_err(failed(key))?;
-        let rows: Vec<StatementRow> = sqlx::query_as(
-            "SELECT * FROM statements WHERE user_id = $1 AND account_id = $2
-             ORDER BY period_start, period",
-        )
-        .bind(user.uuid())
-        .bind(account)
-        .fetch_all(&mut *connection)
-        .await
-        .map_err(failed(key))?;
-        with_files(&mut connection, user, rows).await
+        list(&mut connection, user, account, false).await
     }
 
     async fn add_file(
@@ -192,12 +238,36 @@ impl StatementRepository for SqlxStatementRepository {
     ) -> DomainResult<()> {
         let key = "database.statements.add-file.failed";
         let mut transaction = self.pool.begin().await.map_err(failed(key))?;
-        write_statement(&mut transaction, SAVE, statement)
-            .await
-            .map_err(file_failed(key))?;
-        self.insert_file(&mut transaction, statement, format, content)
+        lock_account(&mut transaction, statement.user_id, statement.account_id).await?;
+        self.save_file(&mut transaction, statement, format, content)
+            .await?;
+        transaction.commit().await.map_err(failed(key))
+    }
+
+    async fn apply(&self, account: &Account, change: StatementChange) -> DomainResult<()> {
+        let key = "database.statements.apply.failed";
+        let mut transaction = self.pool.begin().await.map_err(failed(key))?;
+        let user = account.user_id;
+        if lock_account(&mut transaction, user, account.id)
             .await?
-            .map_err(file_failed(key))?;
+            .to_jiff()
+            != account.updated_at
+            || list(&mut transaction, user, account.id, true).await? != change.before
+        {
+            return Err(stale());
+        }
+        for file in change.files {
+            self.save_file(
+                &mut transaction,
+                &file.statement,
+                file.format,
+                &file.content,
+            )
+            .await?;
+        }
+        for change in &change.ledger {
+            ledger::apply(&mut transaction, user, change).await?;
+        }
         transaction.commit().await.map_err(failed(key))
     }
 
