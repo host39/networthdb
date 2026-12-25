@@ -2909,6 +2909,7 @@ name = "networthdb-dca"
 version = "0.0.0"
 dependencies = [
  "networthdb-native",
+ "networthdb-statements",
  "serde_json",
  "tauri",
  "tauri-build",
@@ -3035,6 +3036,9 @@ dependencies = [
  "jiff",
  "networthdb-core",
  "regex",
+ "rustix",
+ "serde",
+ "serde_json",
  "sha2",
  "tokio",
  "zip",

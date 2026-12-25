@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
 
 use crate::domains::accounts::entities::{Account, MailRules};
 use crate::domains::ledger::services::CsvRow;
@@ -17,7 +18,7 @@ pub struct SupportedBank {
 }
 
 /// What a statement says about itself.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct StatementReading {
     pub period: Option<Period>,
     pub range: Option<DateRange>,

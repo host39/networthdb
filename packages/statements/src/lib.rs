@@ -9,6 +9,8 @@ mod pdf;
 mod tables;
 mod text;
 mod workbook;
+#[cfg(target_os = "linux")]
+mod worker;
 
 use async_trait::async_trait;
 use networthdb_core::domains::accounts::entities::{Account, AccountType, MailRules};
@@ -18,6 +20,9 @@ use networthdb_core::ports::statement_reader::{
 };
 use networthdb_core::shared::dates::DateRange;
 use networthdb_core::{DomainError, DomainResult};
+
+#[cfg(target_os = "linux")]
+pub use crate::worker::{STATEMENT_WORKER_ARG, enable_statement_worker, run_statement_worker};
 
 use crate::banks::{ACCOUNT_BANKS, Parsed, VARIANTS, Variant};
 use crate::error::FileError;
@@ -69,24 +74,44 @@ impl StatementReader for BankStatementReader {
         if card.is_none() && account.account_type != AccountType::Bank {
             return Ok(None);
         }
-        let owner = Owner::new(card, account);
+        let owner = Owner::new(account);
         let passwords = account.secrets.passwords.clone();
-        blocking(move || {
-            let Some((parsed, text)) = parse(card, format, annual, &content, &passwords)? else {
-                return Ok(None);
-            };
-            Ok(Some(StatementReading {
-                foreign: !owner.is_named_in(&text),
-                ..reading(parsed)
-            }))
-        })
-        .await
+        #[cfg(target_os = "linux")]
+        if let Some(executable) = worker::executable() {
+            return worker::read(executable, card, format, annual, owner, passwords, content)
+                .await
+                .map_err(DomainError::from);
+        }
+        blocking(move || read_statement(card, format, annual, &content, &passwords, &owner)).await
     }
 
     async fn unpack(&self, account: &Account, content: Vec<u8>) -> DomainResult<Vec<NamedFile>> {
         let passwords = account.secrets.passwords.clone();
+        #[cfg(target_os = "linux")]
+        if let Some(executable) = worker::executable() {
+            return worker::unpack(executable, passwords, content)
+                .await
+                .map_err(DomainError::from);
+        }
         blocking(move || archive::members(&content, &passwords)).await
     }
+}
+
+fn read_statement(
+    card: Option<&Variant>,
+    format: FileFormat,
+    annual: bool,
+    content: &[u8],
+    passwords: &[String],
+    owner: &Owner,
+) -> Result<Option<StatementReading>, FileError> {
+    let Some((parsed, text)) = parse(card, format, annual, content, passwords)? else {
+        return Ok(None);
+    };
+    Ok(Some(StatementReading {
+        foreign: !owner.is_named_in(card, &text),
+        ..reading(parsed)
+    }))
 }
 
 /// Runs `work` where it does not hold up other requests. A file that makes it panic is broken.

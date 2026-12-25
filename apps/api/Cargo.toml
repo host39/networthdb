@@ -38,6 +38,9 @@ utoipa-axum = { workspace = true }
 utoipa-swagger-ui = { workspace = true, optional = true }
 uuid = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+networthdb-statements = { workspace = true }
+
 [dev-dependencies]
 networthdb-backup = { workspace = true }
 base64 = { workspace = true }
