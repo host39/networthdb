@@ -4,11 +4,11 @@ The desktop app: the shared shell ([`packages/native`](../../packages/native/REA
 
 | Command | What it does |
 | --- | --- |
-| `make desktop` | Builds the `.deb` and the AppImage into `packages/native/target/release/bundle` |
+| `make desktop` | Builds the `.deb` into `packages/native/target/release/bundle/deb` |
 | `make dev-desktop` | Runs the app against the web dev server |
 | `make native-check` | Formatting, Clippy and tests of the shell and both apps |
 
-The [Apps workflow](../../.github/workflows/native.yml) builds the same packages and attaches them to each release.
+The [Apps workflow](../../.github/workflows/native.yml) builds the `.deb` and attaches it to each release.
 
 ## First Start
 
