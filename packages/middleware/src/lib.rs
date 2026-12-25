@@ -16,7 +16,7 @@ pub mod panics;
 pub mod request_id;
 pub mod request_logger;
 
-pub use crate::auth::{Caller, Session, session_or_token};
+pub use crate::auth::{Caller, ProgramCaller, Session, session_or_token};
 pub use crate::cors::{CorsOptions, cors, origin};
 pub use crate::deadline::{REQUEST_TIMEOUT, deadline};
 pub use crate::error_handler::{HttpError, method_not_allowed, not_found};

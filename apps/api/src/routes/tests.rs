@@ -1189,6 +1189,34 @@ async fn access_tokens_reach_what_their_scopes_say() {
     server.database.drop().await;
 }
 
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn program_account_responses_omit_statement_passwords() {
+    let server = Server::start().await;
+    let owner = Owner::new(&server, "owner").await;
+    let (_, reads) = access_token(&owner.client, json!(["read"])).await;
+    let (_, writes) = access_token(&owner.client, json!(["write"])).await;
+    let reader = owner.client.with_token(reads);
+    let writer = owner.client.with_token(writes);
+    let mut body = bank("HDFC");
+    body["accountNumber"] = json!("5555555555");
+    body["passwords"] = json!(["example password"]);
+    let created = writer.post("/api/v1/accounts", body).await.ok();
+    let path = format!("/api/v1/accounts/{}", id(&created));
+    let patched = writer
+        .json("PATCH", &path, json!({ "closingDate": "2030-01-01" }))
+        .await
+        .ok();
+    let fetched = reader.get(&path).await.ok();
+    for response in [created, patched, fetched] {
+        assert_eq!(response["hasPasswords"], true);
+        assert_eq!(response.get("passwords"), None);
+    }
+    let personal = owner.client.get(&path).await.ok();
+    assert_eq!(personal["passwords"], json!(["example password"]));
+    server.database.drop().await;
+}
+
 /// The MCP server, connected to the API over a socket.
 pub struct Assistant(networthdb_mcp::Server);
 

@@ -54,8 +54,10 @@ pub struct AccountListItem {
 pub struct AccountDetails {
     #[serde(flatten)]
     pub account: Account,
-    /// Passwords of the statement files.
-    pub passwords: Vec<String>,
+    /// Passwords of the statement files, available in a person's session.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub passwords: Option<Vec<String>>,
     pub mail: Option<MailRules>,
     pub statement: Option<TextRules>,
 }

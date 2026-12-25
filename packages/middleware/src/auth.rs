@@ -21,11 +21,12 @@ use crate::error_handler::HttpError;
 /// access token (`docs/mcp.md`) needs the scope `read` for a `GET` and `write` for all else.
 pub async fn session_or_token(
     State(guard): State<Guard>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
     let guard = match token(request.headers()) {
         Some(token) if token.starts_with(ACCESS_TOKEN_PREFIX) => {
+            request.extensions_mut().insert(ProgramCaller);
             guard.scope(if request.method().is_safe() {
                 Scope::Read
             } else {
@@ -47,6 +48,10 @@ fn token(headers: &HeaderMap) -> Option<&str> {
 /// routes on the device puts the owner of its database into the extensions of the request instead.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Caller(pub UserId);
+
+/// Marks requests made through an access token or the native program listener.
+#[derive(Clone, Copy)]
+pub struct ProgramCaller;
 
 impl<S: Send + Sync> FromRequestParts<S> for Caller {
     type Rejection = HttpError;
