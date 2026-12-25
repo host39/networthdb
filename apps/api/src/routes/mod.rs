@@ -9,6 +9,9 @@ mod tests;
 #[cfg(test)]
 mod tests_device;
 
+use std::sync::Arc;
+
+use axum::Extension;
 use axum::extract::DefaultBodyLimit;
 use axum::middleware::{from_fn, from_fn_with_state};
 use networthdb_contracts::ErrorResponse;
@@ -72,12 +75,18 @@ pub fn router(auth: &RsAuth, encryption: Encryption) -> OpenApiRouter<DbPool> {
         .nest("/api", auth.router().layer(from_fn(no_raw_disable)))
         .nest("/api/v1", v1)
         .layer(from_fn_with_state(REQUEST_TIMEOUT, deadline));
-    let backup = networthdb_routes::backup()
-        .route_layer(gate)
+    let backup = networthdb_routes::exports()
+        .route_layer(gate.clone())
         .route_layer(auth.guard())
+        .merge(
+            networthdb_routes::restores()
+                .route_layer(gate)
+                .route_layer(Extension(Arc::clone(auth.service())))
+                .route_layer(auth.guard().stream()),
+        )
         .with_state(books);
     // utoipa fills `info.license` from the workspace `license` in Cargo.toml.
-    let encryption = encryption::router(encryption).route_layer(auth.guard());
+    let encryption = encryption::router(auth, encryption);
     usual
         .nest("/api/v1/backup", backup)
         .nest("/api/v1/encryption", encryption.with_state(()))

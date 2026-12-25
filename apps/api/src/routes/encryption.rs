@@ -5,12 +5,12 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Request, State};
-use axum::http::{HeaderName, HeaderValue, StatusCode};
+use axum::http::{HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::Response;
+use axum::{Extension, Json};
 use networthdb_contracts::{
     DetailsResponse, EncryptionPhase, EncryptionStatus, ErrorResponse, ListResponse, PlainSources,
     SealedRecord, WriteSealedRequest, WrittenSealed,
@@ -20,11 +20,12 @@ use networthdb_core::domains::encryption::services::EncryptionService;
 use networthdb_core::domains::mail::entities::MailSource;
 use networthdb_core::{DomainError, DomainResult, UserId};
 use networthdb_middleware::{
-    Caller, FormBody, HttpError, JsonBody, PathParams, QueryParams, REQUEST_TIMEOUT, deadline,
+    Caller, FormBody, HttpError, JsonBody, PathParams, QueryParams, REQUEST_TIMEOUT, Session,
+    deadline,
 };
 use networthdb_routes::{Books, MAX_BACKUP_BYTES, MAX_BODY_BYTES, RESTORE_TIMEOUT, restore};
 use rsauth::contracts::DisableVaultRequest;
-use rsauth::{AuthUser, Refusal, VaultService, admit, base64url};
+use rsauth::{AuthUser, Refusal, RsAuth, VaultService, admit, base64url};
 use serde::Deserialize;
 use tokio::sync::RwLock;
 use utoipa::{IntoParams, ToSchema};
@@ -61,18 +62,13 @@ impl Turns {
 impl Encryption {
     /// The id of the account's key.
     async fn kid(&self, user: UserId) -> Result<Option<String>, HttpError> {
-        let status = self
-            .vault
-            .status(rsauth_id(user))
-            .await
-            .map_err(refused_by_rsauth)?;
+        let status = self.vault.status(rsauth_id(user)).await?;
         Ok(status.map(|status| status.kid.as_str().to_owned()))
     }
 
     /// Refuses a record that is not sealed with the account's key.
     async fn admit(&self, user: UserId, kids: &[&str]) -> Result<(), HttpError> {
-        let status = self.vault.status(rsauth_id(user)).await;
-        let status = status.map_err(refused_by_rsauth)?;
+        let status = self.vault.status(rsauth_id(user)).await?;
         for kid in kids {
             admit(status.as_ref(), Some(kid)).map_err(refused)?;
         }
@@ -82,10 +78,6 @@ impl Encryption {
 
 fn rsauth_id(user: UserId) -> rsauth::UserId {
     user.uuid().into()
-}
-
-fn refused_by_rsauth(error: rsauth::AuthError) -> HttpError {
-    HttpError::Auth(Box::new(error.into()))
 }
 
 fn refused(refusal: Refusal) -> DomainError {
@@ -112,9 +104,10 @@ pub async fn plaintext_only(
     Ok(next.run(request).await)
 }
 
-/// Refuses RSAuth's own route, which would delete a key that is still needed.
+/// Refuses RSAuth's own route, which would delete a key that is still needed. Asking whether it
+/// would is fine.
 pub async fn no_raw_disable(request: Request, next: Next) -> Result<Response, HttpError> {
-    if request.uri().path() == RAW_DISABLE {
+    if request.method() == Method::POST && request.uri().path() == RAW_DISABLE {
         return Err(DomainError::business_rule(
             "Turn encryption off in the app for Linux or Android.",
             "ENCRYPTION_IN_USE",
@@ -124,20 +117,28 @@ pub async fn no_raw_disable(request: Request, next: Next) -> Result<Response, Ht
     Ok(next.run(request).await)
 }
 
-/// For the person alone, under `/encryption`.
-pub fn router(encryption: Encryption) -> OpenApiRouter {
+/// For the person alone, under `/encryption`. A guard reads the body, so a larger limit goes around
+/// it.
+pub fn router(auth: &RsAuth, encryption: Encryption) -> OpenApiRouter {
     let usual = OpenApiRouter::new()
         .routes(routes!(status))
         .routes(routes!(records, write_records))
         .routes(routes!(file, put_file, delete_file))
         .routes(routes!(disable))
+        .route_layer(auth.guard())
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES * 2))
         .layer(from_fn_with_state(REQUEST_TIMEOUT, deadline));
     let whole = OpenApiRouter::new()
         .routes(routes!(seal, cancel_seal))
         .routes(routes!(finish_seal))
-        .routes(routes!(open, cancel_open))
-        .layer(DefaultBodyLimit::max(MAX_BACKUP_BYTES))
+        .route_layer(auth.guard())
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(open, cancel_open))
+                .route_layer(Extension(Arc::clone(auth.service())))
+                .route_layer(auth.guard().stream())
+                .layer(DefaultBodyLimit::max(MAX_BACKUP_BYTES)),
+        )
         .layer(from_fn_with_state(RESTORE_TIMEOUT, deadline));
     usual.merge(whole).with_state(encryption)
 }
@@ -419,6 +420,7 @@ struct OpenForm {
 async fn open(
     State(state): State<Encryption>,
     Caller(user): Caller,
+    session: Session,
     FormBody(mut form): FormBody,
 ) -> Result<StatusCode, HttpError> {
     let (mut version, mut password, mut sources, mut file) = (None, String::new(), None, None);
@@ -431,6 +433,7 @@ async fn open(
             _ => {}
         }
     }
+    session.check().await?;
     let missing = || DomainError::validation("A field is missing.");
     let sources: PlainSources = sources.ok_or_else(missing)?;
     let sources = sources.sources.into_iter().map(serde_json::from_value);
@@ -498,8 +501,7 @@ async fn disable(
     state
         .vault
         .disable(&user, body.epoch, &body.proof, &body.retired_seal)
-        .await
-        .map_err(refused_by_rsauth)?;
+        .await?;
     state.service.forget(owner).await?;
     Ok(StatusCode::NO_CONTENT)
 }

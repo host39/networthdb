@@ -55,6 +55,7 @@ Sign-in is [rsauth](https://github.com/atb00ker/rsauth) ([ADR-005](./adr/005-aut
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
+| `AUTH_PUBLIC_URL` | Yes | none | Address of the API as clients reach it, in lowercase and without a path: `https://money.example.com`. It is the one in `PUBLIC_API_URL` and the one people enter in the apps. A sign-in made for another address is refused, so everybody has to use the same one. `http://` works for `localhost` only |
 | `AUTH_OPAQUE_SETUP` | Yes | none | Server setup of password sign-in. `server opaque-setup` prints a new one. Every password depends on it, so keep it for good and back it up |
 | `AUTH_ENCRYPTION_KEY` | Yes | none | Seals display names: 32 bytes as base64url (`openssl rand -base64 32 \| tr '+/' '-_' \| tr -d '='`) |
 | `AUTH_SETUP_TOKEN` | No | random, logged once at startup | Makes the first account the administrator. The sample's value is refused outside `local` |
@@ -72,6 +73,8 @@ Sign-in is [rsauth](https://github.com/atb00ker/rsauth) ([ADR-005](./adr/005-aut
 | `AUTH_TRUSTED_PROXIES` | Behind a proxy | none | Addresses of the reverse proxy. Without it every client shares one address in the rate limits |
 
 The values in `.env.sample` are public. Make your own for every installation.
+
+A misspelled `AUTH_*` setting stops the start, and so does one of a feature that is off, such as `AUTH_MFA_KEY` without `AUTH_MFA=true`.
 
 Public routes (no token required): `/`, `/health`, `/health/ready` and the sign-in routes of rsauth. In `local`, `/doc` and `/ui` are open too; elsewhere they do not exist ([OpenAPI](./openapi.md)).
 

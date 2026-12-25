@@ -17,6 +17,7 @@ NetworthDB holds the finances of several people. Each signs in and sees only the
 - **One adapter.** Outside the composition root, only `packages/middleware` names rsauth types. It turns rsauth's caller into the `UserId` of the core and rsauth's errors into the error body of the API. The core does not know rsauth.
 - **Routes and guard.** rsauth's router is mounted under `/api`, and its guard in front of every `/api/v1` route. The guard reloads the account on each request, so a disabled account or a revoked session loses access at once.
 - **Passwords.** Sign-in uses OPAQUE: the server never sees a password.
+- **One address.** A sign-in and the answer of a security key are made for the address that the client sends to. Only the server with that `AUTH_PUBLIC_URL` accepts them, so another server cannot pass them on.
 
 ## Consequences
 

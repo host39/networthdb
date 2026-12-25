@@ -31,6 +31,7 @@ A review looked at a server that was taken over, alone or together with whoever 
 | The server said that another device had decrypted everything, and the app deleted the key for it | High | Only a device whose person turned encryption off ends it |
 | The server said that nothing was encrypted yet, and the app sealed or sent the books again on its word | High | Refused once everything was sealed |
 | The app forgot an encrypted account after signing out, and looked it up by the id from the server | High | It remembers the address and the typed sign-in name |
+| The server refused the end of the key, kept it, and could show it later as if encryption were off | High | Every device asks, except the one whose end the server just accepted |
 | Records made with a replaced key were still accepted | Medium | Refused once everything has the new key |
 | A restored server lost the changes since its backup | Low | The devices send them again |
 

@@ -1,17 +1,20 @@
 //! The API on Postgres with a signed-in owner. The amounts of the dashboard, the statement and the
 //! balances are those of the Node app's own tests (`docs/parity.md`).
 
+use std::convert::Infallible;
 use std::time::Duration;
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::http::StatusCode;
 use axum::http::header::CONTENT_DISPOSITION;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use futures_util::{StreamExt, stream};
 use networthdb_backup::EncryptedZip;
 use networthdb_core::ports::archive::ArchiveFormat;
 use rsauth::vault;
 use serde_json::{Value, json};
+use tokio::sync::oneshot;
 
 use crate::config::AppConfig;
 use crate::helpers::testing::{Client, Server, TestResponse, config};
@@ -874,16 +877,36 @@ async fn statements_arrive_from_mail_once() {
 
 const BACKUP_PASSWORD: &str = "a long password";
 
-async fn restore(client: &Client, file: &[u8], password: &str, replace: bool) -> TestResponse {
+const FORM: &str = "multipart/form-data; boundary=edge";
+const RESTORE: &str = "/api/v1/backup/restore";
+
+fn restore_form(file: &[u8], password: &str, replace: bool) -> Vec<u8> {
     let tail = format!(
         "\r\n--edge\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\n{password}\
          \r\n--edge\r\nContent-Disposition: form-data; name=\"replace\"\r\n\r\n{replace}\
          \r\n--edge--\r\n"
     );
-    let body = [file_field("backup.zip").as_bytes(), file, tail.as_bytes()].concat();
-    let kind = "multipart/form-data; boundary=edge";
-    let uri = "/api/v1/backup/restore";
-    client.call("POST", uri, kind, Body::from(body)).await
+    [file_field("backup.zip").as_bytes(), file, tail.as_bytes()].concat()
+}
+
+/// Sends it again while another test restores: the process does one at a time.
+async fn when_free(send: impl AsyncFn() -> TestResponse) -> TestResponse {
+    loop {
+        let response = send().await;
+        if response.body["code"] != "RESTORE_BUSY" {
+            return response;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+async fn restore(client: &Client, file: &[u8], password: &str, replace: bool) -> TestResponse {
+    let form = restore_form(file, password, replace);
+    when_free(async || {
+        let body = Body::from(form.clone());
+        client.call("POST", RESTORE, FORM, body).await
+    })
+    .await
 }
 
 pub async fn export(client: &Client) -> Vec<u8> {
@@ -997,6 +1020,58 @@ async fn a_backup_brings_everything_back() {
     let overview = owner.client.get(&statements).await.ok();
     let file = format!("{statements}/{}/files/pdf", id(&overview["statements"][0]));
     assert_eq!(owner.client.get(&file).await.bytes, pdf);
+    server.database.drop().await;
+}
+
+/// The guard reads a body before the route does, and has a limit of its own.
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn large_bodies_get_in() {
+    const LARGE: usize = 3 * 1024 * 1024;
+    let server = Server::start().await;
+    let owner = Owner::new(&server, "owner").await;
+    let mut tag = json!({ "name": "trip" }).to_string();
+    tag.push_str(&" ".repeat(LARGE));
+    let kind = "application/json";
+    let made = owner.client.call("POST", "/api/v1/tags", kind, tag.into());
+    made.await.ok();
+    let (status, body) = owner
+        .upload_to(&owner.bank, "large.csv", "2024-06", &vec![b' '; LARGE])
+        .await;
+    assert_ne!(status, StatusCode::PAYLOAD_TOO_LARGE, "{body}");
+    let refused = restore(&owner.client, &vec![0; LARGE], BACKUP_PASSWORD, true).await;
+    assert_eq!(refused.body["error"], "This file is not a backup.");
+    server.database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn a_session_that_ends_during_an_upload_changes_nothing() {
+    let server = Server::start().await;
+    for uri in [RESTORE, "/api/v1/encryption/open"] {
+        let client = server.sign_up(&uri.replace('/', "")).await;
+        let mut start = restore_form(b"a backup", BACKUP_PASSWORD, true);
+        let end = start.split_off(start.len() / 2);
+        let (started, has_started) = oneshot::channel();
+        let (go_on, may_go_on) = oneshot::channel::<()>();
+        let start = stream::once(async {
+            started.send(()).expect("the test waits");
+            Bytes::from(start)
+        });
+        let end = stream::once(async {
+            may_go_on.await.expect("the session has ended");
+            Bytes::from(end)
+        });
+        let body = Body::from_stream(start.chain(end).map(Ok::<_, Infallible>));
+        let device = client.clone();
+        let upload = tokio::spawn(async move { device.call("POST", uri, FORM, body).await });
+        has_started.await.expect("the guard let it in");
+        let ended = client.post("/api/auth/logout", json!({})).await;
+        assert!(ended.status.is_success(), "{}", ended.body);
+        go_on.send(()).expect("the body goes on");
+        let refused = upload.await.expect("an answer");
+        assert_eq!(refused.status, StatusCode::UNAUTHORIZED, "{uri}");
+    }
     server.database.drop().await;
 }
 
@@ -1448,10 +1523,13 @@ async fn an_encrypted_account_leaves_no_plaintext() {
             &backup,
             b"\r\n--edge--\r\n",
         ];
-        let kind = "multipart/form-data; boundary=edge";
-        let body = Body::from(parts.concat());
+        let form = parts.concat();
         let uri = "/api/v1/encryption/open";
-        client.call("POST", uri, kind, body).await
+        when_free(async || {
+            let body = Body::from(form.clone());
+            client.call("POST", uri, FORM, body).await
+        })
+        .await
     };
     let status = client.get("/api/v1/encryption").await.ok();
     let version = status["version"].as_i64().expect("version");

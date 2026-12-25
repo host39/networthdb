@@ -57,6 +57,7 @@ fn auth_vars(opaque_setup: &str) -> HashMap<String, String> {
             "AUTH_ENCRYPTION_KEY",
             "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
         ),
+        ("AUTH_PUBLIC_URL", "http://localhost:3000"),
         ("AUTH_SETUP_TOKEN", SETUP_TOKEN),
         ("AUTH_REGISTRATION", "open"),
         ("AUTH_ACCESS_TOKENS", "true"),

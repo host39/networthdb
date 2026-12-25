@@ -76,12 +76,18 @@ impl AppConfig {
         if secrets.is_err() || (secret_key == SAMPLE_SECRET_KEY && !environment.is_local()) {
             parser.reject("SECRET_KEY");
         }
-        // What authenticator apps and browsers call this app, unless the operator names it.
+        // What authenticator apps and browsers call this app, unless the operator names it. RSAuth
+        // refuses the name of what is off.
         let mut auth_vars = env.vars().clone();
-        for name in ["AUTH_MFA_ISSUER", "AUTH_WEBAUTHN_RP_NAME"] {
-            auth_vars
-                .entry(name.to_owned())
-                .or_insert_with(|| "NetworthDB".to_owned());
+        for (switch, name) in [
+            ("AUTH_MFA", "AUTH_MFA_ISSUER"),
+            ("AUTH_MFA_WEBAUTHN", "AUTH_WEBAUTHN_RP_NAME"),
+        ] {
+            if auth_vars.get(switch).is_some_and(|value| value == "true") {
+                auth_vars
+                    .entry(name.to_owned())
+                    .or_insert_with(|| "NetworthDB".to_owned());
+            }
         }
         // Each person decides for their own account. Without the vault, the server could not tell
         // who is encrypted and would take their plaintext.
@@ -92,7 +98,14 @@ impl AppConfig {
         let auth = AuthConfig::parse(&auth_vars);
         if let Err(error) = &auth {
             for field in &error.fields {
-                parser.reject(field);
+                parser.reject(*field);
+            }
+            for ignored in &error.ignored {
+                let hint = match &ignored.closest {
+                    Some(closest) => format!("unknown, did you mean {closest}?"),
+                    None => "nothing enabled uses it".to_owned(),
+                };
+                parser.reject(format!("{} ({hint})", ignored.name));
             }
         }
         let thunderbird = parser.optional("THUNDERBIRD_DIR").map(PathBuf::from);
@@ -144,7 +157,7 @@ mod tests {
 
     use super::*;
 
-    const REQUIRED: [(&str, &str); 7] = [
+    const REQUIRED: [(&str, &str); 8] = [
         ("DB_HOST", "localhost"),
         ("DB_PORT", "5432"),
         ("DB_NAME", "networthdb"),
@@ -152,6 +165,7 @@ mod tests {
         ("DB_PASSWORD", "postgres"),
         ("SECRET_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
         ("AUTH_OPAQUE_SETUP", Fakes::SETUP),
+        ("AUTH_PUBLIC_URL", "https://money.example.com"),
     ];
 
     fn env(extra: &[(&str, &str)]) -> Env {
@@ -166,13 +180,30 @@ mod tests {
     fn refuses_the_sample_auth_secrets_outside_local() {
         let sample = include_str!("../../.env.sample");
         for (name, value) in SAMPLE_AUTH {
+            let mut extra = vec![(name, value)];
+            if name == "AUTH_MFA_KEY" {
+                extra.push(("AUTH_MFA", "true"));
+            }
             let parse = |environment| {
-                AppConfig::parse(&env(&[("ENVIRONMENT", environment), (name, value)]))
+                let extra = [&extra[..], &[("ENVIRONMENT", environment)]].concat();
+                AppConfig::parse(&env(&extra))
             };
             assert!(parse("local").is_ok(), "{name}");
             assert_eq!(parse("production").expect_err("refused").fields, [name]);
             assert!(sample.contains(&format!("{}={value}\n", name.trim_end_matches("_PREVIOUS"))));
         }
+    }
+
+    #[test]
+    fn names_settings_without_effect() {
+        let error = AppConfig::parse(&env(&[
+            ("ENVIRONMENT", "local"),
+            ("AUTH_MFA_ISSUER", "Money"),
+            ("AUTH_REGISTRATON", "open"),
+        ]));
+        let error = error.expect_err("refused").to_string();
+        assert!(error.contains("AUTH_MFA_ISSUER (nothing enabled uses it)"));
+        assert!(error.contains("AUTH_REGISTRATON (unknown, did you mean AUTH_REGISTRATION?)"));
     }
 
     #[test]

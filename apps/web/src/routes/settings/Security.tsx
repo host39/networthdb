@@ -4,6 +4,7 @@ import {
   addKey,
   beginTotp,
   changePassword,
+  confirmed,
   confirmTotp,
   endOtherSessions,
   endSession,
@@ -24,6 +25,7 @@ import { Failure } from "@web/components/Ui/Failure";
 import { NameDialog } from "@web/components/Ui/NameDialog";
 import { Loaded } from "@web/components/Ui/Page";
 import { toast } from "@web/components/Ui/toasts";
+import { usePassword } from "@web/routes/settings/usePassword";
 import { NotProven, useProof } from "@web/routes/settings/useProof";
 import { ago, dayOf, longDate } from "@web/utils/dates";
 import { type ReactNode, useState } from "react";
@@ -138,6 +140,9 @@ function PasswordDialog({ onClose }: { onClose: () => void }) {
 
 function SecondFactors({ mfa }: { mfa: MfaSummaryResponse }) {
   const { ask, dialog } = useProof(mfa.factors);
+  const password = usePassword();
+  /** Asks for the password before the first factor, and for a factor before the others. */
+  const sure = <T,>(add: () => Promise<T>) => stepped(ask, () => confirmed(password.confirm, add));
   const [opened, setOpened] = useState<"app" | "key" | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
   const keys = useQuery({ ...keysQuery, enabled: mfa.factors.includes("webauthn") });
@@ -225,16 +230,14 @@ function SecondFactors({ mfa }: { mfa: MfaSummaryResponse }) {
           </div>
         </Panel>
       )}
-      {opened === "app" && (
-        <AppDialog begin={() => stepped(ask, () => beginTotp())} onClose={() => setOpened(null)} />
-      )}
+      {opened === "app" && <AppDialog run={sure} onClose={() => setOpened(null)} />}
       {opened === "key" && (
         <NameDialog
           title="Add Security Key"
           label="Name of the Key"
           value="Security Key"
           onSave={async (label) => {
-            await change.mutateAsync(() => stepped(ask, () => addKey(label)));
+            await change.mutateAsync(() => sure(() => addKey(label)));
             toast("Security key added");
           }}
           onClose={() => setOpened(null)}
@@ -242,26 +245,27 @@ function SecondFactors({ mfa }: { mfa: MfaSummaryResponse }) {
       )}
       {codes && <CodesDialog codes={codes} onClose={() => setCodes(null)} />}
       {dialog}
+      {password.dialog}
     </>
   );
 }
 
 function AppDialog({
-  begin,
+  run,
   onClose,
 }: {
-  begin: () => ReturnType<typeof beginTotp>;
+  run: <T>(change: () => Promise<T>) => Promise<T>;
   onClose: () => void;
 }) {
   const secret = useQuery({
     queryKey: ["new-authenticator"],
-    queryFn: begin,
+    queryFn: () => run(() => beginTotp()),
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 0,
     retry: false,
   });
   const [code, setCode] = useState("");
-  const confirm = useWrite(() => confirmTotp(code), {
+  const confirm = useWrite(() => run(() => confirmTotp(code)), {
     quiet: true,
     done: "Authenticator app added",
     after: onClose,

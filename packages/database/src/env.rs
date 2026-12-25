@@ -58,14 +58,14 @@ impl<const N: usize> From<[(&str, &str); N]> for Env {
 #[error("{key} {}", fields.join(", "))]
 pub struct EnvError {
     pub key: &'static str,
-    pub fields: Vec<&'static str>,
+    pub fields: Vec<String>,
 }
 
 /// Collects values and the names of variables that are missing or invalid.
 #[derive(Debug)]
 pub struct EnvParser<'a> {
     env: &'a Env,
-    invalid: Vec<&'static str>,
+    invalid: Vec<String>,
 }
 
 impl<'a> EnvParser<'a> {
@@ -127,7 +127,8 @@ impl<'a> EnvParser<'a> {
     }
 
     /// Records a variable as invalid for a rule checked by the caller.
-    pub fn reject(&mut self, name: &'static str) {
+    pub fn reject(&mut self, name: impl Into<String>) {
+        let name = name.into();
         if !self.invalid.contains(&name) {
             self.invalid.push(name);
         }

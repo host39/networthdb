@@ -1,19 +1,11 @@
 // What the Linux and Android apps answer themselves.
 
-import {
-  type ConnectRequest,
-  detailsResponseSchema,
-  deviceStatusSchema,
-} from "@networthdb/contracts";
-import { request, send } from "@web/api/client";
+import type { ConnectRequest } from "@networthdb/contracts";
+import { send } from "@web/api/client";
 import { queryClient } from "@web/api/queries";
 import { setSession } from "@web/session";
 
 const DEVICE = "/device";
-
-export async function deviceStatus() {
-  return (await request(detailsResponseSchema(deviceStatusSchema), DEVICE)).data;
-}
 
 export async function connect(server: string): Promise<void> {
   const body: ConnectRequest = { server };

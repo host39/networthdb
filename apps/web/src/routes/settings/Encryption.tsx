@@ -1,6 +1,6 @@
 import type { DeviceEncryption, UnlockWay } from "@networthdb/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { exportKey, stepped } from "@web/api/auth";
+import { confirmPassword, stepped } from "@web/api/auth";
 import { describe } from "@web/api/client";
 import {
   addWay,
@@ -21,7 +21,6 @@ import { Failure } from "@web/components/Ui/Failure";
 import { Loaded } from "@web/components/Ui/Page";
 import { isNative } from "@web/native";
 import { NotProven, useProof } from "@web/routes/settings/useProof";
-import { getSession } from "@web/session";
 import { useState } from "react";
 import { LuKeyRound } from "react-icons/lu";
 
@@ -52,7 +51,7 @@ export function Encryption() {
         <ConfirmDialog
           title="Turn Off Encryption?"
           action="Turn Off"
-          onConfirm={turnOff}
+          onConfirm={() => run(turnOff)}
           onClose={close}
         >
           <p>
@@ -212,8 +211,6 @@ function useRecoveryKey() {
   return { key, isKnown: key !== undefined && knowsKey(key, end), fields };
 }
 
-const username = () => getSession()?.user.username ?? "";
-
 function KeyDialog({
   title,
   isReplacing = false,
@@ -233,7 +230,7 @@ function KeyDialog({
     async () => {
       const body = {
         recoveryKey: recovery.key ?? "",
-        ...(password ? { exportKey: await exportKey(username(), password) } : {}),
+        ...(password ? { exportKey: await confirmPassword(password) } : {}),
         ...(passphrase ? { passphrase } : {}),
       };
       await run(() => (isReplacing ? replaceKey(body) : turnOn(body)));
@@ -343,7 +340,7 @@ function SecretDialog({
   const isPassword = kind === "password";
   const save = useWrite(
     async () => {
-      const value = isPassword ? await exportKey(username(), secret) : secret;
+      const value = isPassword ? await confirmPassword(secret) : secret;
       await run(() => addWay(kind, value));
     },
     { quiet: true, done: "Way to unlock saved", after: onClose }

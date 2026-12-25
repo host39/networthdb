@@ -10,7 +10,7 @@ use futures_util::stream::try_unfold;
 use networthdb_contracts::{DetailsResponse, ErrorResponse, ExportBackupRequest, RestoredBackup};
 use networthdb_core::domains::backup::services::Restored;
 use networthdb_core::{Clock, DomainError, DomainResult, SystemClock, UserId};
-use networthdb_middleware::{Caller, FormBody, HttpError, JsonBody, deadline};
+use networthdb_middleware::{Caller, FormBody, HttpError, JsonBody, Session, deadline};
 use tokio::sync::Semaphore;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -25,9 +25,14 @@ pub const RESTORE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// A backup is in memory while it is restored, so only one is at a time.
 static RESTORES: Semaphore = Semaphore::const_new(1);
 
-pub fn router() -> OpenApiRouter<Books> {
+pub fn exports() -> OpenApiRouter<Books> {
     OpenApiRouter::new()
         .routes(routes!(export_backup))
+        .layer(from_fn_with_state(RESTORE_TIMEOUT, deadline))
+}
+
+pub fn restores() -> OpenApiRouter<Books> {
+    OpenApiRouter::new()
         .routes(routes!(restore_backup))
         .layer(DefaultBodyLimit::max(MAX_BACKUP_BYTES))
         .layer(from_fn_with_state(RESTORE_TIMEOUT, deadline))
@@ -93,6 +98,7 @@ async fn export_backup(
 async fn restore_backup(
     State(state): State<Books>,
     Caller(user): Caller,
+    session: Session,
     FormBody(mut form): FormBody,
 ) -> Result<Json<DetailsResponse<RestoredBackup>>, HttpError> {
     let mut file = None;
@@ -106,6 +112,7 @@ async fn restore_backup(
             _ => {}
         }
     }
+    session.check().await?;
     let file =
         file.ok_or_else(|| DomainError::validation("A field is missing.").with_field("file"))?;
     let restored = restore(&state, user, &password, file.into(), replace).await?;

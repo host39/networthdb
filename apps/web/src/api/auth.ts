@@ -5,6 +5,7 @@ import {
   type AccessTokenScope,
   accessTokenListBodySchema,
   authRoutes,
+  bindToServer,
   createdAccessTokenBodySchema,
   enrollmentBodySchema,
   isMfaChallenge,
@@ -30,6 +31,8 @@ import {
   webauthnRequestBodySchema,
 } from "@rsauth/contracts";
 import { hasCode, request, send } from "@web/api/client";
+import { deviceToken, keepDevice } from "@web/api/devices";
+import { serverAddress } from "@web/api/server";
 import { log } from "@web/logging";
 import { isNative } from "@web/native";
 import { getSession, setSession } from "@web/session";
@@ -69,18 +72,35 @@ export function takeExportKeys() {
   return keys;
 }
 
-/** The export key of the account's password, or a failure when it is wrong. */
-export async function exportKey(username: string, password: string): Promise<string> {
+/** Proves the password. Answers what finishes the sign-in, or `null` when it is wrong. */
+async function provePassword(username: string, password: string) {
+  const server = await serverAddress();
   const client = await passwordClient();
   const { clientLoginState, startLoginRequest } = client.startLogin({ password });
   const started = await post(opaqueLoginStartBodySchema, authRoutes.opaqueLoginStart, {
     username,
     credentialRequest: startLoginRequest,
+    device: deviceToken(server, username),
   });
   const loginResponse = started.data.credentialResponse;
   const login = client.finishLogin({ clientLoginState, loginResponse, password });
-  if (!login) throw new Error("The password is wrong.");
-  return login.exportKey;
+  if (!login) return null;
+  const finish = {
+    login: started.data.login,
+    credentialFinalization: login.finishLoginRequest,
+    serverProof: await bindToServer(server, login.sessionKey),
+  };
+  return { server, finish, exportKey: login.exportKey };
+}
+
+const username = () => getSession()?.user.username ?? "";
+
+/** Confirms the password of who is signed in. Answers its export key. */
+export async function confirmPassword(password: string): Promise<string> {
+  const proof = await provePassword(username(), password);
+  if (!proof) throw new Error("The password is wrong.");
+  await command(authRoutes.opaqueConfirm, "POST", proof.finish);
+  return proof.exportKey;
 }
 
 /** Starts a session once, whichever way the sign-in ended. */
@@ -98,27 +118,18 @@ export type SecondStep = MfaChallengeResponse & {
 };
 
 /** Signs in, or answers with the second step the account needs. */
-export async function signIn(username: string, password: string): Promise<SecondStep | null> {
-  const client = await passwordClient();
-  const { clientLoginState, startLoginRequest } = client.startLogin({ password });
-  const started = await post(opaqueLoginStartBodySchema, authRoutes.opaqueLoginStart, {
-    username: username.trim(),
-    credentialRequest: startLoginRequest,
-  });
-  const login = client.finishLogin({
-    clientLoginState,
-    loginResponse: started.data.credentialResponse,
-    password,
-  });
-  if (!login) throw new Error("Invalid username or password.");
+export async function signIn(name: string, password: string): Promise<SecondStep | null> {
+  const proof = await provePassword(name.trim(), password);
+  if (!proof) throw new Error("Invalid username or password.");
   const { data } = await post(
     z.union([signInBodySchema, mfaChallengeBodySchema]),
     authRoutes.opaqueLoginFinish,
-    { login: started.data.login, credentialFinalization: login.finishLoginRequest }
+    proof.finish
   );
+  if (data.device) keepDevice(proof.server, name, data.device);
   const finish = async (session: SignInResponse) => {
     const next = data.rekey && (await rekey(session.token, data.rekey, password));
-    if (isNative()) exportKeys = { current: login.exportKey, next: next || undefined };
+    if (isNative()) exportKeys = { current: proof.exportKey, next: next || undefined };
     begin(session);
   };
   if (isMfaChallenge(data)) return { ...data, finish };
@@ -232,12 +243,14 @@ export async function enroll(enrollment: string, password: string): Promise<stri
 /** Other sessions end; this one stays. Answers the export key of the new password. */
 export async function changePassword(current: string, next: string): Promise<string> {
   checkPassword(next);
+  const server = await serverAddress();
   const client = await passwordClient();
   const login = client.startLogin({ password: current });
   const registration = client.startRegistration({ password: next });
   const { data } = await post(opaquePasswordStartBodySchema, authRoutes.opaquePasswordStart, {
     credentialRequest: login.startLoginRequest,
     registrationRequest: registration.registrationRequest,
+    device: deviceToken(server, username()),
   });
   const proof = client.finishLogin({
     clientLoginState: login.clientLoginState,
@@ -253,6 +266,7 @@ export async function changePassword(current: string, next: string): Promise<str
   await command(authRoutes.opaquePasswordFinish, "POST", {
     change: data.change,
     credentialFinalization: proof.finishLoginRequest,
+    serverProof: await bindToServer(server, proof.sessionKey),
     registrationRecord,
   });
   return exportKey;
@@ -318,9 +332,15 @@ export function keysSupported(): boolean {
 
 type RequestOptions = z.output<typeof webauthnRequestBodySchema>["data"];
 
+/** The options with a challenge that only this server accepts. */
+async function bound<T extends { challenge: string }>(options: T): Promise<T> {
+  const challenge = await bindToServer(await serverAddress(), options.challenge);
+  return { ...options, challenge };
+}
+
 async function askKey(options: RequestOptions): Promise<unknown> {
   const answer = await navigator.credentials.get({
-    publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options),
+    publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(await bound(options)),
   });
   if (!(answer instanceof PublicKeyCredential)) throw new Error("No key answered.");
   return answer.toJSON();
@@ -343,6 +363,20 @@ export async function stepped<T>(ask: Ask, change: () => Promise<T>): Promise<T>
   } catch (error) {
     if (!hasCode(error, "STEP_UP_REQUIRED")) throw error;
     await stepUp(await ask(false));
+    return change();
+  }
+}
+
+/** Runs a change that a session may only make shortly after confirming the password. */
+export async function confirmed<T>(
+  confirm: () => Promise<void>,
+  change: () => Promise<T>
+): Promise<T> {
+  try {
+    return await change();
+  } catch (error) {
+    if (!hasCode(error, "REAUTH_REQUIRED")) throw error;
+    await confirm();
     return change();
   }
 }
@@ -383,7 +417,7 @@ export const removeKey = (id: string, proof: Proof) =>
 export async function addKey(label: string): Promise<void> {
   const options = await post(webauthnCreationBodySchema, authRoutes.webauthnRegisterBegin);
   const created = await navigator.credentials.create({
-    publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options.data),
+    publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(await bound(options.data)),
   });
   if (!(created instanceof PublicKeyCredential)) throw new Error("No key was registered.");
   await command(authRoutes.webauthnRegisterFinish, "POST", {

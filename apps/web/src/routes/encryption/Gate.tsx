@@ -1,6 +1,6 @@
 import type { DeviceEncryption, UnlockWayKind } from "@networthdb/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { exportKey, signOut, takeExportKeys } from "@web/api/auth";
+import { confirmPassword, signOut, stepped, takeExportKeys } from "@web/api/auth";
 import { describe } from "@web/api/client";
 import {
   addWay,
@@ -11,14 +11,14 @@ import {
   turnOff,
   unlock,
 } from "@web/api/encryption";
-import { encryptionQuery } from "@web/api/queries";
+import { encryptionQuery, meQuery } from "@web/api/queries";
 import { PageTitle } from "@web/components/Layout/PageTitle";
 import { SignedOut } from "@web/components/Layout/SignedOut";
 import { AppLoading } from "@web/components/Suspense/AppLoading";
 import { Segmented, TextField } from "@web/components/Ui/Controls";
 import { Failure } from "@web/components/Ui/Failure";
 import { isNative } from "@web/native";
-import { getSession } from "@web/session";
+import { NotProven, useProof } from "@web/routes/settings/useProof";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 /** Shows the books only while they can be read here. */
@@ -91,8 +91,7 @@ function Locked({ encryption }: { encryption: DeviceEncryption }) {
   const [secret, setSecret] = useState("");
   const kind = chosen ?? kinds[0] ?? "recovery_key";
   const open = useChange(async (entered: string) => {
-    const username = getSession()?.user.username ?? "";
-    await unlock(kind, kind === "password" ? await exportKey(username, entered) : entered);
+    await unlock(kind, kind === "password" ? await confirmPassword(entered) : entered);
   });
   // The password that signed in just now may be all it takes.
   const signedIn = useChange(async (keys: NonNullable<ReturnType<typeof takeExportKeys>>) => {
@@ -155,9 +154,9 @@ function Unproven() {
     <SignedOut title="Encryption Seems to Be Off">
       <PageTitle page="Encryption" />
       <p>
-        This account was encrypted. The server now says that it is not, and cannot prove that you
-        turned encryption off. Go on only if you did so on another device: from then on the server
-        can read what you enter.
+        This account was encrypted. The server now says that it is not, and this device cannot tell
+        whether that is true. Go on only if you turned encryption off yourself: from then on the
+        server can read what you enter, and changes that this device has not sent are lost.
       </p>
       <button
         type="button"
@@ -188,44 +187,61 @@ const MOVING = {
 function Moving({ encryption }: { encryption: DeviceEncryption }) {
   const state = encryption.state as keyof typeof MOVING;
   const [title, text] = MOVING[state];
-  const change = useChange((run: () => Promise<unknown>) => run());
+  const user = useQuery(meQuery);
+  const { ask, dialog } = useProof(user.data?.mfa?.factors ?? []);
+  const change = useChange((run: () => Promise<unknown>) => stepped(ask, run));
+  const isStuck = state === "turning_off" && !encryption.isElsewhere && encryption.problem;
+  const refused = change.error instanceof NotProven ? null : change.error;
   return (
-    <SignedOut title={title}>
-      <PageTitle page={title} />
-      {encryption.isElsewhere ? (
-        <p>
-          {state === "turning_off"
-            ? "The server says that another device is doing this. Go on from here only if you turned encryption off yourself and that device is gone: the server can then read your records."
-            : "Another device is doing this. If that device is gone, go on from here. Nothing is lost."}
-        </p>
-      ) : (
-        <p>{text}</p>
-      )}
-      {encryption.unsent > 0 && (
-        <p className="text-muted">{encryption.unsent.toLocaleString()} changes left to send</p>
-      )}
-      {encryption.isElsewhere && (
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={change.isPending}
-          onClick={() => change.mutate(takeOver)}
-        >
-          Go On From Here
-        </button>
-      )}
-      {state !== "loading" && (
-        <button
-          type="button"
-          className="btn"
-          disabled={change.isPending}
-          onClick={() => change.mutate(state === "turning_on" ? turnOff : stayOn)}
-        >
-          {state === "turning_on" ? "Cancel" : "Stay Encrypted"}
-        </button>
-      )}
-      <Failure text={change.error ? describe(change.error) : (encryption.problem ?? undefined)} />
-      {state === "loading" && <SignOut />}
-    </SignedOut>
+    <>
+      <SignedOut title={title}>
+        <PageTitle page={title} />
+        {encryption.isElsewhere ? (
+          <p>
+            {state === "turning_off"
+              ? "The server says that another device is doing this. Go on from here only if you turned encryption off yourself and that device is gone: the server can then read your records."
+              : "Another device is doing this. If that device is gone, go on from here. Nothing is lost."}
+          </p>
+        ) : (
+          <p>{text}</p>
+        )}
+        {encryption.unsent > 0 && (
+          <p className="text-muted">{encryption.unsent.toLocaleString()} changes left to send</p>
+        )}
+        {encryption.isElsewhere && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={change.isPending}
+            onClick={() => change.mutate(takeOver)}
+          >
+            Go On From Here
+          </button>
+        )}
+        {isStuck && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={change.isPending}
+            onClick={() => change.mutate(turnOff)}
+          >
+            Try Again
+          </button>
+        )}
+        {state !== "loading" && (
+          <button
+            type="button"
+            className="btn"
+            disabled={change.isPending}
+            onClick={() => change.mutate(state === "turning_on" ? turnOff : stayOn)}
+          >
+            {state === "turning_on" ? "Cancel" : "Stay Encrypted"}
+          </button>
+        )}
+        <Failure text={refused ? describe(refused) : (encryption.problem ?? undefined)} />
+        {state === "loading" && <SignOut />}
+      </SignedOut>
+      {dialog}
+    </>
   );
 }

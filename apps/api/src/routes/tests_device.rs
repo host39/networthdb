@@ -39,6 +39,8 @@ struct Line {
     sent: Arc<Mutex<Vec<Sent>>>,
     /// What a server that somebody took over says instead.
     lie: Arc<Mutex<Option<Lie>>>,
+    /// The path of the requests that such a server keeps and refuses.
+    refuses: Arc<Mutex<Option<&'static str>>>,
 }
 
 impl Line {
@@ -73,6 +75,10 @@ impl Line {
         let path = parts.uri.path().to_owned();
         let sent = (path.clone(), body.to_vec());
         self.sent.lock().expect("the lock").push(sent);
+        if *self.refuses.lock().expect("the lock") == Some(path.as_str()) {
+            let answer = json!({ "error": "Not now.", "code": "VAULT_CHANGED" });
+            return (StatusCode::CONFLICT, axum::Json(answer)).into_response();
+        }
         let response = next.run(Request::from_parts(parts, body.into())).await;
         if left == 1 {
             return broken();
@@ -98,6 +104,7 @@ impl Line {
 
     fn is_honest(&self) {
         *self.lie.lock().expect("the lock") = None;
+        *self.refuses.lock().expect("the lock") = None;
     }
 
     /// Whether the text went through it since the server lies.
@@ -192,6 +199,24 @@ impl App {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         panic!("not {state}: {status}");
+    }
+
+    /// Waits until something goes wrong, and answers what.
+    async fn problem(&self) -> String {
+        for _ in 0..200 {
+            if let Some(problem) = self.status().await["problem"].as_str() {
+                return problem.to_owned();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("no problem");
+    }
+
+    /// The person says that they turned encryption off.
+    async fn believe_off(&self) {
+        let path = "/device/encryption/believe-off";
+        self.client.post(path, json!({})).await.ok();
+        assert_eq!(self.status().await["state"], "off");
     }
 
     /// Waits until the app believes no other key any more.
@@ -525,6 +550,9 @@ async fn break_turn(app: &mut App, step: &mut usize, loses_answer: bool, is_on: 
     let state = app.status().await["state"].clone();
     if state == if is_on { "off" } else { "on" } {
         turn(app).await.ok();
+    } else if !is_on && state == "unproven" {
+        // The app never heard that the key is gone, so it asks.
+        app.believe_off().await;
     }
     app.reaches(goal).await;
     *step = if was_broken && *step > 0 {
@@ -606,15 +634,7 @@ async fn a_server_that_lies_gets_nothing_to_read() {
         }
     });
     app.restart().await;
-    let mut problem = Value::Null;
-    for _ in 0..200 {
-        problem = app.status().await["problem"].clone();
-        if problem != Value::Null {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(problem.to_string().contains("Nothing was sent"));
+    assert!(app.problem().await.contains("Nothing was sent"));
     assert!(!app.line.has_sent("/seal"));
     assert_eq!(at_app(&owner, &app).everything().await, before);
 
@@ -643,6 +663,70 @@ async fn a_server_that_lies_gets_nothing_to_read() {
     other.restart().await;
     let (status, body) = other.unlock("recovery_key", &key).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    server.database.drop().await;
+}
+
+/// A server can refuse the end of a key, keep it, and show it months later.
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn an_end_that_the_server_kept_is_a_question() {
+    const DISABLE: &str = "/api/v1/encryption/disable";
+    let server = Server::start().await;
+    let (owner, before) = rich_owner(&server).await;
+    let app = App::install(&server, &owner.client).await;
+    let key = app.turn_on().await;
+    app.reaches("on").await;
+    let kid = owner.client.get(STATUS).await.ok()["kid"].clone();
+
+    app.line.says(|_, _, _| {});
+    *app.line.refuses.lock().expect("the lock") = Some(DISABLE);
+    app.client.delete("/device/encryption").await.ok();
+    app.problem().await;
+    assert_eq!(app.status().await["state"], "turning_off");
+    let sent = app.line.sent.lock().expect("the lock").clone();
+    let kept = sent.iter().find(|(path, _)| path == DISABLE);
+    let kept: Value = serde_json::from_slice(&kept.expect("an end").1).expect("json");
+    app.line.is_honest();
+
+    // The person stays with encryption after all.
+    let stay = "/device/encryption/stay-on";
+    app.client.post(stay, json!({})).await.ok();
+    app.reaches("on").await;
+    assert_eq!(count(&server, "transactions").await, 0);
+    assert_eq!(at_app(&owner, &app).everything().await, before);
+
+    let end = json!({ "kid": kid, "epoch": kept["epoch"], "seal": kept["retiredSeal"] });
+    app.line.says(move |path, status, answer| {
+        has_no_vault(path, status, answer);
+        if path == "/api/auth/vault/retired" {
+            *answer = json!({ "items": [end], "total": 1 });
+        }
+    });
+    let mut app = app;
+    app.restart().await;
+    assert_eq!(app.status().await["state"], "unproven");
+    writes_nothing_to(&app).await;
+    app.restart().await;
+    assert_eq!(app.status().await["state"], "unproven");
+
+    // The key is still here once the server shows the vault again.
+    app.line.is_honest();
+    app.reaches("on").await;
+    assert_eq!(at_app(&owner, &app).everything().await, before);
+
+    // A real end asks nothing here, and once on every other device.
+    let mut other = App::install(&server, &owner.client).await;
+    other.unlock("recovery_key", &key).await;
+    other.reaches("on").await;
+    app.client.delete("/device/encryption").await.ok();
+    app.reaches("off").await;
+    other.restart().await;
+    assert_eq!(other.status().await["state"], "unproven");
+    writes_nothing_to(&other).await;
+    other.believe_off().await;
+    assert_eq!(at_app(&owner, &other).everything().await, before);
+    other.restart().await;
+    assert_eq!(other.status().await["state"], "off");
     server.database.drop().await;
 }
 
@@ -727,15 +811,7 @@ async fn a_replaced_key_opens_nothing_new() {
          WHERE old.id = now.id AND old.kind = now.kind AND now.kind = 3";
     run(&server, forge).await;
     app.restart().await;
-    let mut problem = Value::Null;
-    for _ in 0..200 {
-        problem = app.status().await["problem"].clone();
-        if problem != Value::Null {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert_ne!(problem, Value::Null);
+    app.problem().await;
     assert_eq!(at_app(&owner, &app).everything().await, everything);
     server.database.drop().await;
 }
