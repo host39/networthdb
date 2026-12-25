@@ -14,6 +14,14 @@ pub enum StoreError {
 pub type StoreResult<T> = Result<T, StoreError>;
 
 impl StoreError {
+    pub fn is_not_database(&self) -> bool {
+        matches!(
+            self,
+            Self::Database(rusqlite::Error::SqliteFailure(error, _))
+                if error.code == rusqlite::ErrorCode::NotADatabase
+        )
+    }
+
     pub fn domain(self, key: &'static str) -> DomainError {
         match self {
             Self::Domain(error) => error,

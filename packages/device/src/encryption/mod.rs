@@ -76,6 +76,8 @@ enum State {
     Locked,
     /// The server says that encryption is off. Only the person can tell whether that is true.
     Unproven,
+    /// SQLite could not recognize the file with its saved database key.
+    Damaged,
     Open(Arc<Open>),
 }
 
@@ -370,6 +372,25 @@ impl Encryption {
         }
     }
 
+    /// Rebuilds the local database only after the person confirms the loss of local changes.
+    pub async fn reload_books(self: &Arc<Self>, server: &Url, token: &HeaderValue) -> Answer<()> {
+        let account = self.account(server, token).await?;
+        let _turn = self.turn.lock().await;
+        if !matches!(&*account.state.read().await, State::Damaged) {
+            return Err(changed().into());
+        }
+        for file in Store::files(&self.database(account.user)) {
+            match std::fs::remove_file(file) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(folder_failed(error).into());
+                }
+                _ => {}
+            }
+        }
+        self.set_state(&account, State::Unknown).await;
+        Ok(())
+    }
+
     /// Opens the database with `ring`, starts to sync it and answers the window from it.
     async fn open(
         self: &Arc<Self>,
@@ -380,32 +401,32 @@ impl Encryption {
         let user = account.user;
         // The tasks of the one before end first.
         self.set_state(account, State::Unknown).await;
-        let known = memory.store.as_ref();
-        let known = known.and_then(|sealed| ring.open_here::<String>(user.uuid(), sealed).ok());
-        let known = known.and_then(|key| StoreKey::try_from(base64url::decode(&key)?).ok());
         let path = self.database(user);
-        let task = {
-            let path = path.clone();
-            move || {
-                Ok(known.and_then(|key| {
-                    let store = Store::open(&path, &key, user).inspect_err(|error| {
-                        tracing::warn!(error = %error, "device.store.open.failed");
-                    });
-                    Some((key, store.ok()?))
-                }))
+        let key = match &memory.store {
+            Some(sealed) => {
+                let key: String = ring.open_here(user.uuid(), sealed)?;
+                base64url::decode(&key)
+                    .and_then(|key| StoreKey::try_from(key).ok())
+                    .ok_or_else(store_key_missing)?
+            }
+            None if path.try_exists().map_err(folder_failed)? => {
+                return Err(store_key_missing().into());
+            }
+            None => {
+                let key = random_key();
+                memory.store = Some(ring.seal_here(user.uuid(), &base64url::encode(&key))?);
+                self.keep_encrypted(account, &memory)?;
+                key
             }
         };
-        let opened = blocking(task).await?;
-        let (key, store) = match opened {
-            Some(opened) => opened,
-            None => {
-                // Everything comes from the server again.
-                self.delete_database(user);
-                let key = random_key();
-                let store = Store::open(&path, &key, user);
-                let store = store.map_err(|error| error.domain("device.store.create.failed"))?;
-                (key, store)
+        let store = blocking(move || Ok(Store::open(&path, &key, user))).await?;
+        let store = match store {
+            Ok(store) => store,
+            Err(error) if error.is_not_database() => {
+                self.set_state(account, State::Damaged).await;
+                return Err(store_damaged().into());
             }
+            Err(error) => return Err(error.domain("device.store.open.failed").into()),
         };
         let pass = memory.program.as_ref();
         let pass = pass.and_then(|sealed| ring.open_here::<Pass>(user.uuid(), sealed).ok());
@@ -480,7 +501,9 @@ impl Encryption {
             let has_ended = outcome == Outcome::Off;
             if let Err(error) = self.look(&account, has_ended).await {
                 tracing::warn!(error = %error, "device.encryption.look.failed");
-                self.set_state(&account, State::Unknown).await;
+                if matches!(&*account.state.read().await, State::Open(_)) {
+                    self.set_state(&account, State::Unknown).await;
+                }
             }
         })
     }
@@ -539,6 +562,7 @@ impl Encryption {
         };
         match state {
             State::Unknown | State::Off => {}
+            State::Damaged => return Err(store_damaged().into()),
             State::Unproven => status.state = DeviceEncryptionState::Unproven,
             State::Locked => status.state = DeviceEncryptionState::Locked,
             State::Open(open) => {
@@ -1035,4 +1059,116 @@ fn changed() -> DomainError {
 
 fn folder_failed(error: std::io::Error) -> DomainError {
     DomainError::internal("device.folder.failed", error)
+}
+
+fn store_key_missing() -> DomainError {
+    DomainError::business_rule(
+        "The key to open the books on this device is unavailable.",
+        "LOCAL_STORE_KEY_MISSING",
+    )
+}
+
+fn store_damaged() -> DomainError {
+    DomainError::business_rule(
+        "The books on this device could not be read.",
+        "LOCAL_STORE_DAMAGED",
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use tempfile::TempDir;
+
+    use crate::secrets::MemoryStore;
+
+    fn device() -> (TempDir, Arc<Encryption>, Arc<Account>) {
+        let folder = TempDir::new().expect("a temporary device folder");
+        let remote = Arc::new(Remote::new("NetworthDB Test").expect("an HTTP client"));
+        let encryption = Encryption::new(
+            Arc::clone(&remote),
+            Arc::new(MemoryStore::default()),
+            folder.path().to_owned(),
+            None,
+        )
+        .expect("an encryption service");
+        let account = Account {
+            user: UserId::new(Uuid::new_v4()),
+            client: Client::new(
+                remote,
+                Url::parse("http://127.0.0.1:1").expect("an address"),
+                HeaderValue::from_static("Bearer test"),
+            ),
+            state: RwLock::new(State::Locked),
+        };
+        (folder, Arc::new(encryption), Arc::new(account))
+    }
+
+    #[tokio::test]
+    async fn keeps_books_when_open_fails() {
+        let (_folder, encryption, account) = device();
+        let ring = Ring::new(Keys::generate(&mut OsRandom), &[]);
+        let path = encryption.database(account.user);
+        // A path that cannot be opened as a database is an I/O failure, not a damaged database.
+        std::fs::create_dir(&path).expect("a directory");
+        let key = random_key();
+        let memory = Memory {
+            store: Some(
+                ring.seal_here(account.user.uuid(), &base64url::encode(&key))
+                    .expect("a sealed database key"),
+            ),
+            ..Memory::default()
+        };
+        assert!(
+            encryption
+                .open(&account, ring.clone(), memory.clone())
+                .await
+                .is_err()
+        );
+        assert!(path.is_dir());
+        assert!(matches!(&*account.state.read().await, State::Unknown));
+
+        std::fs::remove_dir(&path).expect("remove the temporary obstruction");
+        encryption
+            .open(&account, ring, memory)
+            .await
+            .expect("retry opens the books");
+        assert!(matches!(&*account.state.read().await, State::Open(_)));
+    }
+
+    #[tokio::test]
+    async fn damaged_books_are_replaced_only_after_confirmation() {
+        let (_folder, encryption, account) = device();
+        let ring = Ring::new(Keys::generate(&mut OsRandom), &[]);
+        let path = encryption.database(account.user);
+        let damaged = vec![b'x'; 4096];
+        std::fs::write(&path, &damaged).expect("write unreadable contents");
+        let key = random_key();
+        let memory = Memory {
+            store: Some(
+                ring.seal_here(account.user.uuid(), &base64url::encode(&key))
+                    .expect("a sealed database key"),
+            ),
+            ..Memory::default()
+        };
+        assert!(
+            encryption
+                .open(&account, ring.clone(), memory.clone())
+                .await
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&path).expect("books remain"), damaged);
+        assert!(matches!(&*account.state.read().await, State::Damaged));
+        *encryption.account.write().await = Some(Arc::clone(&account));
+        encryption
+            .reload_books(&account.client.server, &account.client.token())
+            .await
+            .expect("reload after confirmation");
+        encryption
+            .open(&account, ring, memory)
+            .await
+            .expect("open replacement");
+        assert!(matches!(&*account.state.read().await, State::Open(_)));
+    }
 }
