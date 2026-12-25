@@ -24,7 +24,7 @@ fn reads_every_fixture_like_the_node_app() {
         if !name.ends_with(".csv") {
             text = (layout.clean)(&text);
         }
-        let parsed = layout.parse(&text, false);
+        let parsed = layout.parse(&text, false).expect(name);
         assert_eq!(actual(&parsed), in_minor_units(expected), "{name}");
     }
 }
