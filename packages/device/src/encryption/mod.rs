@@ -25,8 +25,8 @@ use networthdb_middleware::{Caller, method_not_allowed, not_found};
 use networthdb_routes::{Books, MAX_BODY_BYTES, Services};
 use rsauth::base64url;
 use rsauth::vault::{
-    self, Envelope, Header, Keys, OsRandom, RecoveryKey, Secret, Slot, SlotKind, Standing,
-    VaultError, new_id, standing,
+    self, Envelope, Header, Keys, OsRandom, RecoveryKey, RetiredKey, Secret, Slot, SlotKind,
+    Standing, VaultError, new_id, standing,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, Notify, RwLock};
@@ -177,6 +177,22 @@ impl Encryption {
         JsonFile::new(self.folder.join(format!("{user}.settled.json")))
     }
 
+    fn retired(&self, user: UserId, kid: &str) -> JsonFile<Option<Envelope>> {
+        JsonFile::new(self.folder.join(format!("{user}.{kid}.retired.json")))
+    }
+
+    fn ring(&self, user: UserId, keys: Keys, retired: &[RetiredKey]) -> Answer<Ring> {
+        let mut ring = Ring::new(keys, retired);
+        if let Some(sealed) = self
+            .retired(user, &ring.kid())
+            .read()
+            .map_err(folder_failed)?
+        {
+            ring.restore_retired(user.uuid(), &sealed)?;
+        }
+        Ok(ring)
+    }
+
     fn names(&self) -> JsonFile<Names> {
         JsonFile::new(self.folder.join("names.json"))
     }
@@ -205,6 +221,15 @@ impl Encryption {
     }
 
     fn is_current_key(&self, account: &Account, memory: &Memory, kid: &str) -> Answer<bool> {
+        self.pins_match(account, memory, |key| key == kid)
+    }
+
+    fn pins_match(
+        &self,
+        account: &Account,
+        memory: &Memory,
+        accepts: impl Fn(&str) -> bool,
+    ) -> Answer<bool> {
         let settled = self.settled(account.user).read().map_err(folder_failed)?;
         let account_key = memory
             .key_id
@@ -218,10 +243,7 @@ impl Encryption {
             .filter(|name| name.is_at(&account.client.server))
             .and_then(|current| names.key_ids.iter().find(|(name, _)| name == current))
             .map(|(_, key)| key.as_str());
-        Ok([account_key, name_key]
-            .into_iter()
-            .flatten()
-            .all(|key| key == kid))
+        Ok([account_key, name_key].into_iter().flatten().all(accepts))
     }
 
     fn pin_name(&self, account: &Account, kid: &str) -> Answer<()> {
@@ -357,10 +379,11 @@ impl Encryption {
             Err(error @ DeviceError::Unreachable(_)) => {
                 // What is here already can be read without the server.
                 let is_closed = !matches!(&*account.state.read().await, State::Open(_));
-                if let Some(keys) = held.filter(|_| is_closed && memory.store.is_some())
-                    && self.is_current_key(account, &memory, &keys.kid().to_string())?
-                {
-                    return self.open(account, Ring::new(keys, &[]), memory).await;
+                if let Some(keys) = held.filter(|_| is_closed && memory.store.is_some()) {
+                    let ring = self.ring(account.user, keys, &[])?;
+                    if self.pins_match(account, &memory, |key| ring.has(key))? {
+                        return self.open(account, ring, memory).await;
+                    }
                 }
                 return Err(error);
             }
@@ -375,8 +398,21 @@ impl Encryption {
         if let Some(header) = header
             && !self.is_current_key(account, &memory, &header.kid)?
         {
-            self.set_state(account, State::Locked).await;
-            return Ok(());
+            // A replacement made here leaves a local record, which survives a lost response.
+            let local = held
+                .as_ref()
+                .filter(|keys| keys.kid().to_string() == header.kid);
+            let trusted = match local {
+                Some(keys) => {
+                    let ring = self.ring(account.user, keys.clone(), &[])?;
+                    self.pins_match(account, &memory, |key| ring.has(key))?
+                }
+                None => false,
+            };
+            if !trusted {
+                self.set_state(account, State::Locked).await;
+                return Ok(());
+            }
         }
         match standing(held.as_ref(), memory.seen, header, &retired, has_ended) {
             Ok(Standing::Off) => {
@@ -393,7 +429,7 @@ impl Encryption {
                     return Ok(());
                 };
                 memory.seen = header.epoch;
-                let ring = Ring::new(keys, &retired);
+                let ring = self.ring(account.user, keys, &retired)?;
                 self.open(account, ring, memory).await?;
             }
             Ok(Standing::Ended) | Err(VaultError::Unproven) => {
@@ -489,10 +525,10 @@ impl Encryption {
         memory.is_new = false;
         memory.key_id = Some(ring.kid());
         memory.store = Some(ring.seal_here(user.uuid(), &base64url::encode(&key))?);
-        self.keep_encrypted(account, &memory)?;
-        self.pin_name(account, &ring.kid())?;
         store.use_key(&ring.kid()).await?;
         let is_remembered = self.remember(user, &ring.current, &account.client.token());
+        self.keep_encrypted(account, &memory)?;
+        self.pin_name(account, &ring.kid())?;
 
         store.set_source(Arc::new(RemoteFiles {
             client: account.client.clone(),
@@ -502,6 +538,7 @@ impl Encryption {
         let sources = Arc::clone(&repositories.sources);
         let mail = Arc::new(MailSources::new(self.mail_folder.clone()));
         let books = Books::new(Services::new(repositories, Arc::clone(&self.cards), mail));
+        let retired = self.retired(user, &ring.kid());
         let sync = Sync {
             user,
             client: account.client.clone(),
@@ -510,6 +547,7 @@ impl Encryption {
             books: books.clone(),
             sources,
             settled: Arc::new(self.settled(user)),
+            retired: Arc::new(retired),
             view: Arc::default(),
             kick: Arc::new(Notify::new()),
         };
@@ -765,7 +803,7 @@ impl Encryption {
             )
             .into());
         }
-        let ring = Ring::new(keys, &retired);
+        let ring = self.ring(account.user, keys, &retired)?;
         if changed_key {
             self.accept_new_books(&account, &ring, &mut memory).await?;
         }
@@ -851,6 +889,18 @@ impl Encryption {
     fn delete_books(&self, user: UserId, memory: &Memory) {
         self.secrets.delete(&user.to_string());
         self.delete_database(user);
+        if let Ok(files) = std::fs::read_dir(&self.folder) {
+            let prefix = format!("{user}.");
+            for entry in files.flatten() {
+                let name = entry.file_name();
+                if name.to_str().is_some_and(|name| {
+                    name.starts_with(&prefix) && name.ends_with(".retired.json")
+                }) && let Err(error) = std::fs::remove_file(entry.path())
+                {
+                    tracing::warn!(error = %error, "device.memory.delete.failed");
+                }
+            }
+        }
         if let Err(error) = self.memory(user).write(memory) {
             tracing::warn!(error = %error, "device.memory.write.failed");
         }
@@ -875,11 +925,18 @@ impl Encryption {
         let seen = Some(memory.seen);
         let rotated = keys.rotate(&mut OsRandom, old, &vault.header, slots, seen, None);
         let (rotation, header) = rotated.map_err(|error| refused(&error))?;
+        let ring = open.sync.ring.replaced(keys);
+        self.retired(account.user, &ring.kid())
+            .write(&Some(ring.seal_retired(account.user.uuid())?))
+            .map_err(folder_failed)?;
+        for task in &open.tasks {
+            task.abort();
+        }
+        self.set_state(&account, State::Unknown).await;
         account.client.rotate(&rotation).await?;
-        let retired = account.client.retired().await?;
         memory.seen = header.epoch;
         drop(open);
-        self.open(&account, Ring::new(keys, &retired), memory).await
+        self.open(&account, ring, memory).await
     }
 
     /// Adds a way to unlock, or puts it in the place of the one of its kind.
@@ -1341,5 +1398,82 @@ mod tests {
             .await
             .expect("open replacement");
         assert!(matches!(&*account.state.read().await, State::Open(_)));
+    }
+
+    #[tokio::test]
+    async fn rotation_reopens_existing_books_without_server_keys() {
+        let (_folder, encryption, account) = device();
+        let old = Ring::new(Keys::generate(&mut OsRandom), &[]);
+        let key = random_key();
+        let database = encryption.database(account.user);
+        let store = Store::open(&database, &key, account.user).expect("existing books");
+        let tag = networthdb_core::domains::taxonomy::entities::Tag::new(
+            account.user,
+            "An unsent tag",
+            jiff::Timestamp::now(),
+        )
+        .expect("a local tag");
+        store
+            .repositories()
+            .taxonomy
+            .insert_tag(&tag)
+            .await
+            .expect("unsent change");
+        store.set_task(Some(Task::Start)).await.expect("saved work");
+        drop(store);
+        let memory = Memory {
+            key_id: Some(old.kid()),
+            store: Some(
+                old.seal_here(account.user.uuid(), &base64url::encode(&key))
+                    .expect("a sealed database key"),
+            ),
+            ..Memory::default()
+        };
+        let next = Keys::generate(&mut OsRandom);
+        let rotation = old.replaced(next.clone());
+        let sealed = rotation
+            .seal_retired(account.user.uuid())
+            .expect("seal the old key");
+        encryption
+            .retired(account.user, &rotation.kid())
+            .write(&Some(sealed))
+            .expect("store the old key");
+        // After restart the server is absent and only the new key is remembered.
+        let restored = encryption
+            .ring(account.user, next, &[])
+            .expect("read the local key history");
+        assert!(
+            encryption
+                .pins_match(&account, &memory, |kid| restored.has(kid))
+                .expect("key continuity")
+        );
+        encryption
+            .open(&account, restored, memory)
+            .await
+            .expect("reopen the existing books");
+        let state = account.state.read().await;
+        let State::Open(open) = &*state else {
+            panic!("books are open")
+        };
+        assert_eq!(
+            open.sync.store.task().await.expect("read saved work"),
+            Some(Task::Start)
+        );
+        let tags = open
+            .sync
+            .store
+            .repositories()
+            .taxonomy
+            .tags(account.user)
+            .await
+            .expect("saved tags");
+        assert_eq!(tags.first().map(|saved| saved.id), Some(tag.id));
+        let standing = open
+            .sync
+            .store
+            .standing(&open.sync.ring.kid())
+            .await
+            .expect("local standing");
+        assert_eq!(standing.changed, 1);
     }
 }
