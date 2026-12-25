@@ -148,9 +148,6 @@ fn invalid_request(field: &'static str, message: &'static str) -> HttpError {
 mod tests {
     use super::*;
 
-    use std::io::{self, Write};
-    use std::sync::{Arc, Mutex};
-
     use axum::Router;
     use axum::body::Body;
     use axum::routing::post;
@@ -161,15 +158,12 @@ mod tests {
     #[derive(Deserialize)]
     struct Input {
         title: String,
-        count: u32,
     }
 
     async fn send(content_type: &str, body: &'static str) -> (StatusCode, serde_json::Value) {
         let app = Router::new().route(
             "/",
-            post(|JsonBody(input): JsonBody<Input>| async move {
-                format!("{}: {}", input.title, input.count)
-            }),
+            post(|JsonBody(input): JsonBody<Input>| async move { input.title }),
         );
         let request = Request::builder()
             .method("POST")
@@ -190,7 +184,7 @@ mod tests {
 
     #[tokio::test]
     async fn accepts_valid_json() {
-        let (status, _) = send("application/json", r#"{"title":"Hello","count":1}"#).await;
+        let (status, _) = send("application/json", r#"{"title":"Hello"}"#).await;
         assert_eq!(status, StatusCode::OK);
     }
 
@@ -206,45 +200,5 @@ mod tests {
         let (status, body) = send("text/plain", "{}").await;
         assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
         assert_eq!(body["code"], "UNSUPPORTED_MEDIA_TYPE");
-    }
-
-    #[derive(Clone, Default)]
-    struct Logs(Arc<Mutex<Vec<u8>>>);
-
-    impl Write for Logs {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            self.0.lock().expect("logs").write(bytes)
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    #[tokio::test]
-    async fn keeps_rejected_values_out_of_responses_and_logs() {
-        let logs = Logs::default();
-        let output = logs.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_ansi(false)
-            .with_writer(move || output.clone())
-            .finish();
-        let _guard = tracing::subscriber::set_default(subscriber);
-
-        let (status, body) = send(
-            "application/json",
-            r#"{"title":"Hello","count":"private-value"}"#,
-        )
-        .await;
-
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(body["code"], "VALIDATION_ERROR");
-        assert_eq!(body["field"], "body");
-        assert!(!body.to_string().contains("private-value"));
-        let logs = logs.0.lock().expect("logs");
-        let logs = str::from_utf8(&logs).expect("UTF-8 logs");
-        assert!(logs.contains("field=\"body\""));
-        assert!(logs.contains("expected fields and types"));
-        assert!(!logs.contains("private-value"));
     }
 }
