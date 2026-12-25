@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -16,15 +19,21 @@ use networthdb_core::{DomainError, UserId};
 use networthdb_middleware::{Caller, HttpError, JsonBody, PathParams, QueryParams};
 use serde::Deserialize;
 use serde_json::Value;
+use tokio::sync::Semaphore;
 use utoipa::IntoParams;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
 use crate::accounts::set;
+use crate::limits::UserSlots;
 use crate::state::Books;
 use crate::transactions::core_input;
 use crate::{details, list};
+
+const RULE_DEADLINE: Duration = Duration::from_secs(20);
+static RULE_USERS: UserSlots = UserSlots::new();
+static RULE_RUNS: Semaphore = Semaphore::const_new(4);
 
 pub fn router() -> OpenApiRouter<Books> {
     OpenApiRouter::new()
@@ -398,8 +407,26 @@ async fn apply(
         tag_id: body.tag_id,
         ..TransactionFilter::default()
     };
+    let user_slot = RULE_USERS.take(user).ok_or_else(|| {
+        DomainError::business_rule("You already have rules running.", "RULES_BUSY")
+    })?;
+    let worker_slot = RULE_RUNS.try_acquire().map_err(|_| {
+        DomainError::business_rule("Rules are already running. Try again later.", "RULES_BUSY")
+    })?;
+    let turn = Arc::new((user_slot, worker_slot));
+    let deadline = Instant::now() + RULE_DEADLINE;
     let rules = &state.services.rules;
-    let report = rules.apply(user, scope, &filter, body.dry_run).await?;
+    let report = rules
+        .apply(user, scope, &filter, body.dry_run, async |evaluation| {
+            let turn = Arc::clone(&turn);
+            tokio::task::spawn_blocking(move || {
+                let _turn = turn;
+                evaluation.run(|| Instant::now() >= deadline)
+            })
+            .await
+            .map_err(|error| DomainError::internal("api.rules.evaluate.failed", error))?
+        })
+        .await?;
     Ok(details(contract(report)))
 }
 

@@ -18,7 +18,8 @@ networthdb-middleware = { workspace = true }
 networthdb-statements = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["fs", "io-util"] }
 tracing = { workspace = true }
 utoipa = { workspace = true, features = ["axum_extras", "jiff_0_2", "uuid"] }
 utoipa-axum = { workspace = true }

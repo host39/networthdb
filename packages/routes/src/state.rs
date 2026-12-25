@@ -1,3 +1,4 @@
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use networthdb_backup::EncryptedZip;
@@ -30,6 +31,7 @@ use crate::jobs::JobRunner;
 pub struct Books {
     pub services: Arc<Services>,
     pub jobs: JobRunner,
+    upload_dir: Option<Arc<Path>>,
 }
 
 impl Books {
@@ -38,7 +40,17 @@ impl Books {
         Self {
             jobs: JobRunner::new(services.sync.clone()),
             services: Arc::new(services),
+            upload_dir: None,
         }
+    }
+
+    pub fn with_upload_dir(mut self, directory: PathBuf) -> Self {
+        self.upload_dir = Some(directory.into());
+        self
+    }
+
+    pub(crate) fn upload_dir(&self) -> Option<&Path> {
+        self.upload_dir.as_deref()
     }
 }
 
