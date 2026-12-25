@@ -17,7 +17,7 @@ use hyper::server::conn::http1;
 use hyper_util::rt::TokioIo;
 use hyper_util::service::TowerToHyperService;
 use networthdb_contracts::{ErrorResponse, ProgramAccess};
-use networthdb_middleware::Caller;
+use networthdb_middleware::{Caller, ProgramCaller};
 use networthdb_routes::Books;
 use rsauth::base64url;
 use rsauth::vault::{OsRandom, Random};
@@ -187,6 +187,7 @@ async fn check(
         Err(error) => return DeviceError::from(error).into_response(),
     }
     request.extensions_mut().insert(Caller(sync.user));
+    request.extensions_mut().insert(ProgramCaller);
     next.run(request).await
 }
 
