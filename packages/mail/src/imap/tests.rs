@@ -27,7 +27,7 @@ fn mails() -> Vec<(u32, String)> {
     ]
 }
 
-fn answer(tag: &str, command: &str) -> String {
+fn answer(tag: &str, command: &str, reported_size: Option<usize>) -> String {
     let mut answer = String::new();
     let fetch = command.strip_prefix("UID FETCH ");
     let result = if command.starts_with("LOGIN") {
@@ -52,10 +52,17 @@ fn answer(tag: &str, command: &str) -> String {
             let headers = raw.split_inclusive("\r\n\r\n").next().unwrap_or_default();
             let (part, text) = if parts.contains("HEADER") {
                 ("BODY[HEADER]", headers)
+            } else if let Some((_, limit)) = parts.split_once("<0.") {
+                let limit: usize = limit.trim_end_matches(">)").parse().expect("byte count");
+                (
+                    "BODY[]<0>",
+                    &raw[..raw.floor_char_boundary(limit.min(raw.len()))],
+                )
             } else {
                 ("BODY[]", raw.as_str())
             };
-            let (sequence, size, length) = (index + 1, raw.len(), text.len());
+            let (sequence, size, length) =
+                (index + 1, reported_size.unwrap_or(raw.len()), text.len());
             answer.push_str(&format!(
                 "* {sequence} FETCH (UID {uid} RFC822.SIZE {size} {part} {{{length}}}\r\n{text})\r\n"
             ));
@@ -70,6 +77,10 @@ fn answer(tag: &str, command: &str) -> String {
 }
 
 async fn serve(folder: &str, password: &str) -> FakeServer {
+    serve_with_size(folder, password, None).await
+}
+
+async fn serve_with_size(folder: &str, password: &str, reported_size: Option<usize>) -> FakeServer {
     let key = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).expect("a key");
     let certificate = key.cert.der().clone();
     let private = PrivatePkcs8KeyDer::from(key.signing_key.serialize_der());
@@ -100,7 +111,7 @@ async fn serve(folder: &str, password: &str) -> FakeServer {
                 }
                 let (tag, command) = line.trim_end().split_once(' ').expect("a command");
                 log.lock().expect("a log").push(command.to_owned());
-                let answer = answer(tag, command);
+                let answer = answer(tag, command, reported_size);
                 let is_cut = hangs_up && command.contains("BODY.PEEK[]");
                 let length = if is_cut {
                     answer.len() / 2
@@ -127,6 +138,20 @@ async fn serve(folder: &str, password: &str) -> FakeServer {
             folder: folder.to_owned(),
         },
         commands,
+    }
+}
+
+#[tokio::test]
+async fn refuses_a_body_that_exceeds_the_listed_message_size() {
+    let server = serve_with_size("INBOX", "se\"cret", Some(32)).await;
+    let mut mailbox = server
+        .servers
+        .search(&server.settings, &query(&["card statement"]))
+        .await
+        .expect("mail listed");
+    match mailbox.next().await {
+        Err(error) => assert_eq!(error.public_message(), LARGE_REPLY),
+        Ok(_) => panic!("message must be refused"),
     }
 }
 

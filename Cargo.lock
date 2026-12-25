@@ -2219,6 +2219,7 @@ dependencies = [
  "networthdb-statements",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
  "utoipa",

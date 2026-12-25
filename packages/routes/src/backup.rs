@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use axum::Json;
 use axum::body::Body;
+use axum::extract::multipart::Field;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::HeaderName;
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
@@ -11,12 +12,15 @@ use networthdb_contracts::{DetailsResponse, ErrorResponse, ExportBackupRequest, 
 use networthdb_core::domains::backup::services::Restored;
 use networthdb_core::{Clock, DomainError, DomainResult, SystemClock, UserId};
 use networthdb_middleware::{Caller, FormBody, HttpError, JsonBody, Session, deadline};
-use tokio::sync::Semaphore;
+use tokio::fs::File;
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
+use tokio::sync::{Semaphore, SemaphorePermit};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::details;
+use crate::limits::{UserSlot, UserSlots};
 use crate::state::Books;
 
 pub const MAX_BACKUP_BYTES: usize = 512 * 1024 * 1024;
@@ -24,6 +28,88 @@ pub const MAX_BACKUP_BYTES: usize = 512 * 1024 * 1024;
 pub const RESTORE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// A backup is in memory while it is restored, so only one is at a time.
 static RESTORES: Semaphore = Semaphore::const_new(1);
+static UPLOADS: UserSlots = UserSlots::new();
+pub const MAX_RESTORE_PASSWORD_BYTES: usize = 4096;
+const MAX_REPLACE_BYTES: usize = 5;
+
+/// One staged backup. Its private, unnamed file closes on cancellation or reply.
+pub struct RestoreUpload {
+    file: Option<File>,
+    _slot: UserSlot<'static>,
+}
+
+impl RestoreUpload {
+    pub fn try_begin(user: UserId) -> Option<Self> {
+        let slot = UPLOADS.take(user)?;
+        Some(Self {
+            file: None,
+            _slot: slot,
+        })
+    }
+
+    pub async fn read(&mut self, books: &Books, mut field: Field<'_>) -> Result<(), HttpError> {
+        if self.file.is_some() {
+            return Err(DomainError::validation("Upload one backup file.")
+                .with_field("file")
+                .into());
+        }
+        let file = match books.upload_dir() {
+            Some(directory) => tempfile::tempfile_in(directory),
+            None => tempfile::tempfile(),
+        };
+        let mut file = File::from_std(file.map_err(upload_failed)?);
+        while let Some(chunk) = field.chunk().await? {
+            file.write_all(&chunk).await.map_err(upload_failed)?;
+        }
+        self.file = Some(file);
+        Ok(())
+    }
+
+    pub fn prepare(self) -> DomainResult<PreparedRestore> {
+        let file = self.file.ok_or_else(missing_file)?;
+        let turn = RESTORES.try_acquire().map_err(|_| restore_busy())?;
+        Ok(PreparedRestore {
+            file,
+            _slot: self._slot,
+            _turn: turn,
+        })
+    }
+}
+
+/// The upload has finished and this restore has exclusive access to the decoder.
+pub struct PreparedRestore {
+    file: File,
+    _slot: UserSlot<'static>,
+    _turn: SemaphorePermit<'static>,
+}
+
+pub fn restore_busy() -> DomainError {
+    DomainError::business_rule(
+        "Another restore is running. Try again later.",
+        "RESTORE_BUSY",
+    )
+}
+
+pub async fn restore_field(mut field: Field<'_>, limit: usize) -> Result<String, HttpError> {
+    let name = field.name().unwrap_or_default().to_owned();
+    let invalid = || DomainError::validation("The form field is invalid.").with_field(&name);
+    let mut value = Vec::new();
+    while let Some(chunk) = field.chunk().await? {
+        if chunk.len() > limit - value.len() {
+            return Err(invalid().into());
+        }
+        value.extend_from_slice(&chunk);
+    }
+    String::from_utf8(value).map_err(|_| invalid().into())
+}
+
+fn missing_file() -> DomainError {
+    DomainError::validation("A field is missing.").with_field("file")
+}
+
+fn upload_failed(error: std::io::Error) -> DomainError {
+    DomainError::internal("api.backup.upload.failed", error)
+}
 
 pub fn exports() -> OpenApiRouter<Books> {
     OpenApiRouter::new()
@@ -101,21 +187,21 @@ async fn restore_backup(
     session: Session,
     FormBody(mut form): FormBody,
 ) -> Result<Json<DetailsResponse<RestoredBackup>>, HttpError> {
-    let mut file = None;
+    let mut upload = RestoreUpload::try_begin(user).ok_or_else(|| {
+        DomainError::business_rule("You already have an upload in progress.", "UPLOAD_BUSY")
+    })?;
     let mut password = String::new();
     let mut replace = false;
     while let Some(field) = form.next_field().await? {
         match field.name() {
-            Some("file") => file = Some(field.bytes().await?),
-            Some("password") => password = field.text().await?,
-            Some("replace") => replace = field.text().await? == "true",
+            Some("file") => upload.read(&state, field).await?,
+            Some("password") => password = restore_field(field, MAX_RESTORE_PASSWORD_BYTES).await?,
+            Some("replace") => replace = restore_field(field, MAX_REPLACE_BYTES).await? == "true",
             _ => {}
         }
     }
     session.check().await?;
-    let file =
-        file.ok_or_else(|| DomainError::validation("A field is missing.").with_field("file"))?;
-    let restored = restore(&state, user, &password, file.into(), replace).await?;
+    let restored = restore(&state, user, &password, upload.prepare()?, replace).await?;
     Ok(details(RestoredBackup {
         accounts: restored.accounts as u64,
         transactions: restored.transactions as u64,
@@ -128,15 +214,19 @@ pub async fn restore(
     state: &Books,
     user: UserId,
     password: &str,
-    file: Vec<u8>,
+    mut prepared: PreparedRestore,
     replace: bool,
 ) -> DomainResult<Restored> {
-    let _turn = RESTORES.try_acquire().map_err(|_| {
-        DomainError::business_rule(
-            "Another restore is running. Try again later.",
-            "RESTORE_BUSY",
-        )
-    })?;
-    let backup = &state.services.backup;
-    backup.restore(user, password, file, replace).await
+    prepared.file.rewind().await.map_err(upload_failed)?;
+    let mut bytes = Vec::new();
+    prepared
+        .file
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(upload_failed)?;
+    state
+        .services
+        .backup
+        .restore(user, password, bytes, replace)
+        .await
 }

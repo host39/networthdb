@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use jiff::Timestamp;
 use jiff::civil::Date;
 use uuid::Uuid;
 
@@ -46,6 +47,73 @@ pub struct RuleTest {
     pub matched: bool,
     pub actions: Vec<Action>,
     pub warnings: Vec<&'static str>,
+}
+
+pub struct RuleEvaluation {
+    rules: RuleSet,
+    context: RuleContext,
+    transactions: Vec<Transaction>,
+    now: Timestamp,
+    dry_run: bool,
+}
+
+impl RuleEvaluation {
+    pub fn run(self, stopped: impl Fn() -> bool) -> DomainResult<(ApplyReport, LedgerChange)> {
+        let Self {
+            rules,
+            context,
+            transactions,
+            now,
+            dry_run,
+        } = self;
+        let timed_out =
+            || DomainError::business_rule("Applying these rules took too long.", "RULES_TIMEOUT");
+        let mut report = ApplyReport {
+            dry_run,
+            ..ApplyReport::default()
+        };
+        let mut change = LedgerChange::default();
+        for transaction in transactions {
+            if stopped() {
+                return Err(timed_out());
+            }
+            let seen = transaction.updated_at;
+            let before = transaction.values.clone();
+            let mut walked = rules.walk(transaction, &context);
+            for warning in walked.warnings {
+                push_new(&mut report.warnings, warning);
+            }
+            if !walked.matched {
+                report.skipped += 1;
+                continue;
+            }
+            report.matched += 1;
+            let after = &walked.transaction.values;
+            for id in [
+                before.source_account_id,
+                before.destination_account_id,
+                after.source_account_id,
+                after.destination_account_id,
+            ] {
+                push_new(&mut report.account_ids, id);
+            }
+            report.earliest_date = report
+                .earliest_date
+                .map_or(Some(before.date), |date| Some(date.min(before.date)));
+            if walked.deleted {
+                report.deleted += 1;
+                change.delete.push((walked.transaction.id, seen));
+            } else if before != *after {
+                report.mutated += 1;
+                walked.transaction.updated_at = Transaction::next_update(seen, now);
+                change.update.push((walked.transaction, seen));
+            }
+        }
+        if stopped() {
+            return Err(timed_out());
+        }
+        Ok((report, change))
+    }
 }
 
 #[derive(Clone)]
@@ -181,50 +249,21 @@ impl RuleService {
         scope: RuleScope,
         filter: &TransactionFilter,
         dry_run: bool,
+        evaluate: impl AsyncFnOnce(RuleEvaluation) -> DomainResult<(ApplyReport, LedgerChange)>,
     ) -> DomainResult<ApplyReport> {
         let rules = self.scoped_rules(user, scope).await?;
         let context = self.context(user).await?;
         let transactions = self.ledger.list(user, filter, None).await?.items;
         let now = self.clock.now();
 
-        let mut report = ApplyReport {
+        let (report, change) = evaluate(RuleEvaluation {
+            rules,
+            context,
+            transactions,
+            now,
             dry_run,
-            ..ApplyReport::default()
-        };
-        let mut change = LedgerChange::default();
-        for transaction in transactions {
-            let seen = transaction.updated_at;
-            let before = transaction.values.clone();
-            let mut walked = rules.walk(transaction, &context);
-            for warning in walked.warnings {
-                push_new(&mut report.warnings, warning);
-            }
-            if !walked.matched {
-                report.skipped += 1;
-                continue;
-            }
-            report.matched += 1;
-            let after = &walked.transaction.values;
-            for id in [
-                before.source_account_id,
-                before.destination_account_id,
-                after.source_account_id,
-                after.destination_account_id,
-            ] {
-                push_new(&mut report.account_ids, id);
-            }
-            report.earliest_date = report
-                .earliest_date
-                .map_or(Some(before.date), |date| Some(date.min(before.date)));
-            if walked.deleted {
-                report.deleted += 1;
-                change.delete.push((walked.transaction.id, seen));
-            } else if before != *after {
-                report.mutated += 1;
-                walked.transaction.updated_at = Transaction::next_update(seen, now);
-                change.update.push((walked.transaction, seen));
-            }
-        }
+        })
+        .await?;
         if !dry_run {
             self.ledger.apply(user, change).await?;
         }
@@ -345,4 +384,22 @@ fn missing_group(id: Uuid) -> DomainError {
 
 fn missing_rule(id: Uuid) -> DomainError {
     DomainError::not_found("Rule", id.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_timed_out_rule_evaluation_returns_no_changes() {
+        let evaluation = RuleEvaluation {
+            rules: RuleSet::default(),
+            context: RuleContext::default(),
+            transactions: Vec::new(),
+            now: Timestamp::UNIX_EPOCH,
+            dry_run: false,
+        };
+        let error = evaluation.run(|| true).expect_err("deadline");
+        assert_eq!(error.code(), "RULES_TIMEOUT");
+    }
 }

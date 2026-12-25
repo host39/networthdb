@@ -176,6 +176,14 @@ impl SyncService {
         self.jobs.claim().await
     }
 
+    pub async fn time_out(&self, user: UserId, id: Uuid) -> DomainResult<()> {
+        let mut job = self.job(user, id).await?;
+        let message = "Reading mail took too long. Try again.";
+        job.report.warn(message.to_owned());
+        job.finish(Some(message.to_owned()), self.clock.now());
+        self.jobs.finish(&job).await
+    }
+
     /// Works off a claimed job. An error is one for the operator; the owner reads theirs in the
     /// job.
     pub async fn run(&self, mut job: SyncJob) -> DomainResult<()> {
