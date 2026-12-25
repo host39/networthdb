@@ -433,6 +433,13 @@ fn accept(
 
 /// Files that the server has are fetched when someone opens them.
 fn know_files(connection: &Connection, stored: &StoredStatement) -> StoreResult<()> {
+    for blob in &stored.deleted_blobs {
+        connection
+            .prepare_cached(
+                "UPDATE files SET state = ?1, content = NULL WHERE id = ?2 AND state <> ?1",
+            )?
+            .execute(params![TO_DELETE, blob])?;
+    }
     for blob in &stored.blobs {
         connection
             .prepare_cached(

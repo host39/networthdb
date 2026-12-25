@@ -45,7 +45,9 @@ pub fn shared() -> OpenApiRouter<Books> {
 
 /// For the person alone. A mail source says where a password is sent.
 pub fn personal() -> OpenApiRouter<Books> {
-    mail::sources().merge(settings::router())
+    mail::sources()
+        .merge(settings::router())
+        .merge(statements::review())
 }
 
 /// For the person alone, under `/backup`: every record at once, with more time than other routes.

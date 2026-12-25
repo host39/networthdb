@@ -91,6 +91,8 @@ pub struct SyncReport {
     pub skipped: u64,
     /// What needs a look, such as a file that no password opens.
     pub warnings: Vec<String>,
+    #[serde(default)]
+    pub pending: u64,
 }
 
 /// Fetches the statements of an account from every mail source.

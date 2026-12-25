@@ -4,8 +4,12 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use jiff_sqlx::{Date, Timestamp, ToSqlx};
 use networthdb_core::domains::accounts::entities::Account;
-use networthdb_core::domains::statements::entities::{FileFormat, Statement, StatementFileInfo};
-use networthdb_core::domains::statements::repositories::{StatementChange, StatementRepository};
+use networthdb_core::domains::statements::entities::{
+    FileFormat, MailedStatement, Statement, StatementFileInfo,
+};
+use networthdb_core::domains::statements::repositories::{
+    MAIL_QUEUE_BYTES, MAIL_QUEUE_FILES, StatementChange, StatementRepository, mail_queue_full,
+};
 use networthdb_core::shared::dates::DateRange;
 use networthdb_core::{DomainError, DomainResult, SecretBox, UserId};
 use sqlx::{FromRow, PgConnection, types::Json};
@@ -89,6 +93,13 @@ impl SqlxStatementRepository {
         .execute(connection)
         .await;
         Ok(inserted.map(|_| ()))
+    }
+
+    fn unseal_mail(&self, user: UserId, id: Uuid, sealed: &[u8]) -> DomainResult<MailedStatement> {
+        let context = seal_context("statement_mail.info", user, id);
+        let info = self.secrets.open(sealed, &context)?;
+        serde_json::from_slice(&info)
+            .map_err(|error| DomainError::internal("database.statements.mail.read.failed", error))
     }
 
     async fn save_file(
@@ -225,6 +236,9 @@ async fn list(
     with_files(connection, user, rows).await
 }
 
+const REMOVE_MAIL: &str =
+    "DELETE FROM statement_mail WHERE user_id = $1 AND account_id = $2 AND id = $3";
+
 #[async_trait]
 impl StatementRepository for SqlxStatementRepository {
     async fn list(&self, user: UserId, account: Uuid) -> DomainResult<Vec<Statement>> {
@@ -259,6 +273,18 @@ impl StatementRepository for SqlxStatementRepository {
         {
             return Err(stale());
         }
+        if let Some(id) = change.approve {
+            let removed = sqlx::query(REMOVE_MAIL)
+                .bind(user.uuid())
+                .bind(account.id)
+                .bind(id)
+                .execute(&mut *transaction)
+                .await
+                .map_err(failed(key))?;
+            if removed.rows_affected() != 1 {
+                return Err(DomainError::not_found("MailedStatement", id.to_string()));
+            }
+        }
         for file in change.files {
             self.save_file(
                 &mut transaction,
@@ -268,10 +294,10 @@ impl StatementRepository for SqlxStatementRepository {
             )
             .await?;
         }
-        for statement in change.coverage {
+        for statement in change.metadata {
             sqlx::query(
                 "UPDATE statements SET period_start = $4, period_end = $5, approximate = $6,
-                   annual_months = $7
+                   annual_months = $7, opening_balance = $8, closing_balance = $9
                  WHERE user_id = $1 AND account_id = $2 AND id = $3",
             )
             .bind(user.uuid())
@@ -281,9 +307,20 @@ impl StatementRepository for SqlxStatementRepository {
             .bind(statement.range.to.to_sqlx())
             .bind(statement.approximate)
             .bind(statement.annual_months.map(Json))
+            .bind(statement.opening_balance)
+            .bind(statement.closing_balance)
             .execute(&mut *transaction)
             .await
             .map_err(failed(key))?;
+        }
+        if let Some((id, format)) = change.remove_file {
+            sqlx::query("DELETE FROM statement_files WHERE user_id = $1 AND statement_id = $2 AND format = $3")
+                .bind(user.uuid())
+                .bind(id)
+                .bind(format.as_str())
+                .execute(&mut *transaction)
+                .await
+                .map_err(failed(key))?;
         }
         for change in &change.ledger {
             ledger::apply(&mut transaction, user, change).await?;
@@ -300,6 +337,114 @@ impl StatementRepository for SqlxStatementRepository {
             .map_err(failed(key))?;
         }
         transaction.commit().await.map_err(failed(key))
+    }
+
+    async fn stage_mail(
+        &self,
+        user: UserId,
+        account: Uuid,
+        mail: MailedStatement,
+        digest: [u8; 32],
+        content: Vec<u8>,
+    ) -> DomainResult<bool> {
+        let key = "database.statements.mail.stage.failed";
+        let mut transaction = self.pool.begin().await.map_err(failed(key))?;
+        lock_account(&mut transaction, user, account).await?;
+        let (known, count, bytes): (bool, i64, i64) = sqlx::query_as(
+            "SELECT coalesce(bool_or(digest = $3), false), count(*), coalesce(sum(size), 0)::bigint
+             FROM statement_mail WHERE user_id = $1 AND account_id = $2",
+        )
+        .bind(user.uuid())
+        .bind(account)
+        .bind(digest.as_slice())
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(failed(key))?;
+        if known {
+            return Ok(false);
+        }
+        let size = i64::try_from(content.len()).unwrap_or(i64::MAX);
+        if count >= MAIL_QUEUE_FILES || bytes.saturating_add(size) > MAIL_QUEUE_BYTES {
+            return Err(mail_queue_full());
+        }
+        let info = serde_json::to_vec(&mail).map_err(|error| DomainError::internal(key, error))?;
+        let info = self
+            .secrets
+            .seal(&info, &seal_context("statement_mail.info", user, mail.id))?;
+        let content = self.secrets.seal(
+            &content,
+            &seal_context("statement_mail.content", user, mail.id),
+        )?;
+        sqlx::query(
+            "INSERT INTO statement_mail (size, id, user_id, account_id, digest, info, content)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(size)
+        .bind(mail.id)
+        .bind(user.uuid())
+        .bind(account)
+        .bind(digest.as_slice())
+        .bind(info)
+        .bind(content)
+        .execute(&mut *transaction)
+        .await
+        .map_err(failed(key))?;
+        transaction.commit().await.map_err(failed(key))?;
+        Ok(true)
+    }
+
+    async fn pending_mail(
+        &self,
+        user: UserId,
+        account: Uuid,
+    ) -> DomainResult<Vec<MailedStatement>> {
+        let rows: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(
+            "SELECT id, info FROM statement_mail WHERE user_id = $1 AND account_id = $2 ORDER BY id DESC",
+        )
+        .bind(user.uuid())
+        .bind(account)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(failed("database.statements.mail.list.failed"))?;
+        rows.into_iter()
+            .map(|(id, info)| self.unseal_mail(user, id, &info))
+            .collect()
+    }
+
+    async fn mailed_file(
+        &self,
+        user: UserId,
+        account: Uuid,
+        id: Uuid,
+    ) -> DomainResult<Option<(MailedStatement, Vec<u8>)>> {
+        let row: Option<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
+            "SELECT info, content FROM statement_mail WHERE user_id = $1 AND account_id = $2 AND id = $3",
+        )
+        .bind(user.uuid())
+        .bind(account)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(failed("database.statements.mail.get.failed"))?;
+        row.map(|(info, content)| {
+            let info = self.unseal_mail(user, id, &info)?;
+            let content = self
+                .secrets
+                .open(&content, &seal_context("statement_mail.content", user, id))?;
+            Ok((info, content))
+        })
+        .transpose()
+    }
+
+    async fn discard_mail(&self, user: UserId, account: Uuid, id: Uuid) -> DomainResult<bool> {
+        let removed = sqlx::query(REMOVE_MAIL)
+            .bind(user.uuid())
+            .bind(account)
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(failed("database.statements.mail.discard.failed"))?;
+        Ok(removed.rows_affected() == 1)
     }
 
     async fn file(

@@ -3,6 +3,8 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum StoreError {
+    #[error("the local database uses schema version {0}")]
+    UnsupportedVersion(i64),
     #[error(transparent)]
     Database(#[from] rusqlite::Error),
     #[error("a record cannot be read: {0}")]
