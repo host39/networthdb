@@ -30,7 +30,7 @@ pub enum DbSsl {
     },
 }
 
-/// Credentials for the `readonly` role that `migrate` creates and grants. `Debug` hides the
+/// Credentials for the reporting role that `migrate` creates and grants. `Debug` hides the
 /// password.
 #[derive(Clone, Eq, PartialEq)]
 pub struct ReadonlyConfig {
