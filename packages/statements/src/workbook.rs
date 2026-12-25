@@ -46,12 +46,12 @@ impl Sheet {
             if text.starts_with("%PDF") || !text.contains(['\t', ',']) {
                 return Err(FileError::Broken);
             }
-            Ok(Self::from_text(text))
+            Self::from_text(text)
         }
     }
 
     /// Reads text whose cells are set apart by tabs, commas or `~|~`.
-    pub fn from_text(text: &str) -> Self {
+    pub fn from_text(text: &str) -> Result<Self, FileError> {
         let separator = SEPARATORS
             .into_iter()
             .find(|separator| text.contains(separator));
@@ -60,7 +60,7 @@ impl Sheet {
                 .lines()
                 .map(|line| line.split(separator).map(str::to_owned).collect())
                 .collect(),
-            None => csv_records(text),
+            None => csv_records(text).map_err(FileError::Csv)?,
         };
         let mut sheet = Self::default();
         for (row, cells) in (1..).zip(records) {
@@ -70,7 +70,7 @@ impl Sheet {
                 sheet.set(row, column, cell);
             }
         }
-        sheet
+        Ok(sheet)
     }
 
     /// The format before 2007.
