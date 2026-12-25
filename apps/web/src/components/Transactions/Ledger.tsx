@@ -115,8 +115,8 @@ export function Ledger({ accountId, range }: { accountId?: string; range: Range 
   const drop = useWrite(
     async () => {
       let deleted = 0;
-      for (const [account, ids] of byAccount(chosen, accountId, (row) => row.id)) {
-        deleted += await deleteTransactions(account, ids);
+      for (const [account, targets] of byAccount(chosen, accountId, (row) => row)) {
+        deleted += await deleteTransactions(account, targets);
       }
       return deleted;
     },

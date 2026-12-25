@@ -397,6 +397,7 @@ async fn batches_belong_to_an_import() {
 
     let mut update = owner.payment("2024-06-10", 7, &owner.expense);
     update["id"] = added["items"][0]["id"].clone();
+    update["updatedAt"] = added["items"][0]["updatedAt"].clone();
     let mut unknown = update.clone();
     unknown["id"] = json!(MISSING);
     let response = owner
@@ -406,10 +407,24 @@ async fn batches_belong_to_an_import() {
     response.refused(StatusCode::NOT_FOUND, "ENTITY_NOT_FOUND");
     let updated = owner
         .client
-        .json("PUT", &uri, json!({ "items": [update] }))
+        .json("PUT", &uri, json!({ "items": [update.clone()] }))
         .await
         .ok();
     assert_eq!(updated["updated"], 1);
+    let response = owner
+        .client
+        .json("PUT", &uri, json!({ "items": [update] }))
+        .await;
+    response.refused(StatusCode::UNPROCESSABLE_ENTITY, "STALE");
+    let stale_id = id(&added["items"][0]);
+    let response = owner
+        .client
+        .post(
+            &owner.path("transactions/batch/delete"),
+            json!({ "ids": [stale_id], "versions": { (stale_id): added["items"][0]["updatedAt"] } }),
+        )
+        .await;
+    response.refused(StatusCode::UNPROCESSABLE_ENTITY, "STALE");
     assert_eq!(owner.balance("2024-06-30").await, -27);
     let ids = json!({ "ids": [added["items"][1]["id"]] });
     let deleted = owner
