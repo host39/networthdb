@@ -488,6 +488,7 @@ export const statementSchema = z.object({
   from: z.string(),
   to: z.string(),
   approximate: z.boolean(),
+  annualMonths: z.array(z.string()).optional(),
   openingBalance: z.number().int().nullable(),
   closingBalance: z.number().int().nullable(),
   transactionsSynced: z.boolean(),

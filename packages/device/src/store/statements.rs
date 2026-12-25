@@ -133,6 +133,7 @@ fn add_file(
                 closing_balance: statement.closing_balance,
                 range: statement.range,
                 approximate: statement.approximate,
+                annual_months: statement.annual_months.clone(),
                 ..known.statement
             },
             blobs: known.blobs,
@@ -179,8 +180,19 @@ impl StatementRepository for Store {
             for file in change.files {
                 add_file(connection, &file.statement, file.format, &file.content)?;
             }
+            for statement in change.coverage {
+                let mut stored: StoredStatement =
+                    records::get(connection, user, statement.id)?.ok_or_else(stale)?;
+                stored.statement.range = statement.range;
+                stored.statement.approximate = statement.approximate;
+                stored.statement.annual_months = statement.annual_months;
+                records::put(connection, &stored)?;
+            }
             for change in &change.ledger {
                 ledger::apply(connection, user, change)?;
+            }
+            if let Some(id) = change.remove {
+                records::delete(connection, Kind::Statement, id)?;
             }
             Ok(())
         })

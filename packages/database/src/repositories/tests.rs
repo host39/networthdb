@@ -109,6 +109,7 @@ async fn cancelled_statement_import_leaves_no_files_or_duplicate_rows() {
             synced_statement: Some(statement.id),
             ..LedgerChange::default()
         }],
+        ..StatementChange::default()
     };
     let mut lock = database.pool.begin().await.expect("lock connection");
     sqlx::query("LOCK TABLE transactions IN ACCESS EXCLUSIVE MODE")

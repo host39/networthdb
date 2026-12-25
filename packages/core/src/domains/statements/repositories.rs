@@ -13,10 +13,13 @@ pub struct NewStatementFile {
     pub content: Vec<u8>,
 }
 
+#[derive(Default)]
 pub struct StatementChange {
     pub before: Vec<Statement>,
     pub files: Vec<NewStatementFile>,
+    pub coverage: Vec<Statement>,
     pub ledger: Vec<LedgerChange>,
+    pub remove: Option<Uuid>,
 }
 
 #[async_trait]
