@@ -67,6 +67,7 @@ export const replaceKey = (body: NewKeyRequest) => send(`${DEVICE}/key`, { metho
 export const takeOver = () => post("/take-over");
 export const stayOn = () => post("/stay-on");
 export const believeOff = () => post("/believe-off");
+export const reloadBooks = () => post("/reload-books");
 
 export function unlock(kind: UnlockWayKind, secret: string) {
   const body: UnlockRequest = { kind, secret };
