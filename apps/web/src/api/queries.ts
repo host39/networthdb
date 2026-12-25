@@ -12,6 +12,7 @@ import { ApiError, describe, hasCode } from "@web/api/client";
 import * as encryption from "@web/api/encryption";
 import { deviceStatus } from "@web/api/server";
 import { toast } from "@web/components/Ui/toasts";
+import { beforeUserChange, getSession } from "@web/session";
 import type { Range } from "@web/utils/period";
 
 export const queryClient = new QueryClient({
@@ -30,6 +31,8 @@ export const queryClient = new QueryClient({
     },
   }),
 });
+
+beforeUserChange(() => queryClient.clear());
 
 /** Encryption was turned on or locked since the page asked: its own page takes over. */
 function noticeEncryption(error: unknown): void {
@@ -145,13 +148,17 @@ export function useWrite<T, V = void>(
   { done, after, quiet }: WriteOptions<T, V> = {}
 ) {
   const client = useQueryClient();
+  const user = getSession()?.user.id;
   return useMutation({
     mutationFn: write,
     meta: { quiet },
     onSuccess: (result, input) => {
+      if (getSession()?.user.id !== user) return;
       if (done) toast(typeof done === "string" ? done : done(result, input));
       after?.(result, input);
     },
-    onSettled: () => client.invalidateQueries(),
+    onSettled: () => {
+      if (getSession()?.user.id === user) return client.invalidateQueries();
+    },
   });
 }

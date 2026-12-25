@@ -21,9 +21,20 @@ function read(): Session | null {
 
 let current = read();
 const listeners = new Set<() => void>();
+const userChanges = new Set<() => void>();
 
-function announce(): void {
+function replace(session: Session | null): void {
+  if (current?.user.id !== session?.user.id) {
+    for (const listener of userChanges) listener();
+  }
+  current = session;
   for (const listener of listeners) listener();
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key === KEY || event.key === null) replace(read());
+  });
 }
 
 export function getSession(): Session | null {
@@ -31,25 +42,19 @@ export function getSession(): Session | null {
 }
 
 export function setSession(session: Session | null): void {
-  current = session;
   if (session) localStorage.setItem(KEY, JSON.stringify(session));
   else localStorage.removeItem(KEY);
-  announce();
+  replace(session);
+}
+
+/** Reset account-specific state before subscribers see the new session. */
+export function beforeUserChange(listener: () => void): void {
+  userChanges.add(listener);
 }
 
 function subscribe(listener: () => void): () => void {
-  // Signing in or out in another tab.
-  const stored = (event: StorageEvent) => {
-    if (event.key !== KEY && event.key !== null) return;
-    current = read();
-    listener();
-  };
   listeners.add(listener);
-  window.addEventListener("storage", stored);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", stored);
-  };
+  return () => listeners.delete(listener);
 }
 
 export function useSession(): Session | null {

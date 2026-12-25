@@ -274,15 +274,22 @@ export async function changePassword(current: string, next: string): Promise<str
 
 export async function signOut(): Promise<void> {
   // The session ends here even when the server cannot be told.
+  const token = getSession()?.token;
   await command(authRoutes.logout, "POST").catch(() => undefined);
-  setSession(null);
+  if (getSession()?.token === token) setSession(null);
 }
 
 export async function me() {
+  const token = getSession()?.token;
   const { data } = await request(userBodySchema, at(authRoutes.me));
   const session = getSession();
   const known = session?.user;
-  if (session && (known?.displayName !== data.displayName || known.role !== data.role)) {
+  if (
+    session &&
+    session.token === token &&
+    known?.id === data.id &&
+    (known.displayName !== data.displayName || known.role !== data.role)
+  ) {
     setSession({ ...session, user: data });
   }
   return data;

@@ -41,7 +41,7 @@ export function AppRouter() {
     <Suspense fallback={<AppLoading />}>
       <Routes>
         <Route path={path.enroll} element={<EnrollPage />} />
-        <Route path="*" element={session ? <SignedIn /> : <SignInPage />} />
+        <Route path="*" element={session ? <SignedIn key={session.user.id} /> : <SignInPage />} />
       </Routes>
     </Suspense>
   );
