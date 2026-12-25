@@ -30,14 +30,14 @@ Invalid or missing variables stop the process with a dotted key and every offend
 | `DB_PASSWORD` | Yes | none | Postgres password (inject from your secret store outside `local`) |
 | `DB_SSL` | No | off for `local`, on elsewhere | `true` or `false`; overrides the default |
 | `DB_SSL_ROOT_CERT` | No | bundled Mozilla roots | PEM file with the CA that signed the server certificate (for example a cloud provider bundle) |
-| `DB_READONLY_USER` | No | none | Set to `readonly` for `make migrate` or `server migrate` to manage the role |
-| `DB_READONLY_PASSWORD` | No | none | Set together with `DB_READONLY_USER`. Omit both to skip role management |
+| `DB_READONLY_USER` | No | `<DB_NAME>_readonly` | Optional name for the database's reporting role. Use up to 63 ASCII letters, digits and underscores, starting with a letter or underscore |
+| `DB_READONLY_PASSWORD` | No | none | Set to create or update the reporting role during `make migrate` or `server migrate`. Omit both settings to skip role management |
 
 With SSL on, connections use `verify-full`: the certificate must chain to a trusted root and match `DB_HOST`.
 
 ## Migrate and Seed Binaries
 
-The local `migrate` binary and `server migrate` apply migrations even when `AUTO_MIGRATE=false`. Only these manual commands use the optional `DB_READONLY_*` pair. Avoid passing those credentials to the running API.
+The local `migrate` binary and `server migrate` apply migrations even when `AUTO_MIGRATE=false`. Only these manual commands use `DB_READONLY_*`. Avoid passing those credentials to the running API. See [reporting role setup](deployment-container.md#reporting-role) for database access requirements.
 
 The manual commands and `seed` use the database connection settings above. Only `seed` reads `SEED_*` variables.
 

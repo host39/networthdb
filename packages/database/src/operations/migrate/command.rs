@@ -31,7 +31,7 @@ pub async fn execute() -> ExitCode {
 
 async fn run(env: &Env) -> Result<(), BoxError> {
     let config = DbConfig::parse(env)?;
-    let readonly_config = ReadonlyConfig::parse(env)?;
+    let readonly_config = ReadonlyConfig::parse(env, &config.database)?;
     let pool = pool_options(&config)
         .max_connections(1)
         .connect_with(connect_options(&config))
@@ -42,8 +42,8 @@ async fn run(env: &Env) -> Result<(), BoxError> {
 
         match readonly_config {
             Some(readonly_config) => {
-                readonly::grant(&pool, &config.database, &readonly_config.password).await?;
-                tracing::info!(role = readonly::READONLY_ROLE, "database.readonly.granted");
+                readonly::grant(&pool, &config.database, &readonly_config).await?;
+                tracing::info!(role = readonly_config.username, "database.readonly.granted");
             }
             None => tracing::info!("database.readonly.skipped"),
         }

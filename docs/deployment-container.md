@@ -39,9 +39,17 @@ To use an API account without schema privileges, run a one-off command with sepa
 docker run --rm --read-only --env-file /etc/networthdb/migrate.env networthdb-api migrate
 ```
 
-This invokes `/server migrate` and exits. Supply the same database and environment settings as the API with a user allowed to apply SQL. Only set `DB_READONLY_USER` and `DB_READONLY_PASSWORD` on this command if you also want to manage the readonly role.
+This invokes `/server migrate` and exits. Supply the same database and environment settings as the API with a user allowed to apply SQL.
 
 Set `AUTO_MIGRATE=false` in the API environment and grant the runtime user `SELECT` on `_sqlx_migrations` alongside its application permissions. This mode requires an exact match between successful migration records and the embedded versions and checksums. Even an empty starter needs the history table created by the manual command. Missing history, a mismatch or a database failure stops startup before the server listens.
+
+### Reporting Role
+
+Set `DB_READONLY_PASSWORD` on the manual migration command to manage a reporting login named `<DB_NAME>_readonly`. Set `DB_READONLY_USER` to choose another name. Use migration credentials that can manage roles and change the database's connection grants. The command refuses to reuse a privileged role or one already granted rights in another database.
+
+The command revokes `CONNECT` from `PUBLIC` on this database. Before enabling it, grant `CONNECT` explicitly to any runtime, backup or other login that relies on the default. On a shared PostgreSQL server, restrict connections to the other databases too. A database that still grants `CONNECT` to `PUBLIC` accepts every login by default.
+
+If you previously used the shared `readonly` login, switch reporting clients to the new login and have your administrator revoke the old login's access to this database.
 
 ## Health Checks
 
