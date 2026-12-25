@@ -25,6 +25,7 @@ http-body-util = { workspace = true }
 serde_json = { workspace = true }
 # `start_paused` for the deadline tests.
 tokio = { workspace = true, features = ["test-util"] }
+tracing-subscriber = { workspace = true }
 
 [lints]
 workspace = true

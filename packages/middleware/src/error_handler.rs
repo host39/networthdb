@@ -118,6 +118,7 @@ fn log(
 ) {
     let status_code = status.as_u16();
     let code = body.code.as_deref();
+    let field = body.field.as_deref();
     let request_id = request_id::current();
     let request_id = request_id.as_deref();
 
@@ -135,6 +136,7 @@ fn log(
         tracing::warn!(
             status = status_code,
             code,
+            field,
             reason,
             request_id,
             "middleware.error.client"
