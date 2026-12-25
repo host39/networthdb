@@ -6,7 +6,10 @@ use regex::Regex;
 use crate::banks::{Annual, Variant};
 use crate::text::pattern;
 
-#[cfg_attr(target_os = "linux", derive(serde::Deserialize, serde::Serialize))]
+#[cfg_attr(
+    any(target_os = "linux", target_os = "android"),
+    derive(serde::Deserialize, serde::Serialize)
+)]
 pub struct Owner {
     rules: TextRules,
     /// The last four digits of the account number.

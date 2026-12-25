@@ -9,7 +9,7 @@ mod pdf;
 mod tables;
 mod text;
 mod workbook;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 mod worker;
 
 use async_trait::async_trait;
@@ -22,6 +22,10 @@ use networthdb_core::shared::dates::DateRange;
 use networthdb_core::{DomainError, DomainResult};
 use sha2::{Digest, Sha256};
 
+#[cfg(target_os = "android")]
+pub use crate::worker::{
+    AndroidStatementWorkerFuture, enable_android_statement_worker, run_android_statement_worker,
+};
 #[cfg(target_os = "linux")]
 pub use crate::worker::{STATEMENT_WORKER_ARG, enable_statement_worker, run_statement_worker};
 
@@ -117,24 +121,43 @@ impl StatementReader for BankStatementReader {
         }
         let owner = Owner::new(account);
         let passwords = account.secrets.passwords.clone();
-        #[cfg(target_os = "linux")]
-        if let Some(executable) = worker::executable() {
-            return worker::read(executable, card, format, annual, owner, passwords, content)
+        #[cfg(target_os = "android")]
+        {
+            worker::read(card, format, annual, owner, passwords, content)
                 .await
-                .map_err(DomainError::from);
+                .map_err(DomainError::from)
         }
-        blocking(move || read_statement(card, format, annual, &content, &passwords, &owner)).await
+        #[cfg(not(target_os = "android"))]
+        {
+            #[cfg(target_os = "linux")]
+            if worker::executable().is_some() {
+                return worker::read(card, format, annual, owner, passwords, content)
+                    .await
+                    .map_err(DomainError::from);
+            }
+            blocking(move || read_statement(card, format, annual, &content, &passwords, &owner))
+                .await
+        }
     }
 
     async fn unpack(&self, account: &Account, content: Vec<u8>) -> DomainResult<Vec<NamedFile>> {
         let passwords = account.secrets.passwords.clone();
-        #[cfg(target_os = "linux")]
-        if let Some(executable) = worker::executable() {
-            return worker::unpack(executable, passwords, content)
+        #[cfg(target_os = "android")]
+        {
+            worker::unpack(passwords, content)
                 .await
-                .map_err(DomainError::from);
+                .map_err(DomainError::from)
         }
-        blocking(move || archive::members(&content, &passwords)).await
+        #[cfg(not(target_os = "android"))]
+        {
+            #[cfg(target_os = "linux")]
+            if worker::executable().is_some() {
+                return worker::unpack(passwords, content)
+                    .await
+                    .map_err(DomainError::from);
+            }
+            blocking(move || archive::members(&content, &passwords)).await
+        }
     }
 }
 
@@ -156,6 +179,7 @@ fn read_statement(
 }
 
 /// Runs `work` where it does not hold up other requests. A file that makes it panic is broken.
+#[cfg(not(target_os = "android"))]
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, FileError> + Send + 'static,
 ) -> DomainResult<T> {

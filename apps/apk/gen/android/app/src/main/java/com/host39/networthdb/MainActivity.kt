@@ -8,6 +8,7 @@ import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
+    StatementWorkerBridge.install(applicationContext)
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     // Edge to edge (enforced from Android 15), the WebView would sit under the status bar, the
