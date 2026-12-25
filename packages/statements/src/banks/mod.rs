@@ -22,6 +22,7 @@ use networthdb_core::domains::statements::period::Period;
 use networthdb_core::shared::dates::DateRange;
 
 pub use crate::banks::lines::Direction;
+use crate::error::FileError;
 use crate::text::dates::Span;
 use crate::workbook::Sheet;
 
@@ -49,9 +50,8 @@ pub struct Layout {
     pub opening: fn(&str) -> Option<i64>,
     pub closing: fn(&str) -> Option<i64>,
     pub rows: fn(&str) -> Vec<CsvRow>,
-    /// The period of a CSV export, which has no date of its own. The flag says that it came as the
-    /// statement of a year.
-    pub csv_period: fn(&str, bool) -> Option<Period>,
+    /// The bank's own CSV format, where present. The flag says it came as an annual statement.
+    pub export: fn(&str, bool) -> Result<Option<Parsed>, FileError>,
     /// Writes a workbook as the text of a statement, for a bank whose workbooks need more than the
     /// headings of their table.
     pub workbook: Option<fn(&Sheet, bool) -> String>,
@@ -93,19 +93,22 @@ impl Layout {
             opening,
             closing,
             rows,
-            csv_period: |_, _| None,
+            export: |_, _| Ok(None),
             workbook: None,
         }
     }
 
-    pub fn parse(&self, text: &str, annual: bool) -> Parsed {
-        Parsed {
-            period: (self.csv_period)(text, annual).or_else(|| self.period(text)),
+    pub fn parse(&self, text: &str, annual: bool) -> Result<Parsed, FileError> {
+        if let Some(export) = (self.export)(text, annual)? {
+            return Ok(export);
+        }
+        Ok(Parsed {
+            period: self.period(text),
             span: (self.span)(text),
             opening: (self.opening)(text),
             closing: (self.closing)(text),
             rows: (self.rows)(text),
-        }
+        })
     }
 
     fn period(&self, text: &str) -> Option<Period> {

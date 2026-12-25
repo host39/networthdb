@@ -6,6 +6,7 @@ pub enum FileError {
     /// It has a password and none of the known ones opens it.
     Password,
     Broken,
+    Csv(usize),
     TooLarge,
     /// The balances in it say something else than its transactions.
     Contradiction,
@@ -13,9 +14,14 @@ pub enum FileError {
 
 impl From<FileError> for DomainError {
     fn from(error: FileError) -> Self {
+        if let FileError::Csv(row) = error {
+            return Self::validation(format!("Row {row}: CSV quoting is invalid."))
+                .with_field("file")
+                .with_context("row", row);
+        }
         Self::validation(match error {
             FileError::Password => "None of the account's passwords opens this file.",
-            FileError::Broken => "This file could not be read.",
+            FileError::Broken | FileError::Csv(_) => "This file could not be read.",
             FileError::TooLarge => "This file holds more than a statement would.",
             FileError::Contradiction => {
                 "The transactions in this file do not add up to its balances, so none was taken over."

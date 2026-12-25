@@ -119,7 +119,7 @@ fn parse(
             let pages = pdf::pages(content, passwords)?;
             if let Some(layout) = layout {
                 let text = (layout.clean)(&grid::text(&pages));
-                return Ok(Some((layout.parse(&text, annual), text)));
+                return Ok(Some((layout.parse(&text, annual)?, text)));
             }
             pages
         }
@@ -127,9 +127,9 @@ fn parse(
             let text = String::from_utf8_lossy(content).replace("\r\n", "\n");
             // The export of a bank's website has a separator that the text readers do not know.
             if let Some(layout) = layout.filter(|_| !text.contains(workbook::WIDE_SEPARATOR)) {
-                return Ok(Some((layout.parse(&text, annual), text)));
+                return Ok(Some((layout.parse(&text, annual)?, text)));
             }
-            vec![Sheet::from_text(&text).lines()]
+            vec![Sheet::from_text(&text)?.lines()]
         }
         FileFormat::Xlsx | FileFormat::Xls => {
             let sheet = Sheet::open(content, passwords)?;
@@ -137,7 +137,7 @@ fn parse(
                 layout.and_then(|layout| Some((layout, layout.workbook?)))
             {
                 let text = write(&sheet, annual);
-                return Ok(Some((layout.parse(&text, annual), text)));
+                return Ok(Some((layout.parse(&text, annual)?, text)));
             }
             vec![sheet.lines()]
         }
