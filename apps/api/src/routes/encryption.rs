@@ -23,7 +23,10 @@ use networthdb_middleware::{
     Caller, FormBody, HttpError, JsonBody, PathParams, QueryParams, REQUEST_TIMEOUT, Session,
     deadline,
 };
-use networthdb_routes::{Books, MAX_BACKUP_BYTES, MAX_BODY_BYTES, RESTORE_TIMEOUT, restore};
+use networthdb_routes::{
+    Books, MAX_BACKUP_BYTES, MAX_BODY_BYTES, MAX_RESTORE_PASSWORD_BYTES, RESTORE_TIMEOUT,
+    RestoreUpload, restore, restore_busy, restore_field,
+};
 use rsauth::contracts::DisableVaultRequest;
 use rsauth::{AuthUser, Refusal, RsAuth, VaultService, admit, base64url};
 use serde::Deserialize;
@@ -39,6 +42,8 @@ const KEY_ID: HeaderName = HeaderName::from_static("x-key-id");
 const RAW_DISABLE: &str = "/auth/vault/disable";
 /// Under `/api/v1/backup`, the only route with this name.
 const EXPORT: &str = "/export";
+const MAX_SOURCES_FORM_BYTES: usize = 128 * 1024;
+const MAX_VERSION_FORM_BYTES: usize = 20;
 
 #[derive(Clone)]
 pub struct Encryption {
@@ -423,13 +428,22 @@ async fn open(
     session: Session,
     FormBody(mut form): FormBody,
 ) -> Result<StatusCode, HttpError> {
-    let (mut version, mut password, mut sources, mut file) = (None, String::new(), None, None);
+    let (mut version, mut password, mut sources) = (None, String::new(), None);
+    let mut upload = RestoreUpload::try_begin(user).ok_or_else(restore_busy)?;
     while let Some(field) = form.next_field().await? {
         match field.name() {
-            Some("version") => version = field.text().await?.parse().ok(),
-            Some("password") => password = field.text().await?,
-            Some("sources") => sources = serde_json::from_str(&field.text().await?).ok(),
-            Some("file") => file = Some(Vec::from(field.bytes().await?)),
+            Some("version") => {
+                version = restore_field(field, MAX_VERSION_FORM_BYTES)
+                    .await?
+                    .parse()
+                    .ok()
+            }
+            Some("password") => password = restore_field(field, MAX_RESTORE_PASSWORD_BYTES).await?,
+            Some("sources") => {
+                sources =
+                    serde_json::from_str(&restore_field(field, MAX_SOURCES_FORM_BYTES).await?).ok();
+            }
+            Some("file") => upload.read(&state.books, field).await?,
             _ => {}
         }
     }
@@ -439,14 +453,14 @@ async fn open(
     let sources = sources.sources.into_iter().map(serde_json::from_value);
     let sources: Vec<MailSource> = sources.collect::<Result<_, _>>().map_err(|_| malformed())?;
     let version = version.ok_or_else(missing)?;
-    let file = file.ok_or_else(missing)?;
     // On its own, so that a lost connection does not stop it between two steps.
     let task = tokio::spawn(async move {
         // An app that lost the connection may ask again while the first request still runs.
         let _turn = state.turns.of(user).write_owned().await;
+        let prepared = upload.prepare()?;
         state.service.open(user, version).await?;
         let opened = async {
-            restore(&state.books, user, &password, file, true).await?;
+            restore(&state.books, user, &password, prepared, true).await?;
             state.service.finish_open(user, sources).await
         };
         let opened = opened.await;
