@@ -1,4 +1,4 @@
-# The Tauri apps (`apps/dap`, `apps/apk`) and `packages/native` are their own
+# The Tauri apps (`apps/dca`, `apps/apk`) and `packages/native` are their own
 # Cargo workspace (`packages/native/README.md`): the root targets never build them, since they need
 # WebKitGTK or the Android NDK.
 
@@ -7,7 +7,7 @@
 NATIVE := packages/native
 
 desktop:
-	pnpm --filter @networthdb/dap tauri:build
+	pnpm --filter @networthdb/dca tauri:build
 
 # The OpenSSL in SQLCipher needs this tool of the NDK, and Tauri names only the others.
 apk: export RANLIB_aarch64_linux_android ?= $(firstword $(wildcard $(NDK_HOME)/toolchains/llvm/prebuilt/*/bin/llvm-ranlib))
@@ -24,4 +24,4 @@ dev-desktop:
 	$(MAKE) --no-print-directory -j 2 dev-web desktop-window
 
 desktop-window:
-	pnpm --filter @networthdb/dap tauri dev
+	pnpm --filter @networthdb/dca tauri dev

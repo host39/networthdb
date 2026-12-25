@@ -4,7 +4,7 @@ An encrypted account can only be read in your apps. Neither the server nor whoev
 
 ## Turn It On
 
-Open the [Linux](../apps/dap/README.md) or [Android](../apps/apk/README.md) app, then Settings, Encryption. Write the recovery key down before you go on. It opens the account when nothing else does. **Whoever loses every way to unlock loses the books, and nobody can bring them back.**
+Open the [Linux](../apps/dca/README.md) or [Android](../apps/apk/README.md) app, then Settings, Encryption. Write the recovery key down before you go on. It opens the account when nothing else does. **Whoever loses every way to unlock loses the books, and nobody can bring them back.**
 
 What changes:
 

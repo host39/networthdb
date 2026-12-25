@@ -2797,7 +2797,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "networthdb-dap"
+name = "networthdb-dca"
 version = "0.0.0"
 dependencies = [
  "networthdb-native",

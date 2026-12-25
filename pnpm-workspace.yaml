@@ -1,6 +1,6 @@
 packages:
   - apps/web
-  - apps/dap
+  - apps/dca
   - apps/apk
   - packages/contracts
 
