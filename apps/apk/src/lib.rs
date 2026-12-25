@@ -1,5 +1,8 @@
 //! NetworthDB for Android: the shared shell (`packages/native`) in the app's activity.
 
+#[cfg(target_os = "android")]
+mod statements;
+
 /// The activity starts the app through the JNI entry point that Tauri generates.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

@@ -1,18 +1,34 @@
-//! Linux statement parsing in a short-lived copy of the application process.
+//! The frame protocol for statement parsing in a short-lived process.
 
-use std::io::{self, Read, Write};
+#[cfg(target_os = "android")]
+use std::fs::File;
+#[cfg(target_os = "android")]
+use std::future::Future;
+use std::io::{Read, Write};
+#[cfg(target_os = "android")]
+use std::os::fd::OwnedFd;
+#[cfg(target_os = "linux")]
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "android")]
+use std::pin::Pin;
+#[cfg(target_os = "linux")]
 use std::process::{ExitCode, Stdio};
 use std::sync::OnceLock;
+#[cfg(target_os = "linux")]
 use std::time::Duration;
 
 use networthdb_core::domains::statements::entities::FileFormat;
 use networthdb_core::ports::statement_reader::{NamedFile, StatementReading};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::process::{Child, ChildStdout, Command};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+#[cfg(target_os = "android")]
+use tokio::net::unix::pipe::pipe;
+#[cfg(target_os = "linux")]
+use tokio::process::{Child, Command};
+#[cfg(target_os = "linux")]
 use tokio::sync::{Semaphore, oneshot};
+#[cfg(target_os = "linux")]
 use tokio::time::timeout;
 
 use crate::banks::{self, Variant};
@@ -20,23 +36,43 @@ use crate::error::FileError;
 use crate::ownership::Owner;
 use crate::{archive, read_statement};
 
+#[cfg(target_os = "linux")]
 pub const STATEMENT_WORKER_ARG: &str = "--internal-statement-worker";
 const INPUT_BYTES: usize = 50 * 1024 * 1024;
 const REQUEST_BYTES: usize = 1024 * 1024;
 const RESPONSE_BYTES: usize = 32 * 1024 * 1024;
+#[cfg(target_os = "linux")]
 const MEMORY_BYTES: u64 = 512 * 1024 * 1024;
 const CPU_SECONDS: u64 = 5;
+#[cfg(target_os = "linux")]
 const WALL_TIME: Duration = Duration::from_secs(8);
 
+#[cfg(target_os = "linux")]
 static EXECUTABLE: OnceLock<PathBuf> = OnceLock::new();
+#[cfg(target_os = "linux")]
 static WORKERS: Semaphore = Semaphore::const_new(2);
+
+#[cfg(target_os = "android")]
+pub type AndroidStatementWorkerFuture = Pin<Box<dyn Future<Output = std::io::Result<()>> + Send>>;
+#[cfg(target_os = "android")]
+type AndroidStatementWorker = fn(OwnedFd, OwnedFd) -> AndroidStatementWorkerFuture;
+#[cfg(target_os = "android")]
+static ANDROID_WORKER: OnceLock<AndroidStatementWorker> = OnceLock::new();
+
+/// Installs the Android shell's isolated-service transport. A missing transport rejects the file.
+#[cfg(target_os = "android")]
+pub fn enable_android_statement_worker(run: AndroidStatementWorker) {
+    let _ = ANDROID_WORKER.set(run);
+}
 
 /// Enable subprocess parsing before serving requests. On Linux, `/proc/self/exe` refers to the
 /// active build even if the package is replaced while it is still running.
+#[cfg(target_os = "linux")]
 pub fn enable_statement_worker(executable: PathBuf) {
     let _ = EXECUTABLE.set(executable);
 }
 
+#[cfg(target_os = "linux")]
 pub fn executable() -> Option<&'static Path> {
     EXECUTABLE.get().map(PathBuf::as_path)
 }
@@ -90,7 +126,6 @@ enum Answer {
 }
 
 pub async fn read(
-    executable: &'static Path,
     card: Option<&Variant>,
     format: FileFormat,
     annual: bool,
@@ -105,26 +140,22 @@ pub async fn read(
         owner,
         passwords,
     };
-    match run(executable, job, bytes).await? {
+    match run(job, bytes).await? {
         Answer::Statement(statement) => Ok(statement),
         Answer::Invalid(error) => Err(error),
         Answer::Files(_) => Err(FileError::Broken),
     }
 }
 
-pub async fn unpack(
-    executable: &'static Path,
-    passwords: Vec<String>,
-    bytes: Vec<u8>,
-) -> Result<Vec<NamedFile>, FileError> {
-    match run(executable, Job::Unpack { passwords }, bytes).await? {
+pub async fn unpack(passwords: Vec<String>, bytes: Vec<u8>) -> Result<Vec<NamedFile>, FileError> {
+    match run(Job::Unpack { passwords }, bytes).await? {
         Answer::Files(files) => Ok(files),
         Answer::Invalid(error) => Err(error),
         Answer::Statement(_) => Err(FileError::Broken),
     }
 }
 
-async fn run(executable: &'static Path, job: Job, bytes: Vec<u8>) -> Result<Answer, FileError> {
+async fn run(job: Job, bytes: Vec<u8>) -> Result<Answer, FileError> {
     if bytes.len() > INPUT_BYTES {
         return Err(FileError::Broken);
     }
@@ -132,7 +163,32 @@ async fn run(executable: &'static Path, job: Job, bytes: Vec<u8>) -> Result<Answ
     if header.len() > REQUEST_BYTES {
         return Err(FileError::Broken);
     }
+    run_worker(header, bytes).await
+}
 
+#[cfg(target_os = "android")]
+async fn run_worker(header: Vec<u8>, bytes: Vec<u8>) -> Result<Answer, FileError> {
+    let worker = ANDROID_WORKER.get().ok_or(FileError::Broken)?;
+    let (input, remote_input) = pipe().map_err(|_| FileError::Broken)?;
+    let (remote_output, output) = pipe().map_err(|_| FileError::Broken)?;
+    let remote_input = remote_input
+        .into_blocking_fd()
+        .map_err(|_| FileError::Broken)?;
+    let remote_output = remote_output
+        .into_blocking_fd()
+        .map_err(|_| FileError::Broken)?;
+    let run = async {
+        worker(remote_input, remote_output)
+            .await
+            .map_err(|_| FileError::Broken)
+    };
+    let ((), answer, ()) = tokio::try_join!(send(input, header, bytes), receive(output), run)?;
+    Ok(answer)
+}
+
+#[cfg(target_os = "linux")]
+async fn run_worker(header: Vec<u8>, bytes: Vec<u8>) -> Result<Answer, FileError> {
+    let executable = executable().ok_or(FileError::Broken)?;
     let slot = WORKERS.acquire().await.map_err(|_| FileError::Broken)?;
     let (active, canceled) = oneshot::channel();
     let supervised = tokio::spawn(async move {
@@ -149,6 +205,7 @@ async fn run(executable: &'static Path, job: Job, bytes: Vec<u8>) -> Result<Answ
     answer
 }
 
+#[cfg(target_os = "linux")]
 fn piped_command(executable: &Path) -> Command {
     let mut command = Command::new(executable);
     command
@@ -160,6 +217,7 @@ fn piped_command(executable: &Path) -> Command {
     command
 }
 
+#[cfg(target_os = "linux")]
 async fn supervise(
     mut child: Child,
     header: Vec<u8>,
@@ -180,30 +238,32 @@ async fn supervise(
     result
 }
 
+#[cfg(target_os = "linux")]
 async fn exchange(child: &mut Child, header: Vec<u8>, bytes: Vec<u8>) -> Result<Answer, FileError> {
-    let mut input = child.stdin.take().ok_or(FileError::Broken)?;
+    let input = child.stdin.take().ok_or(FileError::Broken)?;
     let output = child.stdout.take().ok_or(FileError::Broken)?;
-    let send = async move {
-        let size = u32::try_from(header.len()).map_err(|_| FileError::Broken)?;
-        input.write_u32(size).await.map_err(|_| FileError::Broken)?;
-        input
-            .write_all(&header)
-            .await
-            .map_err(|_| FileError::Broken)?;
-        input
-            .write_all(&bytes)
-            .await
-            .map_err(|_| FileError::Broken)?;
-        Ok(())
-    };
-    let (_, answer) = tokio::try_join!(send, receive(output))?;
+    let (_, answer) = tokio::try_join!(send(input, header, bytes), receive(output))?;
     if !child.wait().await.map_err(|_| FileError::Broken)?.success() {
         return Err(FileError::Broken);
     }
     Ok(answer)
 }
 
-async fn receive(mut output: ChildStdout) -> Result<Answer, FileError> {
+async fn send(
+    mut input: impl AsyncWrite + Unpin,
+    header: Vec<u8>,
+    bytes: Vec<u8>,
+) -> Result<(), FileError> {
+    let size = u32::try_from(header.len()).map_err(|_| FileError::Broken)?;
+    input.write_u32(size).await.map_err(|_| FileError::Broken)?;
+    input
+        .write_all(&header)
+        .await
+        .map_err(|_| FileError::Broken)?;
+    input.write_all(&bytes).await.map_err(|_| FileError::Broken)
+}
+
+async fn receive(mut output: impl AsyncRead + Unpin) -> Result<Answer, FileError> {
     let size = output.read_u32().await.map_err(|_| FileError::Broken)? as usize;
     if size > RESPONSE_BYTES {
         return Err(FileError::Broken);
@@ -240,20 +300,35 @@ async fn receive(mut output: ChildStdout) -> Result<Answer, FileError> {
 }
 
 /// Run the internal command before starting Tokio, the HTTP server, or the desktop shell.
+#[cfg(target_os = "linux")]
 pub fn run_statement_worker() -> ExitCode {
-    if serve().is_ok() {
+    use std::io::{stdin, stdout};
+
+    let limits = [
+        (Resource::As, MEMORY_BYTES),
+        (Resource::Cpu, CPU_SECONDS),
+        (Resource::Core, 0),
+    ];
+    if limit_worker(&limits)
+        .and_then(|()| serve(stdin().lock(), stdout().lock()))
+        .is_ok()
+    {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
     }
 }
 
-fn serve() -> Result<(), FileError> {
-    for (resource, maximum) in [
-        (Resource::As, MEMORY_BYTES),
-        (Resource::Cpu, CPU_SECONDS),
-        (Resource::Core, 0),
-    ] {
+/// Run one frame in the Android isolated service, after its Rust allocator was capped.
+#[cfg(target_os = "android")]
+pub fn run_android_statement_worker(input: File, output: File) -> bool {
+    limit_worker(&[(Resource::Cpu, CPU_SECONDS), (Resource::Core, 0)])
+        .and_then(|()| serve(input, output))
+        .is_ok()
+}
+
+fn limit_worker(limits: &[(Resource, u64)]) -> Result<(), FileError> {
+    for &(resource, maximum) in limits {
         let inherited = getrlimit(resource);
         let maximum = inherited
             .maximum
@@ -270,8 +345,10 @@ fn serve() -> Result<(), FileError> {
         )
         .map_err(|_| FileError::Broken)?;
     }
+    Ok(())
+}
 
-    let mut input = io::stdin().lock();
+fn serve(mut input: impl Read, output: impl Write) -> Result<(), FileError> {
     let mut size = [0; 4];
     input.read_exact(&mut size).map_err(|_| FileError::Broken)?;
     let size = u32::from_be_bytes(size) as usize;
@@ -305,10 +382,10 @@ fn serve() -> Result<(), FileError> {
         }
         Job::Unpack { passwords } => archive::members(&content, &passwords).map(Answer::Files),
     };
-    reply(parsed.unwrap_or_else(Answer::Invalid))
+    reply(output, parsed.unwrap_or_else(Answer::Invalid))
 }
 
-fn reply(answer: Answer) -> Result<(), FileError> {
+fn reply(mut output: impl Write, answer: Answer) -> Result<(), FileError> {
     let (header, files) = match answer {
         Answer::Statement(statement) => (Header::Statement(statement), Vec::new()),
         Answer::Files(files) => {
@@ -328,7 +405,6 @@ fn reply(answer: Answer) -> Result<(), FileError> {
         return Err(FileError::Broken);
     }
     let size = u32::try_from(header.len()).map_err(|_| FileError::Broken)?;
-    let mut output = io::stdout().lock();
     output
         .write_all(&size.to_be_bytes())
         .map_err(|_| FileError::Broken)?;
@@ -341,7 +417,7 @@ fn reply(answer: Answer) -> Result<(), FileError> {
     output.flush().map_err(|_| FileError::Broken)
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 
