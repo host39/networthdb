@@ -20,6 +20,12 @@ const BOOKS: &str = "books.json";
 /// Changes with every change of the records in a backup.
 const FORMAT: &str = "networthdb.backup.1";
 
+#[derive(Clone, Copy)]
+pub enum RestoreMode {
+    Backup { replace: bool },
+    OpenEncrypted,
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Manifest {
@@ -108,6 +114,17 @@ impl BackupService {
         content: Vec<u8>,
         replace: bool,
     ) -> DomainResult<Restored> {
+        self.restore_with_mode(user, password, content, RestoreMode::Backup { replace })
+            .await
+    }
+
+    pub async fn restore_with_mode(
+        &self,
+        user: UserId,
+        password: &str,
+        content: Vec<u8>,
+        mode: RestoreMode,
+    ) -> DomainResult<Restored> {
         let mut archive = self.archives.open(password, content).await?;
         let manifest = archive.read(MANIFEST).await?.ok_or_else(not_a_backup)?;
         let manifest: Manifest = from_json(&manifest)?;
@@ -119,18 +136,32 @@ impl BackupService {
         }
         let books = archive.read(BOOKS).await?.ok_or_else(damaged)?;
         let books: Books = from_json(&books)?;
-        let books = books.owned_by(user).checked().map_err(|_| damaged())?;
-        if !replace && self.repository.has_records(user).await? {
+        let mut books = books.owned_by(user).checked().map_err(|_| damaged())?;
+        if matches!(mode, RestoreMode::Backup { replace: false })
+            && self.repository.has_records(user).await?
+        {
             return Err(DomainError::business_rule(
                 "You already have records. A restore replaces all of them.",
                 "RESTORE_REPLACES_RECORDS",
             ));
         }
 
-        let mut restoration = self.repository.replace(user, &books).await?;
+        let names: Vec<_> = books
+            .files()
+            .map(|(statement, format)| file_name(statement, format))
+            .collect();
+        let mut restoration = match self.repository.replace(user, &books).await {
+            Err(error)
+                if matches!(mode, RestoreMode::OpenEncrypted)
+                    && error.code() == "RECORDS_TAKEN" =>
+            {
+                books.renew_ids();
+                self.repository.replace(user, &books).await?
+            }
+            result => result?,
+        };
         let mut files = 0;
-        for (statement, format) in books.files() {
-            let name = file_name(statement, format);
+        for ((statement, format), name) in books.files().zip(names) {
             let content = archive.read(&name).await?.ok_or_else(damaged)?;
             restoration.add_file(statement, format, &content).await?;
             files += 1;

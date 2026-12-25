@@ -1,6 +1,7 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::{Extension, Json};
+use jiff::civil::Date;
 use networthdb_contracts::{
     AccountDetails, AccountListItem, AccountType, CreateAccountRequest, DetailsResponse,
     ErrorResponse, ListResponse, SystemAccount, UpdateAccountRequest,
@@ -54,6 +55,7 @@ enum Direction {
 #[into_params(parameter_in = Query)]
 #[serde(rename_all = "camelCase")]
 struct AccountsQuery {
+    today: Option<Date>,
     account_type: Option<AccountType>,
     #[serde(default)]
     status: Status,
@@ -81,6 +83,7 @@ async fn list_accounts(
     Caller(user): Caller,
     QueryParams(query): QueryParams<AccountsQuery>,
 ) -> Result<Json<ListResponse<AccountListItem>>, HttpError> {
+    let today = state.today(query.today);
     let query = AccountListQuery {
         account_type: query.account_type.map(core_type),
         status: match query.status {
@@ -96,7 +99,7 @@ async fn list_accounts(
         },
         descending: query.direction == Direction::Desc,
     };
-    let accounts = state.services.accounts.list(user, &query).await?;
+    let accounts = state.services.accounts.list(user, &query, today).await?;
     let items = accounts.into_iter().map(|item| AccountListItem {
         account: summary(&item.account),
         current_balance: item.current_balance,

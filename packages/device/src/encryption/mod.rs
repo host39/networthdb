@@ -555,7 +555,8 @@ impl Encryption {
         let sources = Arc::clone(&repositories.sources);
         let mail = Arc::new(MailSources::new(self.mail_folder.clone()));
         let books = Books::new(Services::new(repositories, Arc::clone(&self.cards), mail))
-            .with_upload_dir(self.folder.clone());
+            .with_upload_dir(self.folder.clone())
+            .with_time_zone(jiff::tz::TimeZone::system());
         let retired = self.retired(user, &ring.kid());
         let sync = Sync {
             user,
