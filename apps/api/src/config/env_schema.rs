@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use jiff::tz::TimeZone;
 use networthdb_core::{Environment, LogLevel};
 use networthdb_database::{DbConfig, Env, EnvError, EnvParser};
 use networthdb_middleware::origin;
@@ -33,6 +34,7 @@ pub struct AppConfig {
     pub host: String,
     pub port: u16,
     pub log_level: LogLevel,
+    pub program_time_zone: TimeZone,
     /// rsauth's `AUTH_*` variables.
     pub auth: AuthConfig,
     /// Seals account numbers, passwords and statement files (`SECRET_KEY`).
@@ -54,6 +56,13 @@ impl AppConfig {
             .unwrap_or_else(|| "127.0.0.1".to_owned());
         let port = parser.parse_or::<u16>("PORT", 3000);
         let log_level = parser.parse_or("LOG_LEVEL", LogLevel::Info);
+        let program_time_zone = match parser.optional("PROGRAM_TIME_ZONE") {
+            Some(zone) => TimeZone::get(&zone).unwrap_or_else(|_| {
+                parser.reject("PROGRAM_TIME_ZONE");
+                TimeZone::UTC
+            }),
+            None => TimeZone::UTC,
+        };
         let auto_migrate = parser.parse_or("AUTO_MIGRATE", true);
         let cors_entries = parser
             .optional("CORS_ALLOWED_ORIGINS")
@@ -132,6 +141,7 @@ impl AppConfig {
             host,
             port,
             log_level,
+            program_time_zone,
             auth,
             secrets,
             thunderbird,
@@ -214,6 +224,22 @@ mod tests {
         assert_eq!(config.log_level, LogLevel::Info);
         assert!(config.auto_migrate);
         assert!(config.cors_allowed_origins.is_empty());
+    }
+
+    #[test]
+    fn validates_the_programs_time_zone() {
+        let parse = |zone| {
+            AppConfig::parse(&env(&[
+                ("ENVIRONMENT", "local"),
+                ("PROGRAM_TIME_ZONE", zone),
+            ]))
+        };
+        let config = parse("Asia/Kolkata").expect("IANA zone");
+        assert_eq!(config.program_time_zone.iana_name(), Some("Asia/Kolkata"));
+        assert_eq!(
+            parse("Not/AZone").expect_err("invalid zone").fields,
+            ["PROGRAM_TIME_ZONE"]
+        );
     }
 
     #[test]

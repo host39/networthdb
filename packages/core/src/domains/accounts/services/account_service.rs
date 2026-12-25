@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use jiff::civil::Date;
 use uuid::Uuid;
 
 use crate::domains::accounts::entities::{Account, AccountDraft, AccountType};
@@ -71,8 +72,8 @@ impl AccountService {
         &self,
         user: UserId,
         query: &AccountListQuery,
+        today: Date,
     ) -> DomainResult<Vec<AccountWithBalance>> {
-        let today = self.clock.today();
         let accounts = self.accounts.list(user).await?;
         let balances = self.ledger.balances(user, today).await?;
         let search = query

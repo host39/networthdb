@@ -32,6 +32,7 @@ pub fn config() -> AppConfig {
         host: "127.0.0.1".to_owned(),
         port: 3000,
         log_level: LogLevel::Error,
+        program_time_zone: jiff::tz::TimeZone::UTC,
         auth: AuthConfig::parse(&auth_vars(Fakes::SETUP)).expect("valid auth config"),
         secrets: AesSecretBox::parse(SECRET_KEY).expect("valid key"),
         thunderbird: None,

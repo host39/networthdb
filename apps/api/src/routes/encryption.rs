@@ -15,6 +15,7 @@ use networthdb_contracts::{
     DetailsResponse, EncryptionPhase, EncryptionStatus, ErrorResponse, ListResponse, PlainSources,
     SealedRecord, WriteSealedRequest, WrittenSealed,
 };
+use networthdb_core::domains::backup::services::RestoreMode;
 use networthdb_core::domains::encryption::entities::{Phase, SealedChange, SealedFile};
 use networthdb_core::domains::encryption::services::EncryptionService;
 use networthdb_core::domains::mail::entities::MailSource;
@@ -460,7 +461,14 @@ async fn open(
         let prepared = upload.prepare()?;
         state.service.open(user, version).await?;
         let opened = async {
-            restore(&state.books, user, &password, prepared, true).await?;
+            restore(
+                &state.books,
+                user,
+                &password,
+                prepared,
+                RestoreMode::OpenEncrypted,
+            )
+            .await?;
             state.service.finish_open(user, sources).await
         };
         let opened = opened.await;
