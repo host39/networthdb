@@ -93,7 +93,7 @@ struct Open {
     is_remembered: bool,
     tasks: Vec<AbortHandle>,
     books: Books,
-    programs: Mutex<Option<Listener>>,
+    programs: Mutex<Option<Result<Listener, String>>>,
 }
 
 impl Drop for Open {
@@ -458,7 +458,12 @@ impl Encryption {
     }
 
     async fn set_state(&self, account: &Account, state: State) {
-        *account.state.write().await = state;
+        let previous = std::mem::replace(&mut *account.state.write().await, state);
+        if let State::Open(open) = previous
+            && let Some(Ok(listener)) = open.programs.lock().await.take()
+        {
+            listener.stop().await;
+        }
     }
 
     fn remove_database(&self, user: UserId) -> Answer<()> {
@@ -526,7 +531,9 @@ impl Encryption {
             Err(error) => return Err(error.domain("device.store.open.failed").into()),
         };
         let pass = memory.program.as_ref();
-        let pass = pass.and_then(|sealed| ring.open_here::<Pass>(user.uuid(), sealed).ok());
+        let pass = pass
+            .and_then(|sealed| ring.open_here::<Pass>(user.uuid(), sealed).ok())
+            .map(Pass::use_socket);
         let program = pass.as_ref().map(|pass| ring.seal_here(user.uuid(), pass));
         memory.program = program.transpose()?;
         memory.is_new = false;
@@ -584,10 +591,10 @@ impl Encryption {
             tasks: vec![jobs.abort_handle(), watch.abort_handle()],
         };
         if let Some(pass) = pass {
-            match Listener::start(pass, open.sync.clone(), open.books.clone()).await {
-                Ok(listener) => *open.programs.lock().await = Some(listener),
-                Err(error) => tracing::warn!(error = %error, "device.programs.start.failed"),
-            }
+            let listener =
+                Listener::start(&self.folder, pass, open.sync.clone(), open.books.clone())
+                    .map_err(|error| error.to_string());
+            *open.programs.lock().await = Some(listener);
         }
         self.set_state(account, State::Open(Arc::new(open))).await;
         Ok(())
@@ -1068,10 +1075,16 @@ impl Encryption {
         let Some(sealed) = memory.program else {
             return Ok(None);
         };
+        let programs = open.programs.lock().await;
+        let listener = match programs.as_ref() {
+            Some(Ok(listener)) => listener,
+            Some(Err(error)) => return Err(DeviceError::ProgramsUnavailable(error.clone())),
+            None => return Err(changed().into()),
+        };
         let pass: Pass = open.sync.ring.open_here(account.user.uuid(), &sealed)?;
         Ok(Some(DeviceProgram {
             access: pass.access,
-            url: programs::url(),
+            url: listener.url()?,
             token: pass.token,
         }))
     }
@@ -1090,19 +1103,32 @@ impl Encryption {
         }
         let (account, open) = self.opened(server, token).await?;
         let _turn = self.turn.lock().await;
-        let mut programs = open.programs.lock().await;
-        *programs = None;
-        let pass = access.map(Pass::new);
-        if let Some(pass) = pass.clone() {
-            *programs = Some(Listener::start(pass, open.sync.clone(), open.books.clone()).await?);
+        if !matches!(&*account.state.read().await, State::Open(current) if Arc::ptr_eq(current, &open))
+        {
+            return Err(changed().into());
         }
+        let pass = access.map(Pass::new);
         let mut memory = self.memory(account.user).read().map_err(folder_failed)?;
-        let seal = |pass| open.sync.ring.seal_here(account.user.uuid(), &pass);
-        memory.program = pass.map(seal).transpose()?;
-        Ok(self
-            .memory(account.user)
+        let seal = |pass| open.sync.ring.seal_here(account.user.uuid(), pass);
+        memory.program = pass.as_ref().map(seal).transpose()?;
+        self.memory(account.user)
             .write(&memory)
-            .map_err(folder_failed)?)
+            .map_err(folder_failed)?;
+        let mut programs = open.programs.lock().await;
+        if let Some(Ok(listener)) = programs.take() {
+            listener.stop().await;
+        }
+        if let Some(pass) = pass {
+            let listener =
+                Listener::start(&self.folder, pass, open.sync.clone(), open.books.clone())
+                    .map_err(|error| error.to_string());
+            let problem = listener.as_ref().err().cloned();
+            *programs = Some(listener);
+            if let Some(problem) = problem {
+                return Err(DeviceError::ProgramsUnavailable(problem));
+            }
+        }
+        Ok(())
     }
 
     async fn opened(

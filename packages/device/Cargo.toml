@@ -12,9 +12,9 @@ async-trait = { workspace = true }
 axum = { workspace = true }
 http-body-util = { workspace = true }
 jiff = { workspace = true }
-hyper = { workspace = true, features = ["client", "http1"] }
+hyper = { workspace = true, features = ["client", "http1", "server"] }
 hyper-rustls = { workspace = true }
-hyper-util = { workspace = true, features = ["client-legacy", "http1", "tokio"] }
+hyper-util = { workspace = true, features = ["client-legacy", "http1", "service", "tokio"] }
 networthdb-cards = { workspace = true }
 networthdb-contracts = { workspace = true }
 networthdb-core = { workspace = true }
