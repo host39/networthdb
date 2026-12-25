@@ -118,13 +118,24 @@ function Locked({ encryption }: { encryption: DeviceEncryption }) {
   const [chosen, setChosen] = useState<UnlockWayKind>();
   const [secret, setSecret] = useState("");
   const kind = chosen ?? kinds[0] ?? "recovery_key";
+  type Credential = { kind: UnlockWayKind; secret: string; next?: string };
+  const [approval, setApproval] = useState<Credential>();
+  const verify = async (credential: Credential, approveKey = false) => {
+    try {
+      await unlock(credential.kind, credential.secret, approveKey);
+    } catch (error) {
+      if (hasCode(error, "ENCRYPTION_KEY_CHANGED")) setApproval(credential);
+      throw error;
+    }
+    if (credential.next) await addWay("password", credential.next);
+  };
+  const approve = useChange((credential: Credential) => verify(credential, true));
   const open = useChange(async (entered: string) => {
-    await unlock(kind, kind === "password" ? await confirmPassword(entered) : entered);
+    await verify({ kind, secret: kind === "password" ? await confirmPassword(entered) : entered });
   });
   // The password that signed in just now may be all it takes.
   const signedIn = useChange(async (keys: NonNullable<ReturnType<typeof takeExportKeys>>) => {
-    await unlock("password", keys.current);
-    if (keys.next) await addWay("password", keys.next);
+    await verify({ kind: "password", secret: keys.current, next: keys.next ?? undefined });
   });
   const tried = useRef(false);
   const { mutate } = signedIn;
@@ -170,7 +181,23 @@ function Locked({ encryption }: { encryption: DeviceEncryption }) {
       >
         {open.isPending ? "Unlocking" : "Unlock"}
       </button>
-      <Failure text={open.error ? describe(open.error) : undefined} />
+      <Failure text={open.error && !approval ? describe(open.error) : undefined} />
+      {approval && (
+        <ConfirmDialog
+          title="Use a Different Encryption Key?"
+          action="Use This Key"
+          onClose={() => {
+            setApproval(undefined);
+            open.reset();
+          }}
+          onConfirm={() => approve.mutateAsync(approval)}
+        >
+          <p>
+            This key differs from the one this device remembers. Continue if you replaced the key
+            yourself or turned encryption off and back on from another device.
+          </p>
+        </ConfirmDialog>
+      )}
       <SignOut />
     </SignedOut>
   );

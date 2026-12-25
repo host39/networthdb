@@ -69,9 +69,9 @@ export const stayOn = () => post("/stay-on");
 export const believeOff = () => post("/believe-off");
 export const reloadBooks = () => post("/reload-books");
 
-export function unlock(kind: UnlockWayKind, secret: string) {
+export function unlock(kind: UnlockWayKind, secret: string, approveKey = false) {
   const body: UnlockRequest = { kind, secret };
-  return post("/unlock", body);
+  return post(approveKey ? "/unlock/approve-key" : "/unlock", body);
 }
 
 /** Takes the place of the way of its kind. */

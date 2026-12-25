@@ -74,6 +74,8 @@ enum State {
     Unknown,
     Off,
     Locked,
+    /// An unlock verified another key, which the person must explicitly approve.
+    KeyChange(String),
     /// The server says that encryption is off. Only the person can tell whether that is true.
     Unproven,
     /// SQLite could not recognize the file with its saved database key.
@@ -106,6 +108,8 @@ struct Memory {
     /// The highest epoch of the vault that a key confirmed. A server that shows an older one is
     /// not believed.
     seen: i64,
+    /// The newest key this account actually opened here, even after sign-out.
+    key_id: Option<String>,
     /// The key was made here, and the server has not said yet that it knows it.
     is_new: bool,
     /// The key of the database, sealed with the key of the account.
@@ -129,6 +133,9 @@ struct Names {
     current: Option<Name>,
     /// Those whose account was encrypted.
     encrypted: Vec<Name>,
+    /// Signed-in names also pin a key, since the server supplies the account ID.
+    #[serde(default)]
+    key_ids: Vec<(Name, String)>,
 }
 
 /// Which account the last session belonged to, for a start without the server.
@@ -195,6 +202,40 @@ impl Encryption {
             memory.seen = memory.seen.max(1);
         }
         Ok(memory)
+    }
+
+    fn is_current_key(&self, account: &Account, memory: &Memory, kid: &str) -> Answer<bool> {
+        let settled = self.settled(account.user).read().map_err(folder_failed)?;
+        let account_key = memory
+            .key_id
+            .as_deref()
+            .or_else(|| memory.store.as_ref().map(|store| store.kid.as_str()))
+            .or(settled.kid.as_deref());
+        let names = self.names().read().map_err(folder_failed)?;
+        let name_key = names
+            .current
+            .as_ref()
+            .filter(|name| name.is_at(&account.client.server))
+            .and_then(|current| names.key_ids.iter().find(|(name, _)| name == current))
+            .map(|(_, key)| key.as_str());
+        Ok([account_key, name_key]
+            .into_iter()
+            .flatten()
+            .all(|key| key == kid))
+    }
+
+    fn pin_name(&self, account: &Account, kid: &str) -> Answer<()> {
+        let mut names = self.names().read().map_err(folder_failed)?;
+        if let Some(name) = names
+            .current
+            .clone()
+            .filter(|name| name.is_at(&account.client.server))
+        {
+            names.key_ids.retain(|(old, _)| old != &name);
+            names.key_ids.push((name, kid.to_owned()));
+            self.names().write(&names).map_err(folder_failed)?;
+        }
+        Ok(())
     }
 
     /// Remembers that the account is encrypted, whatever the server says later.
@@ -316,7 +357,9 @@ impl Encryption {
             Err(error @ DeviceError::Unreachable(_)) => {
                 // What is here already can be read without the server.
                 let is_closed = !matches!(&*account.state.read().await, State::Open(_));
-                if let Some(keys) = held.filter(|_| is_closed && memory.store.is_some()) {
+                if let Some(keys) = held.filter(|_| is_closed && memory.store.is_some())
+                    && self.is_current_key(account, &memory, &keys.kid().to_string())?
+                {
                     return self.open(account, Ring::new(keys, &[]), memory).await;
                 }
                 return Err(error);
@@ -328,6 +371,12 @@ impl Encryption {
             // The server never got it.
             self.forget(account.user);
             (held, memory) = (None, Memory::default());
+        }
+        if let Some(header) = header
+            && !self.is_current_key(account, &memory, &header.kid)?
+        {
+            self.set_state(account, State::Locked).await;
+            return Ok(());
         }
         match standing(held.as_ref(), memory.seen, header, &retired, has_ended) {
             Ok(Standing::Off) => {
@@ -372,14 +421,8 @@ impl Encryption {
         }
     }
 
-    /// Rebuilds the local database only after the person confirms the loss of local changes.
-    pub async fn reload_books(self: &Arc<Self>, server: &Url, token: &HeaderValue) -> Answer<()> {
-        let account = self.account(server, token).await?;
-        let _turn = self.turn.lock().await;
-        if !matches!(&*account.state.read().await, State::Damaged) {
-            return Err(changed().into());
-        }
-        for file in Store::files(&self.database(account.user)) {
+    fn remove_database(&self, user: UserId) -> Answer<()> {
+        for file in Store::files(&self.database(user)) {
             match std::fs::remove_file(file) {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
                     return Err(folder_failed(error).into());
@@ -387,6 +430,17 @@ impl Encryption {
                 _ => {}
             }
         }
+        Ok(())
+    }
+
+    /// Rebuilds the local database only after the person confirms the loss of local changes.
+    pub async fn reload_books(self: &Arc<Self>, server: &Url, token: &HeaderValue) -> Answer<()> {
+        let account = self.account(server, token).await?;
+        let _turn = self.turn.lock().await;
+        if !matches!(&*account.state.read().await, State::Damaged) {
+            return Err(changed().into());
+        }
+        self.remove_database(account.user)?;
         self.set_state(&account, State::Unknown).await;
         Ok(())
     }
@@ -433,8 +487,10 @@ impl Encryption {
         let program = pass.as_ref().map(|pass| ring.seal_here(user.uuid(), pass));
         memory.program = program.transpose()?;
         memory.is_new = false;
+        memory.key_id = Some(ring.kid());
         memory.store = Some(ring.seal_here(user.uuid(), &base64url::encode(&key))?);
         self.keep_encrypted(account, &memory)?;
+        self.pin_name(account, &ring.kid())?;
         store.use_key(&ring.kid()).await?;
         let is_remembered = self.remember(user, &ring.current, &account.client.token());
 
@@ -564,7 +620,7 @@ impl Encryption {
             State::Unknown | State::Off => {}
             State::Damaged => return Err(store_damaged().into()),
             State::Unproven => status.state = DeviceEncryptionState::Unproven,
-            State::Locked => status.state = DeviceEncryptionState::Locked,
+            State::Locked | State::KeyChange(_) => status.state = DeviceEncryptionState::Locked,
             State::Open(open) => {
                 let View {
                     phase,
@@ -683,22 +739,84 @@ impl Encryption {
         server: &Url,
         token: &HeaderValue,
         input: UnlockRequest,
+        approve_key: bool,
     ) -> Answer<()> {
         let account = self.account(server, token).await?;
         let _turn = self.turn.lock().await;
         let vault = account.client.vault().await?.ok_or_else(changed)?;
         let retired = account.client.retired().await?;
         let mut memory = self.recall(&account)?;
-        let (header, seen) = (vault.header, memory.seen);
+        let header = vault.header;
+        let changed_key = !self.is_current_key(&account, &memory, &header.kid)?;
+        if approve_key
+            && (!changed_key
+                || !matches!(&*account.state.read().await, State::KeyChange(kid) if kid == &header.kid))
+        {
+            return Err(changed().into());
+        }
+        let seen = if changed_key { 0 } else { memory.seen };
         let task = move || unlock_with(&header, seen, &input).map(|unlocked| (unlocked, header));
         let ((keys, way), header) = blocking(task).await?;
+        if changed_key && !approve_key {
+            self.set_state(&account, State::KeyChange(header.kid)).await;
+            return Err(DomainError::business_rule(
+                "The encryption key differs from the one this device remembers.",
+                "ENCRYPTION_KEY_CHANGED",
+            )
+            .into());
+        }
+        let ring = Ring::new(keys, &retired);
+        if changed_key {
+            self.accept_new_books(&account, &ring, &mut memory).await?;
+        }
         if let Err(error) = account.client.used(&way).await {
             tracing::warn!(error = %error, "device.encryption.used.failed");
         }
-        // A key that never followed the one of this device belongs to other records.
-        let ring = Ring::new(keys, &retired);
         memory.seen = header.epoch;
         self.open(&account, ring, memory).await
+    }
+
+    /// After confirmed re-encryption, use a fresh copy only if the previous books are fully sent.
+    async fn accept_new_books(
+        &self,
+        account: &Account,
+        ring: &Ring,
+        memory: &mut Memory,
+    ) -> Answer<()> {
+        let path = self.database(account.user);
+        let Some(sealed) = memory
+            .store
+            .as_ref()
+            .filter(|sealed| !ring.has(&sealed.kid))
+        else {
+            return Ok(());
+        };
+        if path.try_exists().map_err(folder_failed)? {
+            let keys = self.held(account).await.ok_or_else(store_key_missing)?;
+            let local = Ring::new(keys, &[]);
+            let key: String = local.open_here(account.user.uuid(), sealed)?;
+            let key = base64url::decode(&key)
+                .and_then(|key| StoreKey::try_from(key).ok())
+                .ok_or_else(store_key_missing)?;
+            let user = account.user;
+            let store = blocking(move || {
+                Store::open(&path, &key, user)
+                    .map_err(|error| error.domain("device.store.open.failed"))
+            })
+            .await?;
+            if store.standing(&local.kid()).await?.changed > 0 {
+                return Err(DomainError::business_rule(
+                    "This device has unsent changes. Preserve them before using another key.",
+                    "LOCAL_CHANGES_UNSENT",
+                )
+                .into());
+            }
+            drop(store);
+            self.remove_database(account.user)?;
+        }
+        memory.store = None;
+        memory.program = None;
+        Ok(())
     }
 
     /// The person says that the server is right about encryption being off.
@@ -720,6 +838,9 @@ impl Encryption {
         names
             .encrypted
             .retain(|name| Some(name) != current.as_ref());
+        names
+            .key_ids
+            .retain(|(name, _)| Some(name) != current.as_ref());
         let forgotten = self.settled(user).write(&Settled::default());
         if let Err(error) = forgotten.and_then(|()| self.names().write(&names)) {
             tracing::warn!(error = %error, "device.memory.write.failed");
@@ -924,9 +1045,12 @@ impl Encryption {
         };
         self.set_state(&account, State::Unknown).await;
         // That the account is encrypted stays, so that the next sign-in cannot be told otherwise.
-        let seen = self.memory(account.user).read().unwrap_or_default().seen;
+        let before = self.memory(account.user).read().unwrap_or_default();
         let memory = Memory {
-            seen,
+            seen: before.seen,
+            key_id: before
+                .key_id
+                .or_else(|| before.store.map(|store| store.kid)),
             ..Memory::default()
         };
         self.delete_books(account.user, &memory);
@@ -1103,6 +1227,53 @@ mod tests {
             state: RwLock::new(State::Locked),
         };
         (folder, Arc::new(encryption), Arc::new(account))
+    }
+
+    #[test]
+    fn keeps_the_key_id_for_both_the_account_and_sign_in_name() {
+        let (_folder, encryption, account) = device();
+        let server = &account.client.server;
+        encryption
+            .sign_in(server, Some(" Alice "))
+            .expect("a sign-in name");
+        let memory = Memory {
+            seen: 4,
+            key_id: Some("latest".to_owned()),
+            ..Memory::default()
+        };
+        encryption
+            .keep_encrypted(&account, &memory)
+            .expect("keep the account history");
+        encryption
+            .pin_name(&account, "latest")
+            .expect("pin the latest key");
+        assert!(
+            encryption
+                .is_current_key(&account, &memory, "latest")
+                .expect("account matches")
+        );
+        assert!(
+            !encryption
+                .is_current_key(&account, &memory, "previous")
+                .expect("reject previous")
+        );
+
+        let other_id = Account {
+            user: UserId::new(Uuid::new_v4()),
+            client: account.client.clone(),
+            state: RwLock::new(State::Locked),
+        };
+        let other_memory = Memory::default();
+        assert!(
+            encryption
+                .is_current_key(&other_id, &other_memory, "latest")
+                .expect("name matches")
+        );
+        assert!(
+            !encryption
+                .is_current_key(&other_id, &other_memory, "previous")
+                .expect("name rejects previous")
+        );
     }
 
     #[tokio::test]
