@@ -5,7 +5,7 @@ use uuid::Uuid;
 use crate::domains::encryption::entities::{
     Phase, SealedChange, SealedFile, SealedRecord, SealedState, wrong_phase,
 };
-use crate::domains::encryption::repositories::SealedRepository;
+use crate::domains::encryption::repositories::{FinishSeal, SealedRepository};
 use crate::domains::mail::entities::MailSource;
 use crate::domains::mail::repositories::MailSourceRepository;
 use crate::shared::errors::{DomainError, DomainResult};
@@ -83,19 +83,15 @@ impl EncryptionService {
     }
 
     pub async fn finish_seal(&self, user: UserId) -> DomainResult<()> {
-        if self.state(user).await?.map(|state| state.phase) == Some(Phase::Sealed) {
-            // The answer to an earlier request was lost.
-            return Ok(());
-        }
-        let missing = self.repository.unsealed(user).await?;
-        if missing > 0 {
-            return Err(DomainError::business_rule(
+        match self.repository.finish_seal(user).await? {
+            FinishSeal::Done => Ok(()),
+            FinishSeal::WrongPhase => Err(wrong_phase()),
+            FinishSeal::Missing(missing) => Err(DomainError::business_rule(
                 "Some records are not encrypted yet. Start again.",
                 "RECORDS_MISSING",
             )
-            .with_context("records", missing));
+            .with_context("records", missing)),
         }
-        expect(self.repository.finish_seal(user).await?)
     }
 
     pub async fn open(&self, user: UserId, version: i64) -> DomainResult<()> {

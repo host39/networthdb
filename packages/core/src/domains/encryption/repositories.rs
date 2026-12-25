@@ -5,6 +5,13 @@ use crate::domains::encryption::entities::{SealedChange, SealedFile, SealedRecor
 use crate::shared::errors::DomainResult;
 use crate::shared::types::UserId;
 
+/// What happened when the device asked to finish sealing.
+pub enum FinishSeal {
+    Done,
+    WrongPhase,
+    Missing(u64),
+}
+
 /// Sealed records and files, and the way between them and the plaintext. A change that does not
 /// fit the phase of the account answers `false` or `None` and does nothing.
 #[async_trait]
@@ -33,10 +40,9 @@ pub trait SealedRepository: Send + Sync {
 
     /// Starts to seal, from nothing. Not when the plaintext is gone.
     async fn seal(&self, user: UserId) -> DomainResult<bool>;
-    /// How many plaintext records and files have no sealed one.
-    async fn unsealed(&self, user: UserId) -> DomainResult<u64>;
-    /// Deletes the plaintext.
-    async fn finish_seal(&self, user: UserId) -> DomainResult<bool>;
+    /// Checks completeness and removes plaintext in the same transaction. Repeating a finished
+    /// request succeeds.
+    async fn finish_seal(&self, user: UserId) -> DomainResult<FinishSeal>;
     /// Deletes the sealed records and files while the plaintext is still there.
     async fn cancel_seal(&self, user: UserId) -> DomainResult<bool>;
 

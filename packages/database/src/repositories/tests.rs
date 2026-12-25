@@ -1,10 +1,14 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use jiff::civil::{Date, date};
 use networthdb_core::domains::accounts::entities::{
     Account, AccountDraft, AccountSecrets, AccountType,
 };
 use networthdb_core::domains::accounts::repositories::AccountRepository;
+use networthdb_core::domains::encryption::entities::{Phase, RecordKind, SealedChange};
+use networthdb_core::domains::encryption::repositories::SealedRepository;
+use networthdb_core::domains::encryption::services::EncryptionService;
 use networthdb_core::domains::ledger::entities::{
     Transaction, TransactionImport, TransactionInput,
 };
@@ -65,6 +69,102 @@ fn transaction(source: &Account, target: &Account, on: Date, amount: i64) -> Tra
 
 fn code(error: &DomainError) -> &str {
     error.code()
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn finish_seal_checks_the_records_after_a_takeover() {
+    let database = TestDatabase::migrated().await;
+    let user = database.user("owner").await;
+    let accounts = SqlxAccountRepository::new(database.pool.clone(), secrets());
+    let sealed = Arc::new(SqlxSealedRepository::new(database.pool.clone()));
+    let sources = Arc::new(SqlxMailSourceRepository::new(
+        database.pool.clone(),
+        secrets(),
+    ));
+    let service = Arc::new(EncryptionService::new(sealed.clone(), sources));
+    let account = account(user, "HDFC");
+    accounts.insert(&account).await.expect("account inserted");
+    assert!(sealed.seal(user).await.expect("sealing started"));
+    let record = SealedChange {
+        kind: RecordKind::Account as i16,
+        id: account.id,
+        kid: "test-key".to_owned(),
+        sealed: vec![1],
+        base: 0,
+    };
+    sealed
+        .write(user, std::slice::from_ref(&record))
+        .await
+        .expect("record written");
+
+    // Hold the changes made when another device starts sealing from the beginning.
+    let mut takeover = database.pool.begin().await.expect("transaction started");
+    let holder: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *takeover)
+        .await
+        .expect("backend pid");
+    for sql in [
+        "UPDATE sealed_accounts SET phase = 'sealing' WHERE user_id = $1",
+        "DELETE FROM sealed_records WHERE user_id = $1",
+    ] {
+        sqlx::query(sql)
+            .bind(user.uuid())
+            .execute(&mut *takeover)
+            .await
+            .expect("takeover staged");
+    }
+
+    let finishing = tokio::spawn({
+        let service = service.clone();
+        async move { service.finish_seal(user).await }
+    });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT FROM pg_stat_activity
+                 WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid)))",
+            )
+            .bind(holder)
+            .fetch_one(&database.pool)
+            .await
+            .expect("lock status");
+            if waiting {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("finish waits for takeover");
+    takeover.commit().await.expect("takeover committed");
+    let error = finishing
+        .await
+        .expect("finish joined")
+        .expect_err("missing record");
+    assert_eq!(error.code(), "RECORDS_MISSING");
+    assert_eq!(
+        accounts.get(user, account.id).await.expect("read"),
+        Some(account)
+    );
+
+    sealed.write(user, &[record]).await.expect("record written");
+    service.finish_seal(user).await.expect("finish succeeds");
+    service
+        .finish_seal(user)
+        .await
+        .expect("finish is idempotent");
+    assert_eq!(
+        sealed
+            .state(user)
+            .await
+            .expect("read")
+            .expect("state")
+            .phase,
+        Phase::Sealed
+    );
+    assert!(accounts.list(user).await.expect("list").is_empty());
+    database.drop().await;
 }
 
 #[tokio::test]
