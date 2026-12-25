@@ -216,6 +216,7 @@ mod tests {
         MailQuery {
             rules: MailRules {
                 subjects: vec!["card statement".to_owned()],
+                from_addresses: vec!["bank.example".to_owned()],
                 ..MailRules::default()
             },
             since: date(2024, 1, 1),
