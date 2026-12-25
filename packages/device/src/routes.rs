@@ -50,6 +50,7 @@ pub fn router() -> Router<Arc<State>> {
         .route("/encryption/recovery-key", post(recovery_key))
         .route("/encryption/key", put(replace_key))
         .route("/encryption/unlock", post(unlock))
+        .route("/encryption/reload-books", post(reload_books))
         .route("/encryption/take-over", post(take_over))
         .route("/encryption/stay-on", post(stay_on))
         .route("/encryption/believe-off", post(believe_off))
@@ -184,6 +185,14 @@ async fn unlock(
     let encryption = &state.encryption;
     encryption
         .unlock(&session.server, &session.token, body)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn reload_books(Shared(state): Shared<Arc<State>>, session: Session) -> Done {
+    state
+        .encryption
+        .reload_books(&session.server, &session.token)
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
