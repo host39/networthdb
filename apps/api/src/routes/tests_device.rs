@@ -419,6 +419,8 @@ async fn programs_read_an_encrypted_account_on_the_computer() {
     let pass = app.client.get(program).await.ok();
     let (url, token) = (pass["url"].as_str(), pass["token"].as_str());
     let (url, token) = (url.expect("url"), token.expect("token"));
+    let address = app.folder.path().join("accounts").join("program.sock");
+    assert!(url.starts_with("unix:///"));
 
     let assistant = Assistant::at(url, token);
     assert_eq!(assistant.total("accounts_list", json!({})).await, 3);
@@ -430,8 +432,7 @@ async fn programs_read_an_encrypted_account_on_the_computer() {
     assert!(refused.is_err());
 
     let ask = async |path: &str, header: &str| {
-        let address = url.trim_start_matches("http://");
-        let stream = tokio::net::TcpStream::connect(address).await;
+        let stream = tokio::net::UnixStream::connect(&address).await;
         let mut stream = stream.expect("connects");
         let request = format!(
             "GET {path} HTTP/1.1\r\nAuthorization: Bearer {token}\r\n{header}\r\n\
@@ -442,8 +443,8 @@ async fn programs_read_an_encrypted_account_on_the_computer() {
         stream.read_to_string(&mut answer).await.expect("answers");
         answer.split(' ').nth(1).expect("a status").to_owned()
     };
-    let here = format!("Host: {}", url.trim_start_matches("http://"));
-    assert_eq!(ask("/api/v1/accounts", &here).await, "200");
+    let here = "Host: localhost";
+    assert_eq!(ask("/api/v1/accounts", here).await, "200");
     // Mail passwords, backups and the server behind the app are not for programs.
     for path in [
         "/api/v1/sources",
@@ -451,7 +452,7 @@ async fn programs_read_an_encrypted_account_on_the_computer() {
         "/api/auth/me",
         "/device",
     ] {
-        assert_eq!(ask(path, &here).await, "404", "{path}");
+        assert_eq!(ask(path, here).await, "404", "{path}");
     }
     // A page in a browser that found the address.
     assert_eq!(ask("/api/v1/accounts", "Host: evil.example").await, "403");
@@ -459,8 +460,7 @@ async fn programs_read_an_encrypted_account_on_the_computer() {
     assert_eq!(ask("/api/v1/accounts", &origin).await, "403");
 
     // A connection from before does not outlive the token.
-    let address = url.trim_start_matches("http://");
-    let mut open = tokio::net::TcpStream::connect(address)
+    let mut open = tokio::net::UnixStream::connect(&address)
         .await
         .expect("connects");
     let request =
@@ -476,7 +476,7 @@ async fn programs_read_an_encrypted_account_on_the_computer() {
     let _ = open.write_all(request.as_bytes()).await;
     let rest = open.read(&mut answer).await.unwrap_or(0);
     assert_eq!(rest, 0, "the old connection is closed");
-    assert_eq!(ask("/api/v1/accounts", &here).await, "401");
+    assert_eq!(ask("/api/v1/accounts", here).await, "401");
 
     app.client.delete(program).await.ok();
     let refused = assistant.call("accounts_list", json!({})).await;
