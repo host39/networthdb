@@ -8,13 +8,30 @@ use networthdb_api::helpers::bootstrap::ApiContext;
 use networthdb_api::helpers::serve::{Limits, serve as serve_app};
 use networthdb_core::BoxError;
 use networthdb_database::operations::migrate;
+#[cfg(target_os = "linux")]
+use networthdb_statements::{STATEMENT_WORKER_ARG, enable_statement_worker, run_statement_worker};
 use tokio::net::TcpListener;
 
+fn main() -> Result<ExitCode, BoxError> {
+    #[cfg(target_os = "linux")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|argument| argument == STATEMENT_WORKER_ARG)
+    {
+        return Ok(run_statement_worker());
+    }
+    entry()
+}
+
 #[tokio::main]
-async fn main() -> Result<ExitCode, BoxError> {
+async fn entry() -> Result<ExitCode, BoxError> {
     let mut args = std::env::args_os().skip(1);
     match (args.next(), args.next()) {
-        (None, None) => Ok(run().await),
+        (None, None) => {
+            #[cfg(target_os = "linux")]
+            enable_statement_worker("/proc/self/exe".into());
+            Ok(run().await)
+        }
         (Some(command), None) if command == "migrate" => Ok(migrate::execute().await),
         (Some(command), None) if command == "opaque-setup" => {
             writeln!(std::io::stdout(), "{}", rsauth::opaque::generate_setup())?;

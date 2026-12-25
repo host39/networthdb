@@ -6,20 +6,18 @@ use regex::Regex;
 use crate::banks::{Annual, Variant};
 use crate::text::pattern;
 
+#[cfg_attr(target_os = "linux", derive(serde::Deserialize, serde::Serialize))]
 pub struct Owner {
-    /// Only cards share their mails.
-    card: Option<&'static Variant>,
     rules: TextRules,
     /// The last four digits of the account number.
     ending: Option<String>,
 }
 
 impl Owner {
-    pub fn new(card: Option<&'static Variant>, account: &Account) -> Self {
+    pub fn new(account: &Account) -> Self {
         let number = account.secrets.account_number.chars();
         let digits: Vec<char> = number.filter(char::is_ascii_digit).collect();
         Self {
-            card,
             rules: account.secrets.statement.clone().unwrap_or_default(),
             ending: digits
                 .last_chunk::<4>()
@@ -27,7 +25,7 @@ impl Owner {
         }
     }
 
-    pub fn is_named_in(&self, text: &str) -> bool {
+    pub fn is_named_in(&self, card: Option<&Variant>, text: &str) -> bool {
         let line = joined(text, " ");
         let refused = &self.rules.text_not_contains;
         if filled(refused, " ").any(|part| line.contains(&part)) {
@@ -39,15 +37,15 @@ impl Owner {
             let layout = card.layout.filter(|_| card.bank == "hdfc");
             layout.is_some_and(|layout| (layout.annual)(&line) != Annual::No)
         };
-        if self.card.is_some_and(is_annual) {
+        if card.is_some_and(is_annual) {
             let ending = self.ending.as_deref();
             return ending.is_some_and(|ending| has_card(&text, ending));
         }
         let wanted: Vec<String> = filled(&self.rules.text_contains, "").collect();
-        wanted.is_empty() || wanted.iter().any(|part| self.has(&text, part))
+        wanted.is_empty() || wanted.iter().any(|part| self.has(card, &text, part))
     }
 
-    fn has(&self, text: &str, part: &str) -> bool {
+    fn has(&self, card: Option<&Variant>, text: &str, part: &str) -> bool {
         let ending = part.get(part.len().saturating_sub(4)..).unwrap_or_default();
         let is_ending = ending.len() == 4 && ending.bytes().all(|byte| byte.is_ascii_digit());
         let is_masked = part.contains(['x', 'X'])
@@ -59,9 +57,7 @@ impl Owner {
             // Without transactions, a statement of this card does not print its number.
             || is_ending
                 && part.len() == 4
-                && self
-                    .card
-                    .is_some_and(|card| (card.bank, card.name) == ("csb", "edge"))
+                && card.is_some_and(|card| (card.bank, card.name) == ("csb", "edge"))
                 && !pattern!(r"(?i)Transactions-\d{4}").is_match(text)
     }
 }
@@ -111,7 +107,7 @@ mod tests {
         };
         let owner = Account::new(UserId::new(uuid::Uuid::now_v7()), draft, now).expect("valid");
         let card = find(account.0, Some(account.1));
-        Owner::new(card, &owner).is_named_in(text)
+        Owner::new(&owner).is_named_in(card, text)
     }
 
     #[test]
