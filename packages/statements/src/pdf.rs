@@ -3,17 +3,25 @@
 
 use hayro_interpret::font::{Glyph, GlyphRun, PositionedGlyph};
 use hayro_interpret::hayro_cmap::BfString;
+use hayro_interpret::hayro_syntax::content::TypedIter;
+use hayro_interpret::hayro_syntax::content::ops::TypedInstruction;
+use hayro_interpret::hayro_syntax::object::Name;
+use hayro_interpret::hayro_syntax::object::dict::keys::{FORM, RESOURCES, SUBTYPE};
+use hayro_interpret::hayro_syntax::page::Resources;
 use hayro_interpret::hayro_syntax::{DecryptionError, LoadPdfError, Pdf};
 use hayro_interpret::kurbo::{Affine, BezPath, Point, Rect};
 use hayro_interpret::{
     BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
-    InterpreterCache, InterpreterSettings, SoftMask, interpret_page,
+    InterpreterCache, InterpreterSettings, RenderContent, SoftMask, interpret_page,
 };
 
 use crate::error::{FileError, with_passwords};
 use crate::grid::{Line, Piece};
 
 const MAX_PAGES: usize = 500;
+const MAX_OPERATIONS: usize = 2_000_000;
+const MAX_FORMS: usize = 4096;
+const MAX_FORM_DEPTH: usize = 16;
 /// How far apart two baselines of one line can be, in points.
 const LINE_HEIGHT: f64 = 2.0;
 /// The gaps between two characters of a word, as parts of the font size.
@@ -23,6 +31,21 @@ const UNITS: f64 = 1000.0;
 
 /// The lines of every page.
 pub fn pages(content: &[u8], passwords: &[String]) -> Result<Vec<Vec<Line>>, FileError> {
+    read_pages(
+        content,
+        passwords,
+        WorkBudget {
+            operations: MAX_OPERATIONS,
+            forms: MAX_FORMS,
+        },
+    )
+}
+
+fn read_pages(
+    content: &[u8],
+    passwords: &[String],
+    mut budget: WorkBudget,
+) -> Result<Vec<Vec<Line>>, FileError> {
     let pdf = with_passwords(passwords, |password| {
         Pdf::new_with_password(content.to_vec(), password).map_err(|error| match error {
             LoadPdfError::Decryption(DecryptionError::PasswordProtected) => FileError::Password,
@@ -37,24 +60,71 @@ pub fn pages(content: &[u8], passwords: &[String]) -> Result<Vec<Vec<Line>>, Fil
     let pages: Vec<Vec<Line>> = pages
         .iter()
         .map(|page| {
+            budget.check(page.typed_operations(), page.resources(), 0)?;
             let bounds = page.media_box();
             let mut context = Context::new(
                 Affine::IDENTITY,
                 Rect::new(bounds.x0, bounds.y0, bounds.x1, bounds.y1),
                 &cache,
                 pdf.xref(),
-                InterpreterSettings::default(),
+                InterpreterSettings {
+                    render_content: RenderContent::PAGE,
+                    ..InterpreterSettings::default()
+                },
             );
             let mut words = Words::default();
             interpret_page(page, &mut context, &mut words);
-            words.lines()
+            Ok(words.lines())
         })
-        .collect();
+        .collect::<Result<_, FileError>>()?;
     // What is left of a damaged file, or a scan.
     if pages.iter().all(Vec::is_empty) {
         return Err(FileError::Broken);
     }
     Ok(pages)
+}
+
+struct WorkBudget {
+    operations: usize,
+    forms: usize,
+}
+
+impl WorkBudget {
+    fn check(
+        &mut self,
+        mut operations: TypedIter<'_>,
+        resources: &Resources<'_>,
+        depth: usize,
+    ) -> Result<(), FileError> {
+        while let Some(operation) = operations.next() {
+            self.operations = self.operations.checked_sub(1).ok_or(FileError::Broken)?;
+            let TypedInstruction::XObject(name) = operation else {
+                continue;
+            };
+            let Some(stream) = resources.get_x_object(name.0) else {
+                continue;
+            };
+            let dict = stream.dict();
+            if dict
+                .get::<Name<'_>>(SUBTYPE)
+                .is_some_and(|kind| kind.as_ref() == FORM)
+            {
+                // Count every invocation, even when it would be invisible or draw no glyphs.
+                self.forms = self.forms.checked_sub(1).ok_or(FileError::Broken)?;
+                if depth == MAX_FORM_DEPTH {
+                    return Err(FileError::Broken);
+                }
+                let content = stream.decoded_data().map_err(|_| FileError::Broken)?;
+                let local = dict.get(RESOURCES).map(Resources::new);
+                self.check(
+                    TypedIter::new(&content),
+                    local.as_ref().unwrap_or(resources),
+                    depth + 1,
+                )?;
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Characters that stand next to each other in one font, up to a space.
@@ -179,4 +249,24 @@ impl<'a> Device<'a> for Words {
     fn draw_image(&mut self, _: Image<'a, '_>, _: ImageDrawProps<'a>) {}
     fn pop_clip(&mut self) {}
     fn pop_transparency_group(&mut self) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refuses_pdf_past_its_operation_budget() {
+        let statement = include_bytes!("../tests/fixtures/files/onecard.pdf");
+        let passwords = ["example".to_owned()];
+        assert!(pages(statement, &passwords).is_ok());
+        let budget = WorkBudget {
+            operations: 10,
+            forms: MAX_FORMS,
+        };
+        assert!(matches!(
+            read_pages(statement, &passwords, budget),
+            Err(FileError::Broken)
+        ));
+    }
 }
