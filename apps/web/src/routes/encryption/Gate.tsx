@@ -1,11 +1,12 @@
 import type { DeviceEncryption, UnlockWayKind } from "@networthdb/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { confirmPassword, signOut, stepped, takeExportKeys } from "@web/api/auth";
-import { describe } from "@web/api/client";
+import { describe, hasCode } from "@web/api/client";
 import {
   addWay,
   believeOff,
   RELEASES,
+  reloadBooks,
   stayOn,
   takeOver,
   turnOff,
@@ -15,6 +16,7 @@ import { encryptionQuery, meQuery } from "@web/api/queries";
 import { PageTitle } from "@web/components/Layout/PageTitle";
 import { SignedOut } from "@web/components/Layout/SignedOut";
 import { AppLoading } from "@web/components/Suspense/AppLoading";
+import { ConfirmDialog } from "@web/components/Ui/ConfirmDialog";
 import { Segmented, TextField } from "@web/components/Ui/Controls";
 import { Failure } from "@web/components/Ui/Failure";
 import { isNative } from "@web/native";
@@ -25,11 +27,34 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 export function EncryptionGate({ children }: { children: ReactNode }) {
   const encryption = useQuery(encryptionQuery);
   const { data } = encryption;
-  if (!data) {
+  const [confirmReload, setConfirmReload] = useState(false);
+  const isDamaged = isNative() && hasCode(encryption.error, "LOCAL_STORE_DAMAGED");
+  if (!data || isDamaged) {
     if (!encryption.error) return <AppLoading />;
     return (
       <SignedOut title="Your Account Did Not Open">
         <Failure text={describe(encryption.error)} />
+        {isDamaged && (
+          <button type="button" className="btn" onClick={() => setConfirmReload(true)}>
+            Reload Books
+          </button>
+        )}
+        {confirmReload && (
+          <ConfirmDialog
+            title="Reload the Books on This Device?"
+            action="Reload Books"
+            onClose={() => setConfirmReload(false)}
+            onConfirm={async () => {
+              await reloadBooks();
+              await encryption.refetch();
+            }}
+          >
+            <p>
+              Changes this device did not send will be lost. The local books cannot be read, so the
+              number of unsent changes is unknown.
+            </p>
+          </ConfirmDialog>
+        )}
         <button type="button" className="btn" onClick={() => encryption.refetch()}>
           Try Again
         </button>
@@ -59,6 +84,9 @@ function useChange<T>(change: (input: T) => Promise<unknown>) {
     meta: { quiet: true },
     mutationFn: change,
     onSuccess: () => client.resetQueries(),
+    onError: (error) => {
+      if (hasCode(error, "LOCAL_STORE_DAMAGED")) return client.resetQueries();
+    },
   });
 }
 
