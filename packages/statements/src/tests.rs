@@ -44,6 +44,21 @@ fn month(year: i16, month: i8) -> Option<Period> {
     Some(Period::Month(date(year, month, 1)))
 }
 
+#[test]
+fn supported_banks_have_default_statement_senders() {
+    for bank in BankStatementReader.banks() {
+        let account = account(bank.bank, &[]);
+        assert!(
+            !BankStatementReader
+                .mail_rules(&account)
+                .from_addresses
+                .is_empty(),
+            "{}",
+            bank.bank
+        );
+    }
+}
+
 #[tokio::test]
 async fn reads_a_protected_pdf() {
     let account = account("OneCard", &["other", "example"]);

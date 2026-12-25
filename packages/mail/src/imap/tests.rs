@@ -162,6 +162,7 @@ fn query(subjects: &[&str]) -> MailQuery {
                 .iter()
                 .map(|subject| (*subject).to_owned())
                 .collect(),
+            from_addresses: vec!["bank.example".to_owned()],
             ..MailRules::default()
         },
         since: date(2024, 1, 1),

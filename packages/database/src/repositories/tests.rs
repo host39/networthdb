@@ -196,8 +196,12 @@ async fn statement_mail_waits_sealed_for_its_owner() {
     assert!(stage().await.expect("staged"));
     assert!(!stage().await.expect("duplicate"));
     assert_eq!(
-        statements.pending_mail(user, bank.id).await.expect("list"),
-        [mail.clone()]
+        statements
+            .pending_mail(user, bank.id)
+            .await
+            .expect("list")
+            .as_slice(),
+        std::slice::from_ref(&mail)
     );
     assert!(
         statements
