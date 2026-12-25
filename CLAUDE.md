@@ -12,6 +12,7 @@ Start with the [DotMCP development working agreement](https://github.com/atb00ke
 | Domain features | [Add a domain](.claude/skills/add-domain/SKILL.md) in `packages/core`, implement ports in `packages/database` and wire services in `apps/api` |
 | HTTP and shared types | [API response patterns](.claude/skills/api-response-patterns/SKILL.md), [contract generation](docs/adr/004-contracts-and-type-sharing.md) and [Bruno tests](.claude/skills/bruno-tests/SKILL.md) |
 | Authentication | [RSAuth integration](.claude/rules/rsauth.md) in `packages/middleware` |
+| Statement, backup, encryption, and assistant security | [NetworthDB security review](.claude/skills/networthdb-security-review/SKILL.md) |
 | Database and runtime | [SQLx migrations](.claude/rules/migrations.md), [container deployment](docs/deployment-container.md) and [environment variables](docs/env.md) |
 | Linux and Android apps | [Shell](packages/native/README.md), [Linux](apps/dca/README.md), [Android](apps/apk/README.md) and what answers their requests, `packages/device` |
 | Behavior of the Node app | [Workflow inventory](docs/parity.md). Tests use made-up data only |
