@@ -7,9 +7,9 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use jni::objects::{GlobalRef, JObject, JValue};
+use jni::objects::{Global, JObject};
 use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jint};
-use jni::{JNIEnv, JavaVM};
+use jni::{Env, EnvUnowned, JValue, JavaVM, jni_sig, jni_str};
 use networthdb_statements::{
     AndroidStatementWorkerFuture, enable_android_statement_worker, run_android_statement_worker,
 };
@@ -25,27 +25,30 @@ static ALLOCATOR: cap::Cap<System> = cap::Cap::new(System, usize::MAX);
 
 struct Bridge {
     vm: JavaVM,
-    receiver: GlobalRef,
+    receiver: Global<JObject<'static>>,
 }
 
 /// Called once from the activity; the isolated service does not install a client transport.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_host39_networthdb_StatementWorkerBridge_installNative(
-    env: JNIEnv<'_>,
-    receiver: JObject<'_>,
+pub extern "system" fn Java_com_host39_networthdb_StatementWorkerBridge_installNative<'caller>(
+    mut env: EnvUnowned<'caller>,
+    receiver: JObject<'caller>,
 ) {
-    let vm = env.get_java_vm();
-    let receiver = env.new_global_ref(receiver);
-    if let (Ok(vm), Ok(receiver)) = (vm, receiver) {
-        let _ = BRIDGE.set(Bridge { vm, receiver });
-        enable_android_statement_worker(exchange);
-    }
+    let _ = env
+        .with_env(|env| -> jni::errors::Result<()> {
+            let vm = env.get_java_vm()?;
+            let receiver = env.new_global_ref(receiver)?;
+            let _ = BRIDGE.set(Bridge { vm, receiver });
+            enable_android_statement_worker(exchange);
+            Ok(())
+        })
+        .into_outcome();
 }
 
 /// Only the isolated service calls this method, with two independently detached descriptors.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_host39_networthdb_StatementWorkerService_runNative(
-    _env: JNIEnv<'_>,
+    _env: EnvUnowned<'_>,
     _receiver: JObject<'_>,
     input: jint,
     output: jint,
@@ -73,15 +76,16 @@ impl Drop for Cancel {
         if !self.done {
             let (bridge, id) = (self.bridge, self.id);
             tauri::async_runtime::spawn_blocking(move || {
-                if let Ok(mut env) = bridge.vm.attach_current_thread() {
-                    let _ = env.call_method(
-                        bridge.receiver.as_obj(),
-                        "cancel",
-                        "(J)V",
+                let _ = bridge.vm.attach_current_thread_for_scope(|env| {
+                    let result = env.call_method(
+                        &bridge.receiver,
+                        jni_str!("cancel"),
+                        jni_sig!((long) -> void),
                         &[JValue::Long(id)],
                     );
-                    clear_exception(&mut env);
-                }
+                    clear_exception(env);
+                    result.map(|_| ())
+                });
             });
         }
     }
@@ -111,30 +115,33 @@ fn exchange(input: OwnedFd, output: OwnedFd) -> AndroidStatementWorkerFuture {
 
 impl Bridge {
     fn parse(&self, id: i64, input: OwnedFd, output: OwnedFd) -> io::Result<()> {
-        let mut env = self.vm.attach_current_thread().map_err(io::Error::other)?;
-        let result = env.call_method(
-            self.receiver.as_obj(),
-            "parse",
-            "(JII)Z",
-            &[
-                JValue::Long(id),
-                JValue::Int(input.as_raw_fd()),
-                JValue::Int(output.as_raw_fd()),
-            ],
-        );
-        clear_exception(&mut env);
-        if !result
-            .and_then(|result| result.z())
-            .map_err(io::Error::other)?
-        {
+        let answered = self
+            .vm
+            .attach_current_thread_for_scope(|env| {
+                let result = env.call_method(
+                    &self.receiver,
+                    jni_str!("parse"),
+                    jni_sig!((long, int, int) -> boolean),
+                    &[
+                        JValue::Long(id),
+                        JValue::Int(input.as_raw_fd()),
+                        JValue::Int(output.as_raw_fd()),
+                    ],
+                );
+                clear_exception(env);
+                result.and_then(|value| value.z())
+            })
+            .map_err(io::Error::other)?;
+        if !answered {
             return Err(io::Error::other("statement worker did not answer"));
         }
         Ok(())
     }
 }
 
-fn clear_exception(env: &mut JNIEnv<'_>) {
-    if env.exception_check().unwrap_or(false) {
-        let _ = env.exception_clear();
+fn clear_exception(env: &Env<'_>) {
+    // Keep exception messages and stacks on the Java side of the bridge.
+    if env.exception_check() {
+        env.exception_clear();
     }
 }
