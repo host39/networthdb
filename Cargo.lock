@@ -2059,6 +2059,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "networthdb-browser-ledger"
+version = "0.0.0"
+dependencies = [
+ "jiff",
+ "networthdb-core",
+ "serde",
+ "serde_json",
+ "uuid",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "networthdb-cards"
 version = "0.0.0"
 dependencies = [

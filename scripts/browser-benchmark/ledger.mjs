@@ -89,7 +89,18 @@ export function expectations(raw) {
   return { search: expected, totals: expectedTotals };
 }
 
-export async function measure(json, count, expected, samples = 6) {
+function openArrays(json) {
+  const rows = JSON.parse(json);
+  for (const row of rows) row[4] = row[4].toLowerCase();
+  rows.sort((a, b) => b[2] - a[2] || b[0] - a[0]);
+  return {
+    count: () => rows.length,
+    search: (query) => search(rows, query),
+    totals: () => totals(rows),
+  };
+}
+
+export async function measure(json, count, expected, samples = 6, open = openArrays) {
   async function time(work) {
     // Let browser tasks and memory sampling run between measurements.
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -98,29 +109,27 @@ export async function measure(json, count, expected, samples = 6) {
     return { ms: performance.now() - start, result };
   }
 
-  const opening = await time(() => {
-    const rows = JSON.parse(json);
-    for (const row of rows) row[4] = row[4].toLowerCase();
-    rows.sort((a, b) => b[2] - a[2] || b[0] - a[0]);
-    return rows;
-  });
-  const rows = opening.result;
-  check(rows.length, count);
-
-  const results = { rows: count, fixtureBytes: json.length, openingMs: opening.ms };
-  for (const [name, query] of Object.entries(cases)) {
-    results[name] = [];
-    for (let repeat = 0; repeat < samples; repeat += 1) {
-      const answer = await time(() => search(rows, query));
-      check(answer.result, expected.search[name]);
-      results[name].push(answer.ms);
+  const opening = await time(() => open(json));
+  const ledger = opening.result;
+  try {
+    check(ledger.count(), count);
+    const results = { rows: count, fixtureBytes: json.length, openingMs: opening.ms };
+    for (const [name, query] of Object.entries(cases)) {
+      results[name] = [];
+      for (let repeat = 0; repeat < samples; repeat += 1) {
+        const answer = await time(() => ledger.search(query));
+        check(answer.result, expected.search[name]);
+        results[name].push(answer.ms);
+      }
     }
+    results.totals = [];
+    for (let repeat = 0; repeat < samples; repeat += 1) {
+      const answer = await time(() => ledger.totals());
+      check(answer.result, expected.totals);
+      results.totals.push(answer.ms);
+    }
+    return results;
+  } finally {
+    ledger.close?.();
   }
-  results.totals = [];
-  for (let repeat = 0; repeat < samples; repeat += 1) {
-    const answer = await time(() => totals(rows));
-    check(answer.result, expected.totals);
-    results.totals.push(answer.ms);
-  }
-  return results;
 }

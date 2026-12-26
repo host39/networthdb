@@ -18,6 +18,13 @@ export default {
       only: ["async-trait", "jiff", "regex", "serde", "serde_json", "thiserror", "uuid"],
     },
     {
+      name: "browser-ledger-approved-only",
+      severity: "error",
+      comment: "The browser ledger uses the core model without native storage or server adapters",
+      from: "networthdb-browser-ledger",
+      only: ["jiff", "networthdb-core", "serde", "serde_json", "uuid", "wasm-bindgen"],
+    },
+    {
       name: "native-no-apps",
       severity: "error",
       comment:

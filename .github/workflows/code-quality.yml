@@ -130,7 +130,7 @@ jobs:
 
       # rustup ships with the runner, so no third-party action sets up Rust.
       - name: Setup Rust
-        run: rustup toolchain install stable --profile minimal --no-self-update --component clippy,rustfmt
+        run: rustup toolchain install stable --profile minimal --no-self-update --component clippy,rustfmt --target wasm32-unknown-unknown
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -163,6 +163,7 @@ jobs:
         run: |
           cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
           cargo clippy -p networthdb-api --all-targets --no-default-features --locked -- -D warnings
+          cargo clippy -p networthdb-browser-ledger --target wasm32-unknown-unknown --locked -- -D warnings
 
       - name: Check Rust import paths
         run: bash scripts/lint-rust-imports.sh

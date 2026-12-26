@@ -5,9 +5,10 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const base = new URL(process.argv[2] ?? "http://127.0.0.1:47263/");
+const sizes = process.argv.length > 3 ? process.argv.slice(3).map(Number) : [10000, 100000, 500000];
 
 for (const rate of [1, 4]) {
-  for (const rows of [10000, 100000, 500000]) {
+  for (const rows of sizes) {
     for (let trial = 1; trial <= 3; trial += 1) {
       const browser = await chromium.launch({
         executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
