@@ -217,11 +217,11 @@ logos = {
     "monochrome": (svg(128, 128, centred(FULL, 128, 120, "#000000", bars=False)), 128),
     "monochrome-white": (svg(128, 128, centred(FULL, 128, 120, WHITE, bars=False)), 128),
 }
-for suffix, ink, blue, body in (("", NAVY, BLUE, icon_body), ("-white", WHITE, NIGHT_BLUE, dark_body)):
+for suffix, ink, blue in (("", NAVY, BLUE), ("-white", WHITE, NIGHT_BLUE)):
     text, end = wordmark(80, 4, 76, ink, blue)
     logos[f"wordmark{suffix}"] = (svg(end + 4, 96, text), end + 4)
-    text, end = wordmark(76, 156, 91, ink, blue)
-    logos[f"lockup{suffix}"] = (svg(end + 4, 128, body + text), end + 4)
+    text, end = wordmark(76, 123, 91, ink, blue)
+    logos[f"lockup{suffix}"] = (svg(end + 4, 128, mark(FULL, 4, 4, 120, ink) + text), end + 4)
     text, end = wordmark(80, 4, 344, ink, blue)
     width = end + 4
     art = mark(FULL, (width - 260 * 668 / 845) / 2, 4, 260, ink)

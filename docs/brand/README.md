@@ -7,10 +7,10 @@ The mark is a **database with an N cut through it**: a navy cylinder of three la
 ## What's Inside
 
 - `logo/svg` and `logo/png`:
-  - `networthdb-icon`: the mark on a white tile with a Line edge. The main icon.
+  - `networthdb-mark`: the mark alone on a transparent background. The main logo. `-white` is for dark backgrounds.
+  - `networthdb-icon`: the mark on a white tile with a Line edge, for places that need a square, such as upload sites.
   - `networthdb-icon-dark`: a white mark on a Navy tile, for places where a white tile is too bright.
-  - `networthdb-mark`: the mark alone on a transparent background. `-white` is for dark backgrounds.
-  - `networthdb-lockup`: icon and wordmark side by side. Use this wherever there is room. `-white` is for dark backgrounds.
+  - `networthdb-lockup`: mark and wordmark side by side. Use this wherever there is room. `-white` is for dark backgrounds.
   - `networthdb-stacked`: the mark above the wordmark, as in the original logo. `-white` is for dark backgrounds.
   - `networthdb-wordmark`: the name only. `-white` is for dark backgrounds.
   - `networthdb-monochrome`: one color, with the tally bars knocked out, for stamps and print. `-white` is for dark backgrounds.
