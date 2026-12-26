@@ -5,29 +5,55 @@
   <h1>In-Memory Ledger Benchmark</h1>
   <pre id="result">Loading fixture…</pre>
   <script type="module">
-    import { measure } from "./ledger.mjs";
+    import { benchmark } from "./benchmark.mjs";
 
     const output = document.querySelector("#result");
     const params = new URLSearchParams(location.search);
     const rows = Number(params.get("rows") ?? 10000);
     const samples = Number(params.get("samples") ?? 6);
-    const wasm = params.get("engine") === "wasm";
+    const engine = params.get("engine") ?? "js";
+    async function benchmarkInWorker() {
+      const worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
+      try {
+        return await new Promise((resolve, reject) => {
+          worker.onmessage = ({ data }) =>
+            data.error ? reject(new Error(data.error)) : resolve(data.result);
+          worker.onerror = (event) => reject(new Error(event.message));
+          worker.onmessageerror = () => reject(new Error("Could not read the worker result."));
+          worker.postMessage({ rows, samples });
+        });
+      } finally {
+        worker.terminate();
+      }
+    }
+
+    let frame;
+    let previousFrame = performance.now();
+    let maxFrameGapMs = 0;
+    let frames = 0;
+    function observeFrame() {
+      const now = performance.now();
+      maxFrameGapMs = Math.max(maxFrameGapMs, now - previousFrame);
+      previousFrame = now;
+      frames += 1;
+      frame = requestAnimationFrame(observeFrame);
+    }
     try {
       if (![10000, 100000, 500000].includes(rows)) throw new Error("Unsupported fixture size.");
       if (![2, 6].includes(samples)) throw new Error("Use two or six samples.");
-      const [response, expected, adapter] = await Promise.all([
-        fetch(`./${wasm ? "snapshot" : "transactions"}-${rows}.json`),
-        fetch(`./expected-${rows}.json`).then((file) => file.json()),
-        wasm ? import("./wasm.mjs").then((module) => module.prepare()) : undefined,
-      ]);
-      if (!response.ok) throw new Error(`Fixture request returned ${response.status}.`);
-      const json = await response.text();
-      const result = await measure(json, rows, expected, samples, adapter);
-      output.textContent = JSON.stringify(result, null, 2);
+      frame = requestAnimationFrame(observeFrame);
+      const result =
+        engine === "worker"
+          ? await benchmarkInWorker()
+          : await benchmark(rows, samples, engine === "wasm");
+      maxFrameGapMs = Math.max(maxFrameGapMs, performance.now() - previousFrame);
+      output.textContent = JSON.stringify({ ...result, frames, maxFrameGapMs }, null, 2);
       output.dataset.state = "done";
     } catch (error) {
       output.textContent = String(error);
       output.dataset.state = "error";
+    } finally {
+      cancelAnimationFrame(frame);
     }
   </script>
 </html>
