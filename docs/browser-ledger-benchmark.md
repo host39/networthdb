@@ -36,6 +36,68 @@ Start with a **provisional ceiling of 100,000 transactions** for browser-engine 
 
 The API integration test `ledger_reads_have_the_same_contract_on_server_and_device` in `apps/api/src/routes/tests_device.rs` checks the same ledger read behavior against both existing stores. Use its expectations for browser pagination, combined filters, literal search, and balance and summary calculations.
 
+## Rust Ledger in the Browser
+
+The read-only Wasm prototype takes a snapshot of the same transaction records as the Rust
+core. It shares summary bounds and result construction with the ledger service. Its
+snapshot supports paged reads, literal search, filters, summaries, and dated balances.
+Balances and monetary totals cross into JavaScript as decimal strings.
+
+The benchmark supplies only synthetic data. The prototype runs in memory and has no
+account loading, synchronization, encryption, or persistent browser storage. Its loading
+time includes parsing the production-shaped records and building the in-memory search
+data, after the fixture has downloaded and the Wasm module has loaded. The totals
+measurement runs the full account summary for each of the ten banks. The original
+JavaScript baseline instead parses compact tuple rows and adds bank totals in one pass.
+
+All 18 trials passed the fixture checks. Each row gives the median from three
+fresh Chromium launches on the host described above. Search and summaries use
+the second sample from each trial. Times are milliseconds and sizes are MiB.
+
+| Transactions | CPU rate | Fixture | Opening | Common search | Combined search | Ten summaries | Peak renderer |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 10,000 | 1× | 4.1 | 129 | 4.2 | 1.4 | 14 | 97 |
+| 10,000 | 4× | 4.1 | 499 | 20.4 | 1.6 | 21 | 95 |
+| 100,000 | 1× | 40.9 | 938 | 35.4 | 4.8 | 60 | 229 |
+| 100,000 | 4× | 40.9 | 3,099 | 49.3 | 13.6 | 115 | 227 |
+| 500,000 | 1× | 204.6 | 3,145 | 84.4 | 14.8 | 260 | 798 |
+| 500,000 | 4× | 204.6 | 25,363 | 318.8 | 163.2 | 4,128 | 797 |
+
+Keep 100,000 rows as the provisional development ceiling. Opening at that size
+took about 3.1 seconds with throttling, and renderer RSS peaked near 227 MiB.
+At 500,000 rows, opening took about 25 seconds with throttling and the renderer
+peaked near 800 MiB. Check the production data format and lower-memory devices
+before choosing a release limit.
+
+To try this engine, use Rust's `wasm32-unknown-unknown` target and
+`wasm-bindgen-cli` matching the version in [Cargo.toml](../Cargo.toml).
+From the repository root, run:
+
+```bash
+output="$(mktemp -d)"
+cp scripts/browser-benchmark/index.html scripts/browser-benchmark/*.mjs "$output"
+node scripts/browser-benchmark/snapshot.mjs "$output" 10000 100000
+CARGO_TARGET_DIR="$output/target" CARGO_PROFILE_RELEASE_STRIP=false \
+  cargo build --locked --release --target wasm32-unknown-unknown -p networthdb-browser-ledger
+wasm-bindgen --target web --out-dir "$output" \
+  "$output/target/wasm32-unknown-unknown/release/networthdb_browser_ledger.wasm"
+python3 -m http.server 47263 --bind 127.0.0.1 --directory "$output"
+```
+
+Open `http://127.0.0.1:47263/?engine=wasm&rows=10000` and
+`http://127.0.0.1:47263/?engine=wasm&rows=100000`. The trials check every result against
+the independent fixture expectations. Generated modules and data stay in the local
+output directory.
+
+To capture renderer memory and compare CPU rates, use the same Playwright configuration
+as the baseline and pass the fixture sizes as arguments:
+
+```bash
+PLAYWRIGHT_MODULE=/path/to/playwright/index.js \
+  node scripts/browser-benchmark/run.mjs \
+  'http://127.0.0.1:47263/?engine=wasm&samples=2' 10000 100000 > wasm-results.jsonl
+```
+
 ## Reproduce
 
 From the repository root, generate the fixtures and serve the benchmark locally.

@@ -10,7 +10,9 @@ use crate::domains::accounts::services::{AccountDirectory, AccountService};
 use crate::domains::ledger::entities::{
     Movement, Transaction, TransactionImport, TransactionInput,
 };
-use crate::domains::ledger::repositories::{LedgerChange, LedgerRepository, TransactionFilter};
+use crate::domains::ledger::repositories::{
+    AccountTotals, LedgerChange, LedgerRepository, TransactionFilter,
+};
 use crate::domains::ledger::services::csv::CsvRow;
 use crate::domains::rules::engine::RuleContext;
 use crate::domains::rules::repositories::RuleRepository;
@@ -32,6 +34,31 @@ pub struct RangeSummary {
     pub credit: i64,
     pub debit: i64,
     pub count: u64,
+}
+
+impl RangeSummary {
+    pub fn from_totals(
+        range: DateRange,
+        opening: i64,
+        closing: i64,
+        totals: AccountTotals,
+    ) -> Self {
+        Self {
+            range,
+            opening,
+            closing,
+            credit: totals.credit,
+            debit: totals.debit,
+            count: totals.count,
+        }
+    }
+
+    pub fn bounds(first: Option<Date>, today: Date) -> DateRange {
+        DateRange {
+            from: first.unwrap_or(today).min(today),
+            to: today,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -105,10 +132,7 @@ impl LedgerService {
             Some(range) => range,
             None => {
                 let first = self.ledger.first_date(user, Some(account)).await?;
-                DateRange {
-                    from: first.unwrap_or(today).min(today),
-                    to: today,
-                }
+                RangeSummary::bounds(first, today)
             }
         };
         let filter = TransactionFilter {
@@ -118,14 +142,12 @@ impl LedgerService {
         let opening = self.ledger.balances(user, day_before(range.from)).await?;
         let closing = self.ledger.balances(user, range.to).await?;
         let totals = self.ledger.totals(user, account, &filter).await?;
-        Ok(RangeSummary {
+        Ok(RangeSummary::from_totals(
             range,
-            opening: opening.get(&account).copied().unwrap_or(0),
-            closing: closing.get(&account).copied().unwrap_or(0),
-            credit: totals.credit,
-            debit: totals.debit,
-            count: totals.count,
-        })
+            opening.get(&account).copied().unwrap_or(0),
+            closing.get(&account).copied().unwrap_or(0),
+            totals,
+        ))
     }
 
     /// Adds one transaction of `account`. `None` when a rule deleted it.

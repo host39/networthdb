@@ -11,16 +11,18 @@
     const params = new URLSearchParams(location.search);
     const rows = Number(params.get("rows") ?? 10000);
     const samples = Number(params.get("samples") ?? 6);
+    const wasm = params.get("engine") === "wasm";
     try {
       if (![10000, 100000, 500000].includes(rows)) throw new Error("Unsupported fixture size.");
       if (![2, 6].includes(samples)) throw new Error("Use two or six samples.");
-      const [response, expected] = await Promise.all([
-        fetch(`./transactions-${rows}.json`),
+      const [response, expected, adapter] = await Promise.all([
+        fetch(`./${wasm ? "snapshot" : "transactions"}-${rows}.json`),
         fetch(`./expected-${rows}.json`).then((file) => file.json()),
+        wasm ? import("./wasm.mjs").then((module) => module.prepare()) : undefined,
       ]);
       if (!response.ok) throw new Error(`Fixture request returned ${response.status}.`);
       const json = await response.text();
-      const result = await measure(json, rows, expected, samples);
+      const result = await measure(json, rows, expected, samples, adapter);
       output.textContent = JSON.stringify(result, null, 2);
       output.dataset.state = "done";
     } catch (error) {

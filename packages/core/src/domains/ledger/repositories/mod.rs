@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use jiff::Timestamp;
 use jiff::civil::Date;
+use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::domains::ledger::entities::{Transaction, TransactionImport};
@@ -10,7 +11,8 @@ use crate::shared::dates::DateRange;
 use crate::shared::errors::DomainResult;
 use crate::shared::types::{PaginatedResult, PaginationOptions, UserId};
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct TransactionFilter {
     /// Either side of the transaction.
     pub account_id: Option<Uuid>,
