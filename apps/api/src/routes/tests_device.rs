@@ -513,7 +513,7 @@ async fn two_devices_share_an_encrypted_account() {
         .ok();
     second.reaches("on").await;
     wait_for(&first, &second, &owner).await;
-    assert_eq!(second.client.get(&file).await.bytes, PDF);
+    assert_eq!(statement_pdf(&second.client).await, PDF);
 
     // Without the server, the device still has everything.
     let everything = at_app(&owner, &second).everything().await;
