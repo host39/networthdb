@@ -163,10 +163,13 @@ async fn status(
     State(state): State<Encryption>,
     Caller(user): Caller,
 ) -> Result<Json<DetailsResponse<EncryptionStatus>>, HttpError> {
+    // Read the vault first so a newly created vault cannot be paired with the old
+    // opened row. Deleting the old vault removes that row in the same transaction.
+    let kid = state.kid(user).await?;
     let sealed = state.service.state(user).await?;
     Ok(Json(DetailsResponse {
         data: EncryptionStatus {
-            kid: state.kid(user).await?,
+            kid,
             phase: sealed.map(|sealed| match sealed.phase {
                 Phase::Sealing => EncryptionPhase::Sealing,
                 Phase::Sealed => EncryptionPhase::Sealed,
@@ -347,11 +350,11 @@ async fn seal(
     State(state): State<Encryption>,
     Caller(user): Caller,
 ) -> Result<Json<DetailsResponse<PlainSources>>, HttpError> {
+    // Wait for ongoing plaintext requests and serialize with vault deletion.
+    let _turn = state.turns.of(user).write_owned().await;
     if state.kid(user).await?.is_none() {
         return Err(refused(Refusal::Off).into());
     }
-    // From here on the gate refuses new requests. Those under way still end.
-    drop(state.turns.of(user).write().await);
     let sources = state.service.seal(user).await?;
     let sources = sources.iter().map(serde_json::to_value);
     let sources = sources
@@ -519,11 +522,17 @@ async fn disable(
     JsonBody(body): JsonBody<DisableVaultRequest>,
 ) -> Result<StatusCode, HttpError> {
     let owner = UserId::new(user.user_id.as_uuid());
-    state.service.check_disable(owner).await?;
-    state
-        .vault
-        .disable(&user, body.epoch, &body.proof, &body.retired_seal)
-        .await?;
-    state.service.forget(owner).await?;
+    // Once accepted, keep the turn even if the request or its deadline drops the handler.
+    tokio::spawn(async move {
+        let _turn = state.turns.of(owner).write_owned().await;
+        state.service.check_disable(owner).await?;
+        state
+            .vault
+            .disable(&user, body.epoch, &body.proof, &body.retired_seal)
+            .await?;
+        Ok::<(), HttpError>(())
+    })
+    .await
+    .map_err(|error| DomainError::internal("api.encryption.disable.failed", error))??;
     Ok(StatusCode::NO_CONTENT)
 }

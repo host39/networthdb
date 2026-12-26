@@ -124,10 +124,6 @@ impl EncryptionService {
         let state = self.state(user).await?;
         expect(state.is_none_or(|state| state.phase == Phase::Opened))
     }
-
-    pub async fn forget(&self, user: UserId) -> DomainResult<()> {
-        self.repository.forget(user).await
-    }
 }
 
 fn expect(is_done: bool) -> DomainResult<()> {
