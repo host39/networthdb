@@ -34,6 +34,8 @@ Memory is in MiB. The fixture size is the UTF-8 input to the opening measurement
 
 Start with a **provisional ceiling of 100,000 transactions** for browser-engine development. With throttling, opening took about 1.5 seconds and median warm searches stayed below half a second at that size. At 500,000, the unthrottled run needed about 2.9 seconds to open and the common search took about one second, with nearly twice the peak renderer RSS. Measure the shipped workload again before choosing the production limit.
 
+The API integration test `ledger_reads_have_the_same_contract_on_server_and_device` in `apps/api/src/routes/tests_device.rs` checks the same ledger read behavior against both existing stores. Use its expectations for browser pagination, combined filters, literal search, and balance and summary calculations.
+
 ## Reproduce
 
 From the repository root, generate the fixtures and serve the benchmark locally.

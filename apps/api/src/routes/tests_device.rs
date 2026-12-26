@@ -316,6 +316,89 @@ fn at_app(owner: &Owner, app: &App) -> Owner {
 
 #[tokio::test]
 #[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn ledger_reads_have_the_same_contract_on_server_and_device() {
+    let server = Server::start().await;
+    let owner = Owner::new(&server, "owner").await;
+    let category = owner.category("Eating", None).await;
+    let tag = owner
+        .client
+        .post("/api/v1/tags", json!({ "name": "trip" }))
+        .await
+        .ok();
+    let tag = id(&tag);
+    let mut meal = owner.payment("2024-06-02", 150, &owner.expense);
+    meal["description"] = json!("Lunch 100%");
+    meal["categoryId"] = json!(category);
+    meal["tagIds"] = json!([tag]);
+    let meal = owner.add(meal).await;
+
+    let mut other = owner.payment("2024-06-04", 200, &owner.expense);
+    other["description"] = json!("Lunch 100 trays");
+    owner.add(other).await;
+
+    let system = owner.client.get("/api/v1/accounts/system").await.ok();
+    let revenue = system["items"]
+        .as_array()
+        .expect("system accounts")
+        .iter()
+        .find(|account| account["accountType"] == "revenue")
+        .expect("revenue account");
+    owner
+        .add(json!({
+            "date": "2024-06-03",
+            "amount": 75,
+            "sourceAccountId": id(revenue),
+            "destinationAccountId": owner.bank,
+            "description": "Reimbursement",
+        }))
+        .await;
+
+    let ledger = format!("/api/v1/accounts/{}/transactions", owner.bank);
+    let combined = format!(
+        "{ledger}?from=2024-06-01&to=2024-06-30&word=LUNCH&counterpartAccountId={}\
+         &categoryId={category}&tagId={tag}&amountMin=150&amountMax=200",
+        owner.expense
+    );
+    let check = async |client: &Client| {
+        let page = client.get(&format!("{ledger}?limit=1&offset=1")).await.ok();
+        assert_eq!(page["total"], 3);
+        assert_eq!(page["items"][0]["description"], "Reimbursement");
+        for uri in [
+            combined.as_str(),
+            "/api/v1/transactions?word=LUNCH%20100%25",
+        ] {
+            let response = client.get(uri).await.ok();
+            assert_eq!(response["total"], 1, "{uri}");
+            assert_eq!(response["items"][0]["id"], meal["id"], "{uri}");
+        }
+        let summary = client
+            .get(&format!("{ledger}/summary?from=2024-06-02&to=2024-06-04"))
+            .await
+            .ok();
+        assert_eq!(
+            summary,
+            json!({
+                "from": "2024-06-02", "to": "2024-06-04", "opening": 0, "closing": -275,
+                "amountCredit": 75, "amountDebit": 350, "transactionCount": 3,
+            })
+        );
+        let balance = client
+            .get(&format!("{ledger}/balance?on=2024-06-03"))
+            .await
+            .ok();
+        assert_eq!(balance["balance"], -75);
+    };
+
+    check(&owner.client).await;
+    let app = App::install(&server, &owner.client).await;
+    app.turn_on().await;
+    app.reaches("on").await;
+    check(&app.client).await;
+    server.database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
 async fn two_devices_share_an_encrypted_account() {
     let server = Server::start().await;
     let (owner, before) = rich_owner(&server).await;
