@@ -17,7 +17,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 use crate::helpers::testing::{Client, Server};
-use crate::routes::tests::{Assistant, Owner, count, id};
+use crate::routes::tests::{Assistant, BACKUP_PASSWORD, Owner, count, export, id, restore};
 
 const PDF: &[u8] =
     include_bytes!("../../../../packages/statements/tests/fixtures/files/onecard.pdf");
@@ -314,6 +314,44 @@ fn at_app(owner: &Owner, app: &App) -> Owner {
     owner
 }
 
+async fn statement_pdf(client: &Client) -> Vec<u8> {
+    let accounts = client.get("/api/v1/accounts").await.ok();
+    let accounts = accounts["items"].as_array().expect("items").iter();
+    let mut card = accounts.filter(|account| account["accountType"] == "credit_card");
+    let card = id(card.next_back().expect("the card"));
+    let statements = format!("/api/v1/accounts/{card}/statements");
+    let overview = client.get(&statements).await.ok();
+    let file = format!("{statements}/{}/files/pdf", id(&overview["statements"][0]));
+    let response = client.get(&file).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+    response.bytes
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn an_encrypted_device_backup_restores_on_another_server() {
+    let source = Server::start().await;
+    let (owner, before) = rich_owner(&source).await;
+    let app = App::install(&source, &owner.client).await;
+    app.turn_on().await;
+    app.reaches("on").await;
+    assert_eq!(count(&source, "transactions").await, 0);
+    let archive = export(&app.client).await;
+
+    let destination = Server::start().await;
+    let client = destination.sign_up("recipient").await;
+    restore(&client, &archive, BACKUP_PASSWORD, false)
+        .await
+        .ok();
+    let mut restored = owner;
+    restored.client = client;
+    assert_eq!(restored.everything().await, before);
+    assert_eq!(statement_pdf(&restored.client).await, PDF);
+
+    destination.database.drop().await;
+    source.database.drop().await;
+}
+
 #[tokio::test]
 #[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
 async fn ledger_reads_have_the_same_contract_on_server_and_device() {
@@ -431,14 +469,7 @@ async fn two_devices_share_an_encrypted_account() {
     assert_eq!(there.everything().await, before);
 
     // The file comes from the server when somebody opens it.
-    let accounts = second.client.get("/api/v1/accounts").await.ok();
-    let accounts = accounts["items"].as_array().expect("items").iter();
-    let mut card = accounts.filter(|account| account["accountType"] == "credit_card");
-    let card = id(card.next_back().expect("the card"));
-    let statements = format!("/api/v1/accounts/{card}/statements");
-    let overview = second.client.get(&statements).await.ok();
-    let file = format!("{statements}/{}/files/pdf", id(&overview["statements"][0]));
-    assert_eq!(second.client.get(&file).await.bytes, PDF);
+    assert_eq!(statement_pdf(&second.client).await, PDF);
 
     // A change reaches the server sealed, and then the first device.
     second.client.post("/api/v1/tags", tag).await.ok();
