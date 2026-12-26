@@ -1010,7 +1010,7 @@ async fn statements_arrive_from_mail_once() {
     server.database.drop().await;
 }
 
-const BACKUP_PASSWORD: &str = "a long password";
+pub(super) const BACKUP_PASSWORD: &str = "a long password";
 
 const FORM: &str = "multipart/form-data; boundary=edge";
 const RESTORE: &str = "/api/v1/backup/restore";
@@ -1035,7 +1035,12 @@ async fn when_free(send: impl AsyncFn() -> TestResponse) -> TestResponse {
     }
 }
 
-async fn restore(client: &Client, file: &[u8], password: &str, replace: bool) -> TestResponse {
+pub(super) async fn restore(
+    client: &Client,
+    file: &[u8],
+    password: &str,
+    replace: bool,
+) -> TestResponse {
     let form = restore_form(file, password, replace);
     when_free(async || {
         let body = Body::from(form.clone());
