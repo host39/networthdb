@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8">
+  <title>In-Memory Ledger Benchmark</title>
+  <h1>In-Memory Ledger Benchmark</h1>
+  <pre id="result">Loading fixture…</pre>
+  <script type="module">
+    import { measure } from "./ledger.mjs";
+
+    const output = document.querySelector("#result");
+    const params = new URLSearchParams(location.search);
+    const rows = Number(params.get("rows") ?? 10000);
+    const samples = Number(params.get("samples") ?? 6);
+    try {
+      if (![10000, 100000, 500000].includes(rows)) throw new Error("Unsupported fixture size.");
+      if (![2, 6].includes(samples)) throw new Error("Use two or six samples.");
+      const [response, expected] = await Promise.all([
+        fetch(`./transactions-${rows}.json`),
+        fetch(`./expected-${rows}.json`).then((file) => file.json()),
+      ]);
+      if (!response.ok) throw new Error(`Fixture request returned ${response.status}.`);
+      const json = await response.text();
+      const result = await measure(json, rows, expected, samples);
+      output.textContent = JSON.stringify(result, null, 2);
+      output.dataset.state = "done";
+    } catch (error) {
+      output.textContent = String(error);
+      output.dataset.state = "error";
+    }
+  </script>
+</html>
