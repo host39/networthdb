@@ -17,12 +17,15 @@ Encryption is a switch for the whole account and off by default. It works in the
 | Rules | Titles, descriptions, conditions and actions | Readable | Encrypted |
 | Statements | Period, opening and closing balance, account | Readable | Encrypted |
 | Statement files | PDF, CSV, Excel or ZIP | Sealed by the server. Size and format are readable | Encrypted |
+| Mail attachments awaiting review | Filename, sender, sent date, suggested month, annual statement flag and attachment bytes | Sealed by the server | Kept in the encrypted local store of the app that fetched the mail |
 | Mail sources | Label | Readable | Encrypted |
 | Mail sources | Server, user name, password, folder | Sealed by the server | Encrypted |
 | Mail sync jobs | Account, times, counts, warnings and errors | Readable | Not on the server. An app reads the mail |
 | Settings | Choices of the apps | Readable | Encrypted |
 
 Transactions stay readable without encryption because the server searches them and adds them up.
+
+For mail fetched by the server, `statement_mail` stores each pending attachment's ID, owner and account IDs, file size and digest in readable columns. The digest identifies a file already in the account's review queue. An attachment enters the synced books only once it is imported as a statement. See [Statements From Mail](./adr/011-statements-from-mail.md).
 
 ## Fields That Are Never Encrypted
 
