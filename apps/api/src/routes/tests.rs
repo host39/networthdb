@@ -1677,6 +1677,95 @@ pub async fn count(server: &Server, table: &str) -> i64 {
 
 #[tokio::test]
 #[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn disconnecting_during_disable_allows_encryption_to_restart() {
+    const ENCRYPTION: &str = "/api/v1/encryption";
+    const SEAL: &str = "/api/v1/encryption/seal";
+    const DISABLE: &str = "/api/v1/encryption/disable";
+    const VAULT_AND_PHASE: &str =
+        "SELECT EXISTS (SELECT 1 FROM auth.vaults), (SELECT phase FROM sealed_accounts)";
+
+    let server = Server::start().await;
+    let pool = &server.database.pool;
+    let client = server.sign_up("owner").await;
+    let (keys, header) = create_vault(&client).await;
+    client.post(SEAL, json!({})).await.ok();
+    client.delete(SEAL).await.ok();
+    let body = keys.disable(&header, None).expect("disable");
+    let body = serde_json::to_value(body).expect("json");
+
+    // Pause just as the disable transaction removes its opened marker.
+    sqlx::raw_sql(
+        "CREATE FUNCTION pause_disable() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+           PERFORM pg_advisory_xact_lock(107);
+           RETURN OLD;
+         END;
+         $$;
+         CREATE TRIGGER pause_disable BEFORE DELETE ON sealed_accounts
+         FOR EACH ROW EXECUTE FUNCTION pause_disable()",
+    )
+    .execute(pool)
+    .await
+    .expect("install the barrier");
+    let mut barrier = pool.begin().await.expect("barrier transaction");
+    sqlx::query("SELECT pg_advisory_xact_lock(107)")
+        .execute(&mut *barrier)
+        .await
+        .expect("hold the barrier");
+    let caller = client.clone();
+    let request = tokio::spawn(async move { caller.post(DISABLE, body).await });
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory'
+                   AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                   AND classid = 0 AND objid = 107 AND objsubid = 1 AND NOT granted)",
+            )
+            .fetch_one(pool)
+            .await
+            .expect("observe the blocked delete");
+            if waiting {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("disable reaches the barrier");
+    let before_release: (bool, Option<String>) = sqlx::query_as(VAULT_AND_PHASE)
+        .fetch_one(pool)
+        .await
+        .expect("read both states together");
+    request.abort();
+    assert!(matches!(request.await, Err(error) if error.is_cancelled()));
+    barrier.commit().await.expect("let disable finish");
+
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let status = client.get(ENCRYPTION).await.ok();
+            if status["kid"].is_null() && status["phase"].is_null() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the disconnected request finishes disabling");
+    assert_eq!(before_release, (true, Some("opened".to_owned())));
+
+    create_vault(&client).await;
+    client.post(SEAL, json!({})).await.ok();
+    client
+        .post("/api/v1/encryption/seal/finish", json!({}))
+        .await
+        .ok();
+    let status = client.get(ENCRYPTION).await.ok();
+    assert_eq!(status["phase"], "sealed");
+    server.database.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
 async fn an_encrypted_account_leaves_no_plaintext() {
     const RECORDS: &str = "/api/v1/encryption/records";
     let unprocessable = StatusCode::UNPROCESSABLE_ENTITY;

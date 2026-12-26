@@ -398,10 +398,4 @@ impl SealedRepository for SqlxSealedRepository {
         }
         Ok(is_done)
     }
-
-    async fn forget(&self, user: UserId) -> DomainResult<()> {
-        let sql = "DELETE FROM sealed_accounts WHERE user_id = $1";
-        let forgotten = sqlx::query(sql).bind(user.uuid()).execute(&self.pool).await;
-        forgotten.map(|_| ()).map_err(failed(PHASE))
-    }
 }

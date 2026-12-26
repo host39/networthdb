@@ -52,7 +52,4 @@ pub trait SealedRepository: Send + Sync {
     async fn cancel_open(&self, user: UserId) -> DomainResult<bool>;
     /// Deletes the sealed records and files.
     async fn finish_open(&self, user: UserId) -> DomainResult<bool>;
-
-    /// Forgets that the account was encrypted.
-    async fn forget(&self, user: UserId) -> DomainResult<()>;
 }
