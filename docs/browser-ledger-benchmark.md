@@ -98,6 +98,23 @@ PLAYWRIGHT_MODULE=/path/to/playwright/index.js \
   'http://127.0.0.1:47263/?engine=wasm&samples=2' 10000 100000 > wasm-results.jsonl
 ```
 
+### Dedicated Worker
+
+Use `?engine=worker&samples=2` to run the same Wasm benchmark in a dedicated
+worker at any of the three fixture sizes. The worker fetches the synthetic
+snapshot, opens it, and runs the same independent result checks before sending
+back the timings. The page terminates the worker after completion or failure.
+
+Compare `maxFrameGapMs` and `frames` between the Wasm modes to see the effect
+on the page's animation frames during the whole run, including fixture loading.
+The operation timings still measure work in the context that owns the ledger.
+The driver applies CPU throttling to the page target. Use unthrottled trials
+when comparing the execution speed of the page and worker contexts.
+
+In a single 100,000-row Chromium comparison with 4× page throttling and two
+samples per operation, the longest frame gap was about 4,478 ms in the page and
+74 ms with the worker. This is a responsiveness sample for the synthetic workload.
+
 ## Reproduce
 
 From the repository root, generate the fixtures and serve the benchmark locally.
@@ -105,7 +122,7 @@ From the repository root, generate the fixtures and serve the benchmark locally.
 ```bash
 output="$(mktemp -d)"
 export OUTPUT="$output"
-cp scripts/browser-benchmark/index.html scripts/browser-benchmark/ledger.mjs "$output"
+cp scripts/browser-benchmark/index.html scripts/browser-benchmark/*.mjs "$output"
 
 node --input-type=module <<'JS'
 import { writeFileSync } from "node:fs";
