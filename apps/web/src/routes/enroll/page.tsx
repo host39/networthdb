@@ -4,14 +4,15 @@ import { PageTitle } from "@web/components/Layout/PageTitle";
 import { SignedOut } from "@web/components/Layout/SignedOut";
 import { TextField } from "@web/components/Ui/Controls";
 import { Failure } from "@web/components/Ui/Failure";
+import { forgetEnrollment, useEnrollment } from "@web/routes/enroll/landing";
 import path from "@web/routes/path";
 import { setSession } from "@web/session";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
-/** Where an administrator's link leads. The token is in the fragment, which no server sees. */
+/** Where an administrator's enrollment link leads. */
 export default function EnrollPage() {
-  const token = decodeURIComponent(window.location.hash.slice(1));
+  const token = useEnrollment();
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [busy, setBusy] = useState(false);
@@ -31,6 +32,7 @@ export default function EnrollPage() {
       setSession(null);
       // An account with a second step asks for it on the sign-in page.
       await signIn(username, password).catch(() => undefined);
+      forgetEnrollment();
       navigate(path.home, { replace: true });
     } catch (error) {
       setProblem(describe(error));
