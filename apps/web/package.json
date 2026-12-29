@@ -18,7 +18,7 @@
     "test": "rstest run && node --test pwa/worker.check.mjs"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-mono": "^6.0.1",
     "@fontsource/ibm-plex-sans": "^5.3.1",
     "@fontsource/source-serif-4": "^5.3.2",
     "@networthdb/contracts": "workspace:*",
