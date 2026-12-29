@@ -49,6 +49,29 @@ make dev-api        # starts Postgres, API only on :3000
 make dev-web        # web only on :4000
 ```
 
+### Upgrade an Existing Local PostgreSQL 18 Volume
+
+PostgreSQL 19 needs a fresh volume. If the local database has data you want to keep, stop the API and any other writers. In the PostgreSQL 18 checkout, using the same Compose project name as before, save a database dump and stop PostgreSQL.
+
+```bash
+networthdb_dump="$HOME/networthdb-pg18.dump"
+(umask 077; set -o noclobber; docker compose exec -T postgres \
+  pg_dump -U postgres -d networthdb -Fc > "$networthdb_dump") &&
+  docker compose stop postgres
+```
+
+After the dump succeeds, switch to the PostgreSQL 19 checkout. If the database uses custom roles, recreate them on the new server before restoring. Pick an unused Compose project name and use it for future local start commands.
+
+```bash
+export COMPOSE_PROJECT_NAME=networthdb-pg19
+docker compose up -d --wait postgres &&
+  docker compose exec -T postgres pg_restore -U postgres -d networthdb \
+    --exit-on-error --single-transaction < "$networthdb_dump" &&
+  make dev
+```
+
+Keep the API settings from the original checkout, including its RSAuth settings. Check that you can sign in and read existing financial records before making changes on PostgreSQL 19. If verification fails, stop the new API and database and restart the PostgreSQL 18 checkout with its original project name and volume. Keep the dump and the old volume until the upgrade is verified.
+
 ---
 
 ## Make Commands
