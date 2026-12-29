@@ -5,7 +5,7 @@ description: Review changes to NetworthDB statement ingestion, backups, native s
 
 # NetworthDB Security Review
 
-Start with the [DotMCP security review](https://github.com/atb00ker/dotmcp/blob/main/development/skills/security-check/SKILL.md). Follow the changed operation through the web or native entry point, the domain service, and the repository. Use made-up accounts, statements, and backups in regression tests.
+Start with the [security checklist](../security-check/SKILL.md). Follow the changed operation through the web or native entry point, the domain service, and the repository. Use made-up accounts, statements, and backups in regression tests.
 
 ## Trust and Recovery Checks
 
