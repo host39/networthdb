@@ -72,14 +72,14 @@ importers:
         specifier: ^6.0.1
         version: 6.0.1
       '@fontsource/source-serif-4':
-        specifier: ^5.3.2
-        version: 5.3.2
+        specifier: ^6.0.2
+        version: 6.0.2
       '@networthdb/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       '@rsauth/contracts':
         specifier: github:atb00ker/rsauth#464cad149e5474587b33d5fb9c17f8f2bb41eddb&path:packages/contracts
-        version: https://codeload.github.com/atb00ker/rsauth/tar.gz/464cad149e5474587b33d5fb9c17f8f2bb41eddb#path:packages/contracts(zod@4.6.7)
+        version: git+https://git@github.com:atb00ker/rsauth.git#464cad149e5474587b33d5fb9c17f8f2bb41eddb&path:packages/contracts(zod@4.6.7)
       '@serenity-kit/opaque':
         specifier: ^1.1.0
         version: 1.1.0
@@ -642,8 +642,8 @@ packages:
   '@fontsource/ibm-plex-sans@6.0.1':
     resolution: {integrity: sha512-wTPzf1m8ZlElMjLSAC3MC7pG/uc08PmPVh7GOzvPD7JnzCbquYXCs+UBBN5eFHd603awNg5doO+W9ketYUh6pQ==}
 
-  '@fontsource/source-serif-4@5.3.2':
-    resolution: {integrity: sha512-HA1ODuOAOy/gNDqPIqzFA9R6d0zmqtpHVBnhZzDBfvWVodYSy57CD0V5hHdduZ+67YV6w10tZqJ2ngrUAwuWKQ==}
+  '@fontsource/source-serif-4@6.0.2':
+    resolution: {integrity: sha512-HwTZsGKcDz1sfZpQdXyxc8CM1/HJ6m0O9IvUjsw7uSNe/q9Xmy9dCVS6VzPPeTDOf6xPdzk/BkL57fxlxuLOVw==}
 
   '@google-cloud/secret-manager@6.3.0':
     resolution: {integrity: sha512-TUuzu8CchbCd2cXd0pYJSXvDBsEVX3wpZu4iOpdLrXLbYbvCDKhdjDyOyC7vo14qQRE9J6Z0AL2hfX08H+fh3A==}
@@ -742,8 +742,8 @@ packages:
   '@protobufjs/utf8@1.1.2':
     resolution: {integrity: sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==}
 
-  '@rsauth/contracts@https://codeload.github.com/atb00ker/rsauth/tar.gz/464cad149e5474587b33d5fb9c17f8f2bb41eddb#path:packages/contracts':
-    resolution: {path: packages/contracts, tarball: https://codeload.github.com/atb00ker/rsauth/tar.gz/464cad149e5474587b33d5fb9c17f8f2bb41eddb}
+  '@rsauth/contracts@git+https://git@github.com:atb00ker/rsauth.git#464cad149e5474587b33d5fb9c17f8f2bb41eddb&path:packages/contracts':
+    resolution: {commit: 464cad149e5474587b33d5fb9c17f8f2bb41eddb, path: packages/contracts, repo: git@github.com:atb00ker/rsauth.git, type: git}
     version: 0.1.0
     peerDependencies:
       zod: ^4.0.0
@@ -4059,7 +4059,7 @@ snapshots:
 
   '@fontsource/ibm-plex-sans@6.0.1': {}
 
-  '@fontsource/source-serif-4@5.3.2': {}
+  '@fontsource/source-serif-4@6.0.2': {}
 
   '@google-cloud/secret-manager@6.3.0':
     dependencies:
@@ -4166,7 +4166,7 @@ snapshots:
 
   '@protobufjs/utf8@1.1.2': {}
 
-  '@rsauth/contracts@https://codeload.github.com/atb00ker/rsauth/tar.gz/464cad149e5474587b33d5fb9c17f8f2bb41eddb#path:packages/contracts(zod@4.6.7)':
+  '@rsauth/contracts@git+https://git@github.com:atb00ker/rsauth.git#464cad149e5474587b33d5fb9c17f8f2bb41eddb&path:packages/contracts(zod@4.6.7)':
     dependencies:
       zod: 4.6.7
 
