@@ -1,8 +1,7 @@
 import type { MailSource, SaveMailSourceRequest } from "@networthdb/contracts";
-import { useQuery } from "@tanstack/react-query";
-import { createSource, deleteSource, updateSource } from "@web/api/books";
+import { createSource, deleteSource, listSources, updateSource } from "@web/api/books";
 import { describe } from "@web/api/client";
-import { sourcesQuery, useWrite } from "@web/api/queries";
+import { useFetchWrite, useRead } from "@web/api/fetch-hooks";
 import { ConfirmDialog } from "@web/components/Ui/ConfirmDialog";
 import { Segmented, TextField } from "@web/components/Ui/Controls";
 import { Dialog } from "@web/components/Ui/Dialog";
@@ -13,10 +12,10 @@ import { LuPlus } from "react-icons/lu";
 
 /** Where statement mails are read from. */
 export function Sources() {
-  const sources = useQuery(sourcesQuery);
+  const sources = useRead({ key: "sources", load: listSources });
   const [editing, setEditing] = useState<MailSource | "new" | null>(null);
   const [removing, setRemoving] = useState<MailSource | null>(null);
-  const remove = useWrite(deleteSource, { quiet: true, done: "Source removed" });
+  const remove = useFetchWrite(deleteSource, { quiet: true, done: "Source removed" });
   return (
     <>
       <Loaded queries={[sources]}>
@@ -140,7 +139,7 @@ function read(form: ReturnType<typeof initial>): SaveMailSourceRequest {
 function SourceDialog({ source, onClose }: { source?: MailSource; onClose: () => void }) {
   const [form, setForm] = useState(() => initial(source));
   const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch });
-  const save = useWrite(
+  const save = useFetchWrite(
     (body: SaveMailSourceRequest) => (source ? updateSource(source.id, body) : createSource(body)),
     { quiet: true, done: "Source saved", after: onClose }
   );

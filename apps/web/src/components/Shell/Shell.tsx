@@ -1,8 +1,7 @@
 import type { UserResponse } from "@rsauth/contracts";
-import { useQuery } from "@tanstack/react-query";
 import { signOut } from "@web/api/auth";
 import { describe, hasCode } from "@web/api/client";
-import { accountsQuery, jobsQuery, meQuery } from "@web/api/queries";
+import { useAccounts, useJobs, useMe } from "@web/api/reads";
 import logo from "@web/assets/images/logo.svg";
 import { SearchDialog } from "@web/components/Search/SearchDialog";
 import { HelpDialog } from "@web/components/Shell/HelpDialog";
@@ -132,11 +131,8 @@ export function Shell({ children }: { children: ReactNode }) {
 /** What the phone's top bar shows: the page's or account's name, and the way back. */
 function usePhoneTitle(pathname: string): { title: string; back?: string } {
   const accountId = /^\/accounts\/([^/]+)/.exec(pathname)?.[1];
-  const { data: account } = useQuery({
-    ...accountsQuery,
-    enabled: accountId !== undefined,
-    select: (accounts) => accounts.find(({ id }) => id === accountId),
-  });
+  const { data: accounts } = useAccounts();
+  const account = accounts?.find(({ id }) => id === accountId);
   if (pathname === path.closedAccounts) return { title: "Closed Accounts", back: path.accounts };
   if (accountId) {
     return { title: account ? accountName(account) : "Account", back: path.accounts };
@@ -150,7 +146,7 @@ function usePhoneTitle(pathname: string): { title: string; back?: string } {
 function TopBar() {
   const { pathname } = useLocation();
   const { openSearch } = useShell();
-  const { data: user } = useQuery(meQuery);
+  const { data: user } = useMe();
   const { title, back } = usePhoneTitle(pathname);
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-surface pt-[env(safe-area-inset-top)]">
@@ -305,7 +301,7 @@ function MenuItems({ onChosen, phone }: { onChosen: () => void; phone?: boolean 
 }
 
 function JobsLink() {
-  const { data: jobs = [] } = useQuery(jobsQuery);
+  const { data: jobs = [] } = useJobs();
   const running = jobs.filter((job) => job.status === "queued" || job.status === "running").length;
   return (
     <Link to={path.jobs} className="btn btn-bare px-0" aria-label={`Jobs, ${running} Running`}>

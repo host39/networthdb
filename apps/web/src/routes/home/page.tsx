@@ -1,6 +1,7 @@
 import type { AccountListItem, Dashboard } from "@networthdb/contracts";
-import { useQuery } from "@tanstack/react-query";
-import { accountsQuery, dashboardQuery } from "@web/api/queries";
+import { getDashboard } from "@web/api/books";
+import { useRead } from "@web/api/fetch-hooks";
+import { useAccounts } from "@web/api/reads";
 import { PeriodPicker } from "@web/components/Forms/PeriodPicker";
 import { Empty, Loaded, Page } from "@web/components/Ui/Page";
 import { BalanceSheet } from "@web/routes/home/BalanceSheet";
@@ -17,12 +18,13 @@ import { Link } from "react-router-dom";
 export default function HomePage() {
   const { range, ready } = usePeriod();
   const { settings } = useSettings();
-  const dashboard = useQuery({
-    ...dashboardQuery(range),
+  const dashboard = useRead({
+    key: `dashboard:${JSON.stringify(range)}`,
+    load: (signal) => getDashboard(range, signal),
     enabled: ready,
-    placeholderData: (previous) => previous,
+    placeholderGroup: "dashboard",
   });
-  const accounts = useQuery(accountsQuery);
+  const accounts = useAccounts();
 
   return (
     <Page
@@ -40,14 +42,16 @@ export default function HomePage() {
     >
       <Loaded queries={[dashboard, accounts]}>
         {() => {
-          if (!dashboard.data || !accounts.data) return null;
-          if (accounts.data.length === 0) return <Welcome />;
+          const { data: totals } = dashboard;
+          const { data: listed } = accounts;
+          if (!totals || !listed) return null;
+          if (listed.length === 0) return <Welcome />;
           const shown = settings.home.filter((section) => section.shown);
           return (
             <div className="grid gap-x-12 gap-y-5 md:grid-cols-2 md:gap-y-7">
               {shown.map(({ id }) => (
                 <div key={id} className={`min-w-0 ${HALF.includes(id) ? "" : "md:col-span-2"}`}>
-                  {section(id, dashboard.data, accounts.data)}
+                  {section(id, totals, listed)}
                 </div>
               ))}
             </div>

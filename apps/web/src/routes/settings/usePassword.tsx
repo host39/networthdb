@@ -1,6 +1,6 @@
-import { useMutation } from "@tanstack/react-query";
 import { confirmPassword } from "@web/api/auth";
 import { describe } from "@web/api/client";
+import { useFetchWrite } from "@web/api/fetch-hooks";
 import { TextField } from "@web/components/Ui/Controls";
 import { Dialog } from "@web/components/Ui/Dialog";
 import { Failure } from "@web/components/Ui/Failure";
@@ -33,10 +33,10 @@ export function usePassword() {
 
 function PasswordQuestion({ onDone, onClose }: { onDone: () => void; onClose: () => void }) {
   const [password, setPassword] = useState("");
-  const check = useMutation({
-    meta: { quiet: true },
-    mutationFn: () => confirmPassword(password),
-    onSuccess: onDone,
+  const check = useFetchWrite(() => confirmPassword(password), {
+    quiet: true,
+    refresh: false,
+    after: onDone,
   });
   return (
     <Dialog

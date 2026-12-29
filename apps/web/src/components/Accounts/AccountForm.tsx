@@ -1,6 +1,5 @@
 import type { AccountDetails, AccountType, CreateAccountRequest } from "@networthdb/contracts";
-import { useQuery } from "@tanstack/react-query";
-import { banksQuery } from "@web/api/queries";
+import { useBanks } from "@web/api/reads";
 import { ChipsField, Field, SelectField, TextField } from "@web/components/Ui/Controls";
 import { bankName, hasStatements, OWN_TYPES, typeName, variantName } from "@web/utils/accounts";
 import { today } from "@web/utils/dates";
@@ -73,7 +72,7 @@ export function AccountForm({
   values: AccountFormValues;
   onChange: (values: AccountFormValues) => void;
 }) {
-  const { data: banks = [] } = useQuery(banksQuery);
+  const { data: banks = [] } = useBanks();
   const set = (patch: Partial<AccountFormValues>) => onChange({ ...values, ...patch });
   const card = values.accountType === "credit_card";
   // Of some banks, only the statements of accounts can be read.

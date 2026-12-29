@@ -25,7 +25,6 @@
     "@rsauth/contracts": "github:atb00ker/rsauth#464cad149e5474587b33d5fb9c17f8f2bb41eddb&path:packages/contracts",
     "@serenity-kit/opaque": "^1.1.0",
     "@tailwindcss/postcss": "^4.3.5",
-    "@tanstack/react-query": "^5.109.0",
     "@tauri-apps/api": "^2.13.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",

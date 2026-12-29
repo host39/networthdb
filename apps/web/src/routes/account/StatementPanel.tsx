@@ -6,7 +6,7 @@ import {
   statementFile,
 } from "@web/api/books";
 import { describe, saveFile } from "@web/api/client";
-import { useWrite } from "@web/api/queries";
+import { useFetchWrite } from "@web/api/fetch-hooks";
 import { ConfirmAnnualReplacement } from "@web/components/Accounts/ConfirmAnnualReplacement";
 import { ConfirmDialog } from "@web/components/Ui/ConfirmDialog";
 import { Failure } from "@web/components/Ui/Failure";
@@ -103,11 +103,11 @@ export function StatementPanel({
 function StatementActions({ accountId, statement }: { accountId: string; statement: Statement }) {
   const [confirmMonths, setConfirmMonths] = useState<string[]>();
   const [remove, setRemove] = useState<Statement>();
-  const again = useWrite(
+  const again = useFetchWrite(
     (months?: string[]) => reimportStatement(accountId, statement.id, months),
     { done: "Ledger imported again from the statement", quiet: true }
   );
-  const drop = useWrite((id: string) => deleteStatement(accountId, id), {
+  const drop = useFetchWrite((id: string) => deleteStatement(accountId, id), {
     done: "Statement deleted",
     quiet: true,
   });
@@ -296,7 +296,7 @@ function RemoveFile({
 }) {
   const [ask, setAsk] = useState(false);
   const [months, setMonths] = useState<string[]>();
-  const drop = useWrite(
+  const drop = useFetchWrite(
     (confirmed?: string[]) => deleteStatementFile(accountId, statementId, format, confirmed),
     { done: "Statement file deleted", quiet: true }
   );

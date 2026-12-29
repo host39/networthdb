@@ -13,8 +13,7 @@ rs.stubGlobal("localStorage", {
 
 const { me } = await import("@web/api/auth");
 const { send } = await import("@web/api/client");
-const { queryClient } = await import("@web/api/queries");
-const { getSession, setSession } = await import("@web/session");
+const { getSession, getSessionGeneration, setSession } = await import("@web/session");
 
 const first: Session = {
   token: "first-session",
@@ -39,19 +38,8 @@ const second: Session = {
   },
 };
 
-function loadedBooks(): void {
-  queryClient.setQueryData(["accounts"], [{ name: "First account" }]);
-  queryClient.setQueryData(["settings"], { accent: "teal" });
-}
-
-function expectEmpty(): void {
-  expect(queryClient.getQueryData(["accounts"])).toBeUndefined();
-  expect(queryClient.getQueryData(["settings"])).toBeUndefined();
-}
-
 beforeEach(() => {
   setSession(first);
-  loadedBooks();
 });
 afterEach(() => {
   setSession(null);
@@ -62,34 +50,36 @@ afterAll(() => {
 });
 
 describe("session changes", () => {
-  it("clears the first user's books on session expiry", async () => {
+  it("invalidates the current read scope on session expiry", async () => {
+    const generation = getSessionGeneration();
     rs.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       Response.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, { status: 401 })
     );
 
     await expect(send("/api/v1/accounts")).rejects.toMatchObject({ status: 401 });
     expect(getSession()).toBeNull();
-    expectEmpty();
+    expect(getSessionGeneration()).toBe(generation + 1);
     setSession(second);
-    expectEmpty();
+    expect(getSessionGeneration()).toBe(generation + 2);
   });
 
-  it("clears the first user's books on sign-out in another tab", () => {
+  it("invalidates the current read scope on sign-out in another tab", () => {
+    const generation = getSessionGeneration();
     stored.delete(KEY);
     browser.dispatchEvent(Object.assign(new Event("storage"), { key: KEY }));
 
     expect(getSession()).toBeNull();
-    expectEmpty();
+    expect(getSessionGeneration()).toBe(generation + 1);
     setSession(second);
-    expectEmpty();
+    expect(getSessionGeneration()).toBe(generation + 2);
   });
 
   it("keeps loaded data when the same user's profile changes", () => {
+    const generation = getSessionGeneration();
     setSession({ ...first, user: { ...first.user, displayName: "Changed" } });
 
     expect(getSession()?.user.displayName).toBe("Changed");
-    expect(queryClient.getQueryData(["accounts"])).toBeDefined();
-    expect(queryClient.getQueryData(["settings"])).toBeDefined();
+    expect(getSessionGeneration()).toBe(generation);
   });
 
   it("ignores a profile response from a session that already ended", async () => {
@@ -100,6 +90,5 @@ describe("session changes", () => {
 
     await me();
     expect(getSession()).toEqual(second);
-    expectEmpty();
   });
 });

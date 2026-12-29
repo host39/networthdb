@@ -1,6 +1,5 @@
 import type { AccountListItem, CardBenefit, CardCatalog } from "@networthdb/contracts";
-import { useQuery } from "@tanstack/react-query";
-import { accountsQuery, cardsQuery } from "@web/api/queries";
+import { useAccounts, useCards } from "@web/api/reads";
 import { Dialog } from "@web/components/Ui/Dialog";
 import { FilterChip } from "@web/components/Ui/FilterChip";
 import { Empty, Loaded, Page } from "@web/components/Ui/Page";
@@ -43,8 +42,8 @@ const researched = (card: CardCatalog) =>
   card.benefits.some((benefit) => benefit.status !== "unknown");
 
 export default function CardsPage() {
-  const cards = useQuery(cardsQuery);
-  const accounts = useQuery(accountsQuery);
+  const cards = useCards();
+  const accounts = useAccounts();
   const [parameters, setParameters] = useSearchParams();
   const [which, setWhich] = useState<Which>("yours_first");
   const [section, setSection] = useState("");

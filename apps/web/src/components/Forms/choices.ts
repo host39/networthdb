@@ -1,6 +1,5 @@
 import type { AccountType, Category } from "@networthdb/contracts";
-import { useQuery } from "@tanstack/react-query";
-import { accountsQuery, categoriesQuery, systemAccountsQuery, tagsQuery } from "@web/api/queries";
+import { useAccounts, useCategories, useSystemAccounts, useTags } from "@web/api/reads";
 import type { Option, OptionGroup } from "@web/components/Ui/Controls";
 import type { Choice } from "@web/components/Ui/FilterChip";
 import { accountName, OWN_TYPES, typeGroup } from "@web/utils/accounts";
@@ -24,10 +23,10 @@ const INCOME: AccountType[] = ["unknown", "revenue", "tumbler"];
 
 /** The lists that forms and filters choose from. */
 export function useChoices() {
-  const { data: accounts = [] } = useQuery(accountsQuery);
-  const { data: system = [] } = useQuery(systemAccountsQuery);
-  const { data: categories = [] } = useQuery(categoriesQuery);
-  const { data: tags = [] } = useQuery(tagsQuery);
+  const { data: accounts = [] } = useAccounts();
+  const { data: system = [] } = useSystemAccounts();
+  const { data: categories = [] } = useCategories();
+  const { data: tags = [] } = useTags();
 
   return useMemo(() => {
     const own: OptionGroup[] = OWN_TYPES.map((type) => ({

@@ -55,7 +55,7 @@ export function Loading({ label = "Loading" }: { label?: string }) {
 
 type Loadable = {
   data?: unknown;
-  error: Error | null;
+  error: unknown;
   isPending: boolean;
   refetch: () => unknown;
 };

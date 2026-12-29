@@ -1,9 +1,9 @@
 import type { EnrollmentResponse, UserResponse, UserRole } from "@rsauth/contracts";
-import { useQuery } from "@tanstack/react-query";
 import {
   approveUser,
   deleteUser,
   inviteUser,
+  listUsers,
   rejectUser,
   resetPassword,
   stepped,
@@ -11,7 +11,8 @@ import {
   updateUser,
 } from "@web/api/auth";
 import { describe } from "@web/api/client";
-import { meQuery, usersQuery, useWrite } from "@web/api/queries";
+import { useFetchWrite, useRead } from "@web/api/fetch-hooks";
+import { useMe } from "@web/api/reads";
 import { ConfirmDialog } from "@web/components/Ui/ConfirmDialog";
 import { SelectField, SwitchField, TextField } from "@web/components/Ui/Controls";
 import { CopyField } from "@web/components/Ui/CopyField";
@@ -37,7 +38,7 @@ function Status({ user }: { user: UserResponse }) {
 }
 
 export function Users() {
-  const users = useQuery(usersQuery);
+  const users = useRead({ key: "users", load: listUsers });
   const [editing, setEditing] = useState<UserResponse | "new" | null>(null);
   const [enrollment, setEnrollment] = useState<EnrollmentResponse | null>(null);
   const showLink = (created: EnrollmentResponse) => {
@@ -109,13 +110,13 @@ export function Users() {
 
 /** Changes to accounts need a recent second factor while the server has them on. */
 function useStepped() {
-  const { data: me } = useQuery(meQuery);
+  const { data: me } = useMe();
   const { ask, dialog } = useProof(me?.mfa?.factors ?? []);
   return { step: <T,>(change: () => Promise<T>) => stepped(ask, change), dialog };
 }
 
 /** Closing the question is no failure to show. */
-const reason = (error: Error | null) =>
+const reason = (error: unknown) =>
   error && !(error instanceof NotProven) ? describe(error) : undefined;
 
 function CreateUser({
@@ -128,10 +129,13 @@ function CreateUser({
   const [form, setForm] = useState({ username: "", displayName: "", role: "user" as UserRole });
   const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch });
   const { step, dialog } = useStepped();
-  const add = useWrite((input: Parameters<typeof inviteUser>[0]) => step(() => inviteUser(input)), {
-    quiet: true,
-    after: onCreated,
-  });
+  const add = useFetchWrite(
+    (input: Parameters<typeof inviteUser>[0]) => step(() => inviteUser(input)),
+    {
+      quiet: true,
+      after: onCreated,
+    }
+  );
   return (
     <Dialog
       title="Create User"
@@ -196,20 +200,26 @@ function EditUser({
   onLink: (created: EnrollmentResponse) => void;
   onClose: () => void;
 }) {
-  const { data: me } = useQuery(meQuery);
+  const { data: me } = useMe();
   const self = me?.id === user.id;
   const [role, setRole] = useState<UserRole>(user.role);
   const [name, setName] = useState(user.displayName);
   const [disabled, setDisabled] = useState(user.disabled);
   const [deleting, setDeleting] = useState(false);
   const { step, dialog } = useStepped();
-  const save = useWrite(
+  const save = useFetchWrite(
     () => step(() => updateUser(user.id, { role, disabled, displayName: name.trim() })),
     { quiet: true, done: "User saved", after: onClose }
   );
-  const act = useWrite((run: () => Promise<unknown>) => step(run), { quiet: true, after: onClose });
-  const link = useWrite(() => step(() => resetPassword(user.id)), { quiet: true, after: onLink });
-  const drop = useWrite(() => step(() => deleteUser(user.id)), {
+  const act = useFetchWrite((run: () => Promise<unknown>) => step(run), {
+    quiet: true,
+    after: onClose,
+  });
+  const link = useFetchWrite(() => step(() => resetPassword(user.id)), {
+    quiet: true,
+    after: onLink,
+  });
+  const drop = useFetchWrite(() => step(() => deleteUser(user.id)), {
     quiet: true,
     done: "User deleted",
   });

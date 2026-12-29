@@ -1,7 +1,7 @@
 import type { JobStatus, SyncJob } from "@networthdb/contracts";
-import { useQuery } from "@tanstack/react-query";
 import { cancelJob } from "@web/api/books";
-import { jobsQuery, useWrite } from "@web/api/queries";
+import { useFetchWrite } from "@web/api/fetch-hooks";
+import { useJobs } from "@web/api/reads";
 import { isActive } from "@web/components/Accounts/jobs";
 import { useChoices } from "@web/components/Forms/choices";
 import { FilterChip } from "@web/components/Ui/FilterChip";
@@ -43,11 +43,11 @@ const REPORT = [
 ] as const;
 
 export default function JobsPage() {
-  const jobs = useQuery(jobsQuery);
+  const jobs = useJobs();
   const { name } = useChoices();
   const [status, setStatus] = useState<JobStatus | "">("");
   const [picked, setPicked] = useState<string>();
-  const cancel = useWrite(
+  const cancel = useFetchWrite(
     async (ids: string[]) => {
       for (const id of ids) await cancelJob(id);
     },

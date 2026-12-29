@@ -1,6 +1,5 @@
 import type { AccountListItem } from "@networthdb/contracts";
-import { useQuery } from "@tanstack/react-query";
-import { accountsQuery } from "@web/api/queries";
+import { useAccounts } from "@web/api/reads";
 import { Empty, Loaded, Page } from "@web/components/Ui/Page";
 import path, { accountDetailsPath, accountPath, statementsPath } from "@web/routes/path";
 import { accountName, bankName, hasStatements, typeName } from "@web/utils/accounts";
@@ -25,7 +24,7 @@ export function AccountPage({
   children: (account: AccountListItem) => ReactNode;
 }) {
   const { accountId } = useParams();
-  const accounts = useQuery(accountsQuery);
+  const accounts = useAccounts();
   const account = accounts.data?.find(({ id }) => id === accountId);
   if (!account) {
     return (

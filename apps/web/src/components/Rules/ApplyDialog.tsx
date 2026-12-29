@@ -1,8 +1,8 @@
 import type { ApplyReport } from "@networthdb/contracts";
-import { useQuery } from "@tanstack/react-query";
 import { applyRules, type RuleScope } from "@web/api/books";
 import { describe } from "@web/api/client";
-import { rulesQuery, useWrite } from "@web/api/queries";
+import { useFetchWrite } from "@web/api/fetch-hooks";
+import { useRules } from "@web/api/reads";
 import { CategoryFields } from "@web/components/Forms/CategoryFields";
 import { useChoices } from "@web/components/Forms/choices";
 import { SelectField, SwitchField, TextField } from "@web/components/Ui/Controls";
@@ -46,7 +46,7 @@ export function ApplyDialog({
   onClose: () => void;
 }) {
   const choices = useChoices();
-  const { data: groups = [] } = useQuery({ ...rulesQuery, enabled: !scope });
+  const { data: groups = [] } = useRules();
   const active = groups.filter(({ group }) => group.active);
   const [groupId, setGroupId] = useState(ALL);
   const [filter, setFilter] = useState<Filter>({
@@ -61,7 +61,7 @@ export function ApplyDialog({
   const [dryRun, setDryRun] = useState(true);
   const set = (patch: Partial<Filter>) => setFilter({ ...filter, ...patch });
 
-  const run = useWrite(
+  const run = useFetchWrite(
     async () => {
       const picked = groupId === ALL ? active.map(({ group }) => group.id) : [groupId];
       const scopes: RuleScope[] = scope ? [scope] : picked.map((id) => ({ kind: "group", id }));

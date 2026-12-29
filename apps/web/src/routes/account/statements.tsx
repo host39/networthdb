@@ -1,9 +1,7 @@
 import type { AccountListItem, StatementOverview } from "@networthdb/contracts";
-import { useQuery } from "@tanstack/react-query";
-import { statementsQuery } from "@web/api/queries";
 import { useAccountJobs, useSync } from "@web/components/Accounts/jobs";
 import { PendingMail } from "@web/components/Accounts/PendingMail";
-import { StatusPill } from "@web/components/Accounts/StatementStatus";
+import { StatusPill, useStatementOverview } from "@web/components/Accounts/StatementStatus";
 import { UploadDialog } from "@web/components/Accounts/UploadDialog";
 import { Loaded } from "@web/components/Ui/Page";
 import { AccountPage } from "@web/routes/account/AccountPage";
@@ -112,7 +110,7 @@ function Statements({
   account: AccountListItem;
   onUpload: (period: string) => void;
 }) {
-  const overview = useQuery(statementsQuery(account.id));
+  const overview = useStatementOverview(account.id);
   const job = useAccountJobs().get(account.id);
   const [picked, setPicked] = useState<string>();
   return (
@@ -134,7 +132,7 @@ function Statements({
         return (
           <>
             <Coverage overview={overview.data} months={inside}>
-              <StatusPill accountId={account.id} job={job} />
+              <StatusPill overview={overview.data} job={job} />
             </Coverage>
             <PendingMail accountId={account.id} job={job} />
             <div className="grid items-start gap-3 md:gap-3.5 lg:grid-cols-[1fr_270px]">

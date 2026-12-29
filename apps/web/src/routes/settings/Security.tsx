@@ -1,5 +1,4 @@
 import type { MfaSummaryResponse, SessionResponse } from "@rsauth/contracts";
-import { useQuery } from "@tanstack/react-query";
 import {
   addKey,
   beginTotp,
@@ -9,6 +8,8 @@ import {
   endOtherSessions,
   endSession,
   keysSupported,
+  listKeys,
+  listSessions,
   newRecoveryCodes,
   proven,
   removeKey,
@@ -17,7 +18,8 @@ import {
 } from "@web/api/auth";
 import { describe } from "@web/api/client";
 import { addWay } from "@web/api/encryption";
-import { encryptionQuery, keysQuery, meQuery, sessionsQuery, useWrite } from "@web/api/queries";
+import { useFetchWrite, useRead } from "@web/api/fetch-hooks";
+import { useEncryption, useMe } from "@web/api/reads";
 import { TotpSecret } from "@web/components/Forms/TotpSecret";
 import { TextField } from "@web/components/Ui/Controls";
 import { Dialog } from "@web/components/Ui/Dialog";
@@ -32,7 +34,7 @@ import { type ReactNode, useState } from "react";
 import { LuKeyRound, LuPlus, LuSmartphone } from "react-icons/lu";
 
 export function Security() {
-  const user = useQuery(meQuery);
+  const user = useMe();
   return (
     <>
       <Password />
@@ -71,13 +73,13 @@ function PasswordDialog({ onClose }: { onClose: () => void }) {
   const [form, setForm] = useState({ current: "", next: "", again: "" });
   const [problem, setProblem] = useState<string>();
   const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch });
-  const { data: encryption } = useQuery(encryptionQuery);
+  const { data: encryption } = useEncryption();
   const change = async () => {
     const key = await changePassword(form.current, form.next);
     // The old password unlocked the encrypted account too.
     if (encryption?.ways.some(({ kind }) => kind === "password")) await addWay("password", key);
   };
-  const save = useWrite(change, {
+  const save = useFetchWrite(change, {
     quiet: true,
     done: "Password changed",
     after: onClose,
@@ -145,18 +147,22 @@ function SecondFactors({ mfa }: { mfa: MfaSummaryResponse }) {
   const sure = <T,>(add: () => Promise<T>) => stepped(ask, () => confirmed(password.confirm, add));
   const [opened, setOpened] = useState<"app" | "key" | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
-  const keys = useQuery({ ...keysQuery, enabled: mfa.factors.includes("webauthn") });
+  const keys = useRead({ key: "keys", load: listKeys, enabled: mfa.factors.includes("webauthn") });
   const app = mfa.factors.includes("totp");
 
-  const change = useWrite((run: () => Promise<unknown>) => run(), { quiet: true });
-  /** Shows the failure as a toast, unless the person only closed the question. */
-  const run = (work: () => Promise<unknown>, done: string) =>
-    change.mutate(work, {
-      onSuccess: () => toast(done),
-      onError: (error) => {
-        if (!(error instanceof NotProven)) toast(describe(error), "bad");
+  const change = useFetchWrite(
+    ({ work }: { work: () => Promise<unknown>; done?: string }) => work(),
+    {
+      quiet: true,
+      after: (_, { done }) => {
+        if (done) toast(done);
       },
-    });
+      onError: (error, { done }) => {
+        if (done && !(error instanceof NotProven)) toast(describe(error), "bad");
+      },
+    }
+  );
+  const run = (work: () => Promise<unknown>, done: string) => change.mutate({ work, done });
   const makeCodes = () =>
     run(
       async () => setCodes(await proven(ask, (proof) => newRecoveryCodes(proof))),
@@ -237,7 +243,7 @@ function SecondFactors({ mfa }: { mfa: MfaSummaryResponse }) {
           label="Name of the Key"
           value="Security Key"
           onSave={async (label) => {
-            await change.mutateAsync(() => sure(() => addKey(label)));
+            await change.mutateAsync({ work: () => sure(() => addKey(label)) });
             toast("Security key added");
           }}
           onClose={() => setOpened(null)}
@@ -257,15 +263,15 @@ function AppDialog({
   run: <T>(change: () => Promise<T>) => Promise<T>;
   onClose: () => void;
 }) {
-  const secret = useQuery({
-    queryKey: ["new-authenticator"],
-    queryFn: () => run(() => beginTotp()),
+  const secret = useRead({
+    key: "new-authenticator",
+    load: () => run(() => beginTotp()),
+    refreshOnWrite: false,
     staleTime: Number.POSITIVE_INFINITY,
-    gcTime: 0,
     retry: false,
   });
   const [code, setCode] = useState("");
-  const confirm = useWrite(() => run(() => confirmTotp(code)), {
+  const confirm = useFetchWrite(() => run(() => confirmTotp(code)), {
     quiet: true,
     done: "Authenticator app added",
     after: onClose,
@@ -344,9 +350,9 @@ function CodesDialog({ codes, onClose }: { codes: string[]; onClose: () => void 
 }
 
 function Sessions() {
-  const sessions = useQuery(sessionsQuery);
-  const end = useWrite(endSession, { done: "Signed out there" });
-  const endOthers = useWrite(() => endOtherSessions(), { done: "Other devices signed out" });
+  const sessions = useRead({ key: "sessions", load: listSessions });
+  const end = useFetchWrite(endSession, { done: "Signed out there" });
+  const endOthers = useFetchWrite(() => endOtherSessions(), { done: "Other devices signed out" });
   const items = sessions.data?.items ?? [];
   return (
     <Panel title="Signed-In Devices">

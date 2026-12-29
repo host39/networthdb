@@ -1,5 +1,4 @@
 import type { DeviceEncryption, UnlockWay } from "@networthdb/contracts";
-import { useQuery } from "@tanstack/react-query";
 import { confirmPassword, stepped } from "@web/api/auth";
 import { describe } from "@web/api/client";
 import {
@@ -12,7 +11,8 @@ import {
   turnOff,
   turnOn,
 } from "@web/api/encryption";
-import { encryptionQuery, meQuery, useWrite } from "@web/api/queries";
+import { useFetchWrite, useRead } from "@web/api/fetch-hooks";
+import { useEncryption, useMe } from "@web/api/reads";
 import { ConfirmDialog } from "@web/components/Ui/ConfirmDialog";
 import { SwitchField, TextField } from "@web/components/Ui/Controls";
 import { CopyField } from "@web/components/Ui/CopyField";
@@ -27,8 +27,8 @@ import { LuKeyRound } from "react-icons/lu";
 type Opened = "on" | "off" | "replace" | "password" | "passphrase" | "recovery" | UnlockWay | null;
 
 export function Encryption() {
-  const encryption = useQuery(encryptionQuery);
-  const user = useQuery(meQuery);
+  const encryption = useEncryption();
+  const user = useMe();
   const { ask, dialog } = useProof(user.data?.mfa?.factors ?? []);
   const [opened, setOpened] = useState<Opened>(null);
   const run = <T,>(change: () => Promise<T>) => stepped(ask, change);
@@ -181,11 +181,11 @@ function problemOf(error: unknown): string | undefined {
 
 /** A new recovery key, which only counts once the person has it somewhere else. */
 function useRecoveryKey() {
-  const made = useQuery({
-    queryKey: ["new-recovery-key"],
-    queryFn: newRecoveryKey,
+  const made = useRead({
+    key: "new-recovery-key",
+    load: newRecoveryKey,
+    refreshOnWrite: false,
     staleTime: Number.POSITIVE_INFINITY,
-    gcTime: 0,
   });
   const [end, setEnd] = useState("");
   const key = made.data;
@@ -226,7 +226,7 @@ function KeyDialog({
   const [password, setPassword] = useState("");
   const [passphrase, setPassphrase] = useState("");
   const [accepted, setAccepted] = useState(false);
-  const save = useWrite(
+  const save = useFetchWrite(
     async () => {
       const body = {
         recoveryKey: recovery.key ?? "",
@@ -297,7 +297,7 @@ function KeyDialog({
 
 function RecoveryDialog({ run, onClose }: { run: Run; onClose: () => void }) {
   const recovery = useRecoveryKey();
-  const save = useWrite(() => run(() => addWay("recovery_key", recovery.key ?? "")), {
+  const save = useFetchWrite(() => run(() => addWay("recovery_key", recovery.key ?? "")), {
     quiet: true,
     done: "Recovery key replaced",
     after: onClose,
@@ -338,7 +338,7 @@ function SecretDialog({
 }) {
   const [secret, setSecret] = useState("");
   const isPassword = kind === "password";
-  const save = useWrite(
+  const save = useFetchWrite(
     async () => {
       const value = isPassword ? await confirmPassword(secret) : secret;
       await run(() => addWay(kind, value));

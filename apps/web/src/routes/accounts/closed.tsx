@@ -1,7 +1,8 @@
 import type { AccountListItem, AccountType } from "@networthdb/contracts";
-import { useQuery } from "@tanstack/react-query";
 import { updateAccount } from "@web/api/books";
-import { accountsQuery, statementsQuery, useWrite } from "@web/api/queries";
+import { useFetchWrite } from "@web/api/fetch-hooks";
+import { useAccounts } from "@web/api/reads";
+import { useStatementOverview } from "@web/components/Accounts/StatementStatus";
 import { ConfirmDialog } from "@web/components/Ui/ConfirmDialog";
 import { Empty, Loaded, Page } from "@web/components/Ui/Page";
 import { AccountFilters, groupAccounts } from "@web/routes/accounts/page";
@@ -14,12 +15,12 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 export default function ClosedAccountsPage() {
-  const accounts = useQuery(accountsQuery);
+  const accounts = useAccounts();
   const [type, setType] = useState<AccountType | "">("");
   const [word, setWord] = useState("");
   const [sort, setSort] = useState<"balance" | "name">("balance");
   const [reopening, setReopening] = useState<AccountListItem | null>(null);
-  const reopen = useWrite((id: string) => updateAccount(id, { closingDate: null }), {
+  const reopen = useFetchWrite((id: string) => updateAccount(id, { closingDate: null }), {
     quiet: true,
     done: "Account reopened",
   });
@@ -123,10 +124,7 @@ function ClosedItem({ account, onReopen }: ClosedProps) {
 }
 
 function ClosedRow({ account, onReopen }: ClosedProps) {
-  const { data: overview } = useQuery({
-    ...statementsQuery(account.id),
-    enabled: hasStatements(account.accountType),
-  });
+  const { data: overview } = useStatementOverview(account.id, hasStatements(account.accountType));
   const statements = overview?.statements.length ?? 0;
   return (
     <tr>

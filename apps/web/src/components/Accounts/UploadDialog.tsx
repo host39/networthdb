@@ -1,8 +1,8 @@
 import type { UploadOutcome } from "@networthdb/contracts";
-import { useQuery } from "@tanstack/react-query";
 import { uploadStatement } from "@web/api/books";
 import { describe } from "@web/api/client";
-import { accountsQuery, useWrite } from "@web/api/queries";
+import { useFetchWrite } from "@web/api/fetch-hooks";
+import { useAccounts } from "@web/api/reads";
 import { ConfirmAnnualReplacement } from "@web/components/Accounts/ConfirmAnnualReplacement";
 import { FileDrop } from "@web/components/Forms/FileDrop";
 import { SelectField, TextField } from "@web/components/Ui/Controls";
@@ -26,7 +26,7 @@ export function UploadDialog({
   period?: string;
   onClose: () => void;
 }) {
-  const { data: accounts = [] } = useQuery(accountsQuery);
+  const { data: accounts = [] } = useAccounts();
   const [accountId, setAccountId] = useState(given);
   const [file, setFile] = useState<File | null>(null);
   const [period, setPeriod] = useState(givenPeriod);
@@ -34,8 +34,11 @@ export function UploadDialog({
   const [closing, setClosing] = useState("");
   const [outcomes, setOutcomes] = useState<UploadOutcome[] | null>(null);
   const [problem, setProblem] = useState<string>();
-  const [confirmMonths, setConfirmMonths] = useState<string[]>();
-  const upload = useWrite(uploadFor(accountId), { quiet: true, after: setOutcomes });
+  const [replacement, setReplacement] = useState<{
+    input: Parameters<ReturnType<typeof uploadFor>>[0];
+    months: string[];
+  }>();
+  const upload = useFetchWrite(uploadFor(accountId), { quiet: true, after: setOutcomes });
 
   const submit = () => {
     if (!accountId) return setProblem("Choose an account.");
@@ -45,29 +48,29 @@ export function UploadDialog({
       return setProblem("Enter balances as numbers.");
     }
     setProblem(undefined);
-    void upload
-      .mutateAsync({ file, period: period.trim() || undefined, openingBalance, closingBalance })
-      .catch((error: unknown) => setConfirmMonths(emptyMonths(error)));
+    const input = { file, period: period.trim() || undefined, openingBalance, closingBalance };
+    void upload.mutateAsync(input).catch((error: unknown) => {
+      const months = emptyMonths(error);
+      setReplacement(months ? { input, months } : undefined);
+    });
   };
 
   if (outcomes) return <Outcomes outcomes={outcomes} onClose={onClose} />;
-  if (confirmMonths && upload.variables) {
-    const input = upload.variables;
+  if (replacement) {
+    const { input, months } = replacement;
     return (
       <ConfirmAnnualReplacement
-        key={confirmMonths.join(",")}
-        months={confirmMonths}
+        key={months.join(",")}
+        months={months}
         onConfirm={() =>
-          upload
-            .mutateAsync({ ...input, replaceEmptyMonths: confirmMonths })
-            .catch((error: unknown) => {
-              const months = emptyMonths(error);
-              if (months) setConfirmMonths(months);
-              throw error;
-            })
+          upload.mutateAsync({ ...input, replaceEmptyMonths: months }).catch((error: unknown) => {
+            const months = emptyMonths(error);
+            if (months) setReplacement({ input, months });
+            throw error;
+          })
         }
         onClose={() => {
-          setConfirmMonths(undefined);
+          setReplacement(undefined);
           upload.reset();
         }}
       />

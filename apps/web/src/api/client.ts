@@ -2,7 +2,7 @@ import { type ErrorResponse, errorResponseSchema, REQUEST_ID_HEADER } from "@net
 import { API_URL } from "@web/config";
 import { log } from "@web/logging";
 import { isNative, nativeFetch, nativeSave } from "@web/native";
-import { getSession, setSession } from "@web/session";
+import { getSession, getSessionGeneration, setSession } from "@web/session";
 import type { z } from "zod";
 
 export class ApiError extends Error {
@@ -40,6 +40,7 @@ type Options = {
   query?: Query;
   body?: unknown;
   form?: FormData;
+  signal?: AbortSignal;
   /** For calls outside the current session. */
   token?: string;
 };
@@ -67,6 +68,9 @@ async function failure(path: string, response: Response): Promise<ApiError> {
 }
 
 export async function send(path: string, options: Options = {}): Promise<Response> {
+  const { signal } = options;
+  signal?.throwIfAborted();
+  const generation = getSessionGeneration();
   const token = options.token ?? getSession()?.token;
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -79,11 +83,19 @@ export async function send(path: string, options: Options = {}): Promise<Respons
   };
   const response = await (isNative()
     ? nativeFetch(target, init)
-    : fetch(`${API_URL}${target}`, init));
+    : fetch(`${API_URL}${target}`, { ...init, signal }));
+  // The native bridge may still return after the caller abandons a read.
+  signal?.throwIfAborted();
   if (response.ok) return response;
   const error = await failure(path, response);
+  signal?.throwIfAborted();
   // The session ended: back to the sign-in page.
-  if (error.status === 401 && error.code === "UNAUTHORIZED" && token === getSession()?.token) {
+  if (
+    error.status === 401 &&
+    error.code === "UNAUTHORIZED" &&
+    generation === getSessionGeneration() &&
+    token === getSession()?.token
+  ) {
     setSession(null);
   }
   throw error;

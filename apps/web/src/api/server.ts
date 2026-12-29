@@ -4,8 +4,8 @@ import { API_URL } from "@web/config";
 import { isNative } from "@web/native";
 
 /** What the Linux and Android apps say about themselves. */
-export async function deviceStatus() {
-  return (await request(detailsResponseSchema(deviceStatusSchema), "/device")).data;
+export async function deviceStatus(signal?: AbortSignal) {
+  return (await request(detailsResponseSchema(deviceStatusSchema), "/device", { signal })).data;
 }
 
 /**

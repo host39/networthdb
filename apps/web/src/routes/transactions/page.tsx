@@ -1,5 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
-import { systemAccountsQuery } from "@web/api/queries";
+import { useSystemAccounts } from "@web/api/reads";
 import { PeriodPicker } from "@web/components/Forms/PeriodPicker";
 import { useLedgerFilters } from "@web/components/Transactions/filters";
 import { Ledger } from "@web/components/Transactions/Ledger";
@@ -12,7 +11,7 @@ import { useEffect } from "react";
 export default function TransactionsPage() {
   const { range, ready } = usePeriod();
   const { filters, change } = useLedgerFilters();
-  const { data: system } = useQuery(systemAccountsQuery);
+  const { data: system } = useSystemAccounts();
   const unknown = system?.find((account) => account.accountType === "unknown")?.id;
   const reviewsUnknown = filters.show === "unknown";
   useEffect(() => {

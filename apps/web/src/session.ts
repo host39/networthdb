@@ -20,12 +20,12 @@ function read(): Session | null {
 }
 
 let current = read();
+let generation = 0;
 const listeners = new Set<() => void>();
-const userChanges = new Set<() => void>();
 
 function replace(session: Session | null): void {
-  if (current?.user.id !== session?.user.id) {
-    for (const listener of userChanges) listener();
+  if (current?.token !== session?.token || current?.user.id !== session?.user.id) {
+    generation += 1;
   }
   current = session;
   for (const listener of listeners) listener();
@@ -41,15 +41,14 @@ export function getSession(): Session | null {
   return current;
 }
 
+export function getSessionGeneration(): number {
+  return generation;
+}
+
 export function setSession(session: Session | null): void {
   if (session) localStorage.setItem(KEY, JSON.stringify(session));
   else localStorage.removeItem(KEY);
   replace(session);
-}
-
-/** Reset account-specific state before subscribers see the new session. */
-export function beforeUserChange(listener: () => void): void {
-  userChanges.add(listener);
 }
 
 function subscribe(listener: () => void): () => void {
@@ -59,4 +58,8 @@ function subscribe(listener: () => void): () => void {
 
 export function useSession(): Session | null {
   return useSyncExternalStore(subscribe, getSession);
+}
+
+export function useSessionGeneration(): number {
+  return useSyncExternalStore(subscribe, getSessionGeneration);
 }

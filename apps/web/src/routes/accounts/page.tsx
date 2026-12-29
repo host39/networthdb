@@ -1,9 +1,12 @@
-import type { AccountListItem, AccountType } from "@networthdb/contracts";
-import { useQuery } from "@tanstack/react-query";
-import { accountsQuery } from "@web/api/queries";
+import type { AccountListItem, AccountType, SyncJob } from "@networthdb/contracts";
+import { useAccounts } from "@web/api/reads";
 import { AddAccountDialog } from "@web/components/Accounts/AddAccountDialog";
 import { useAccountJobs, useSync } from "@web/components/Accounts/jobs";
-import { StatementStrip, StatusPill } from "@web/components/Accounts/StatementStatus";
+import {
+  StatementStrip,
+  StatusPill,
+  useStatementOverview,
+} from "@web/components/Accounts/StatementStatus";
 import { UploadDialog } from "@web/components/Accounts/UploadDialog";
 import { TransactionDialog } from "@web/components/Transactions/TransactionDialog";
 import { FilterSearch } from "@web/components/Ui/Controls";
@@ -105,7 +108,7 @@ export function AccountFilters({
 type Opened = { kind: "upload" } | { kind: "transaction"; accountId: string };
 
 export default function AccountsPage() {
-  const accounts = useQuery(accountsQuery);
+  const accounts = useAccounts();
   const [type, setType] = useState<AccountType | "">("");
   const [word, setWord] = useState("");
   const [sort, setSort] = useState<Sort>("balance");
@@ -241,14 +244,7 @@ function AccountGroup({
               </td>
               <td className="mono">{maskedNumber(account.accountNumber)}</td>
               {hasStatements(type) ? (
-                <>
-                  <td>
-                    <StatusPill accountId={account.id} job={jobs.get(account.id)} />
-                  </td>
-                  <td>
-                    <StatementStrip accountId={account.id} />
-                  </td>
-                </>
+                <StatementCells accountId={account.id} job={jobs.get(account.id)} />
               ) : (
                 <>
                   <td>
@@ -319,5 +315,19 @@ function Balance({ amount, className = "" }: { amount: number; className?: strin
     >
       {money(amount)}
     </span>
+  );
+}
+
+function StatementCells({ accountId, job }: { accountId: string; job?: SyncJob }) {
+  const { data: overview } = useStatementOverview(accountId);
+  return (
+    <>
+      <td>
+        <StatusPill overview={overview} job={job} />
+      </td>
+      <td>
+        <StatementStrip overview={overview} />
+      </td>
+    </>
   );
 }

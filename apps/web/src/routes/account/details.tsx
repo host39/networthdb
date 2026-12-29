@@ -1,8 +1,7 @@
 import type { AccountDetails } from "@networthdb/contracts";
-import { useQuery } from "@tanstack/react-query";
-import { deleteAccount, updateAccount } from "@web/api/books";
+import { deleteAccount, getAccount, listTransactions, updateAccount } from "@web/api/books";
 import { describe } from "@web/api/client";
-import { accountQuery, transactionsQuery, useWrite } from "@web/api/queries";
+import { useFetchWrite, useRead } from "@web/api/fetch-hooks";
 import { AccountForm, accountRequest, accountValues } from "@web/components/Accounts/AccountForm";
 import { ConfirmDialog } from "@web/components/Ui/ConfirmDialog";
 import { Failure } from "@web/components/Ui/Failure";
@@ -23,7 +22,7 @@ export default function AccountDetailsPage() {
 }
 
 function Details({ id }: { id: string }) {
-  const account = useQuery(accountQuery(id));
+  const account = useRead({ key: `accounts:${id}`, load: (signal) => getAccount(id, signal) });
   return (
     <Loaded queries={[account]}>
       {() => account.data && <DetailsForm account={account.data} />}
@@ -35,7 +34,7 @@ function DetailsForm({ account }: { account: AccountDetails }) {
   const [values, setValues] = useState(() => accountValues(account));
   const [problem, setProblem] = useState<string>();
   const [deleting, setDeleting] = useState(false);
-  const save = useWrite(
+  const save = useFetchWrite(
     (body: Parameters<typeof updateAccount>[1]) => updateAccount(account.id, body),
     { quiet: true, done: "Account saved" }
   );
@@ -88,8 +87,15 @@ function DetailsForm({ account }: { account: AccountDetails }) {
 
 function DeleteDialog({ account, onClose }: { account: AccountDetails; onClose: () => void }) {
   const navigate = useNavigate();
-  const { data } = useQuery(transactionsQuery(account.id, EVERYTHING, { limit: 1 }));
-  const drop = useWrite(() => deleteAccount(account.id), { quiet: true, done: "Account deleted" });
+  const page = { limit: 1 };
+  const { data } = useRead({
+    key: `transactions:${JSON.stringify([account.id, EVERYTHING, page])}`,
+    load: (signal) => listTransactions(account.id, EVERYTHING, page, signal),
+  });
+  const drop = useFetchWrite(() => deleteAccount(account.id), {
+    quiet: true,
+    done: "Account deleted",
+  });
   return (
     <ConfirmDialog
       title={`Delete ${accountName(account)}?`}

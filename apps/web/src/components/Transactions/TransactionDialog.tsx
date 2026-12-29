@@ -1,7 +1,7 @@
 import type { Transaction, TransactionInput } from "@networthdb/contracts";
 import { createTransaction, deleteTransactions, updateTransaction } from "@web/api/books";
 import { describe } from "@web/api/client";
-import { useWrite } from "@web/api/queries";
+import { useFetchWrite } from "@web/api/fetch-hooks";
 import { CategoryFields } from "@web/components/Forms/CategoryFields";
 import { type Choices, useChoices } from "@web/components/Forms/choices";
 import { ConfirmDialog } from "@web/components/Ui/ConfirmDialog";
@@ -107,7 +107,7 @@ function TransactionForm({
   const [deleting, setDeleting] = useState(false);
   const set = (patch: Partial<Form>) => setForm({ ...form, ...patch });
 
-  const save = useWrite(
+  const save = useFetchWrite(
     (input: TransactionInput) =>
       transaction
         ? updateTransaction(accountId, { ...input, id: transaction.id })
@@ -121,10 +121,13 @@ function TransactionForm({
       },
     }
   );
-  const drop = useWrite(() => deleteTransactions(accountId, transaction ? [transaction] : []), {
-    quiet: true,
-    done: "Transaction deleted",
-  });
+  const drop = useFetchWrite(
+    () => deleteTransactions(accountId, transaction ? [transaction] : []),
+    {
+      quiet: true,
+      done: "Transaction deleted",
+    }
+  );
   const submit = () => {
     const input = read(form);
     if (typeof input === "string") return setProblem(input);

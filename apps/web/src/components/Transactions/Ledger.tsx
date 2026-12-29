@@ -1,7 +1,12 @@
 import type { Transaction } from "@networthdb/contracts";
-import { useQuery } from "@tanstack/react-query";
-import { allTransactions, deleteTransactions, updateTransactions } from "@web/api/books";
-import { balanceQuery, transactionsQuery, useWrite } from "@web/api/queries";
+import {
+  allTransactions,
+  deleteTransactions,
+  getBalance,
+  listTransactions,
+  updateTransactions,
+} from "@web/api/books";
+import { useFetchWrite, useRead } from "@web/api/fetch-hooks";
 import { useChoices } from "@web/components/Forms/choices";
 import { useShortcut } from "@web/components/Shell/shell";
 import { BulkEditDialog } from "@web/components/Transactions/BulkEditDialog";
@@ -44,10 +49,17 @@ function useBalances(accountId: string | undefined, rows: Transaction[], filtere
   const first = rows[0];
   const enabled = !!accountId && !!first && !filtered;
   const [id, date] = [accountId ?? "", first?.date ?? ""];
-  const dayEnd = useQuery({ ...balanceQuery(id, date), enabled });
+  const dayEnd = useRead({
+    key: `transactions:balance:${JSON.stringify([id, date])}`,
+    load: (signal) => getBalance(id, date, signal),
+    enabled,
+  });
   // Rows of the same day that are on the page before.
-  const day = useQuery({
-    ...transactionsQuery(id, { from: date, to: date }, { limit: 10_000 }),
+  const query = { from: date, to: date };
+  const size = { limit: 10_000 };
+  const day = useRead({
+    key: `transactions:${JSON.stringify([id, query, size])}`,
+    load: (signal) => listTransactions(id, query, size, signal),
     enabled,
   });
   return useMemo(() => {
@@ -65,9 +77,11 @@ export function Ledger({ accountId, range }: { accountId?: string; range: Range 
   const { filters, change, page, setPage } = useLedgerFilters();
   const query = useMemo(() => filterQuery(filters, range), [filters, range]);
   const filtered = isFiltered(filters);
-  const found = useQuery({
-    ...transactionsQuery(accountId, query, { limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
-    placeholderData: (previous) => previous,
+  const pagination = { limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE };
+  const found = useRead({
+    key: `transactions:${JSON.stringify([accountId, query, pagination])}`,
+    load: (signal) => listTransactions(accountId, query, pagination, signal),
+    placeholderGroup: `ledger:${JSON.stringify(accountId ?? null)}`,
   });
   const rows = found.data?.items ?? NO_ROWS;
   const total = found.data?.total ?? 0;
@@ -99,7 +113,7 @@ export function Ledger({ accountId, range }: { accountId?: string; range: Range 
   const editSelected = useCallback(() => setDialog("edit"), []);
   useShortcut("e", chosen.length > 0 ? editSelected : undefined);
 
-  const edit = useWrite(
+  const edit = useFetchWrite(
     async ({ change: wanted, all }: { change: BulkEdit; all: boolean }) => {
       const targets = all ? await allTransactions(accountId, query) : chosen;
       const groups = byAccount(targets, accountId, (row, account) =>
@@ -112,7 +126,7 @@ export function Ledger({ accountId, range }: { accountId?: string; range: Range 
     },
     { quiet: true, done: (updated) => `${count(updated, "transaction")} changed` }
   );
-  const drop = useWrite(
+  const drop = useFetchWrite(
     async () => {
       let deleted = 0;
       for (const [account, targets] of byAccount(chosen, accountId, (row) => row)) {
