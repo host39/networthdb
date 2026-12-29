@@ -1,8 +1,7 @@
 import type { RestoredBackup } from "@networthdb/contracts";
-import { useMutation } from "@tanstack/react-query";
 import { exportBackup, restoreBackup } from "@web/api/books";
 import { describe, saveFile } from "@web/api/client";
-import { useWrite } from "@web/api/queries";
+import { useFetchWrite } from "@web/api/fetch-hooks";
 import { FileDrop } from "@web/components/Forms/FileDrop";
 import { ConfirmDialog } from "@web/components/Ui/ConfirmDialog";
 import { SwitchField, TextField } from "@web/components/Ui/Controls";
@@ -25,16 +24,18 @@ const SHORTEST = 12;
 
 function Export() {
   const [password, setPassword] = useState("");
-  const run = useMutation({
-    meta: { quiet: true },
-    mutationFn: async () =>
-      saveFile(await exportBackup(password), `networthdb-backup-${today()}.zip`),
-    onSuccess: (saved) => {
-      if (!saved) return;
-      setPassword("");
-      toast("Backup saved");
-    },
-  });
+  const run = useFetchWrite(
+    async () => saveFile(await exportBackup(password), `networthdb-backup-${today()}.zip`),
+    {
+      quiet: true,
+      refresh: false,
+      after: (saved) => {
+        if (!saved) return;
+        setPassword("");
+        toast("Backup saved");
+      },
+    }
+  );
   return (
     <form
       className="card card-body"
@@ -76,7 +77,7 @@ function Restore() {
   const [password, setPassword] = useState("");
   const [replace, setReplace] = useState(false);
   const [asking, setAsking] = useState(false);
-  const run = useWrite(restoreBackup, {
+  const run = useFetchWrite(restoreBackup, {
     quiet: true,
     after: () => {
       setFile(null);

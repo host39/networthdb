@@ -1,5 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
-import { meQuery } from "@web/api/queries";
+import { useMe } from "@web/api/reads";
 import { Page } from "@web/components/Ui/Page";
 import { settingsPath } from "@web/routes/path";
 import { Appearance } from "@web/routes/settings/Appearance";
@@ -45,7 +44,7 @@ const SECTIONS: Section[] = [
 
 export default function SettingsPage() {
   const { section = "profile" } = useParams();
-  const { data: user } = useQuery(meQuery);
+  const { data: user } = useMe();
   const nav = useRef<HTMLElement>(null);
   // On a phone the sections are one row that scrolls sideways.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when another section opens

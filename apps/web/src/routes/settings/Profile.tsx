@@ -1,8 +1,8 @@
 import type { UserResponse } from "@rsauth/contracts";
-import { useQuery } from "@tanstack/react-query";
 import { saveDisplayName } from "@web/api/auth";
 import { describe } from "@web/api/client";
-import { meQuery, useWrite } from "@web/api/queries";
+import { useFetchWrite } from "@web/api/fetch-hooks";
+import { useMe } from "@web/api/reads";
 import { TextField } from "@web/components/Ui/Controls";
 import { Failure } from "@web/components/Ui/Failure";
 import { Loaded } from "@web/components/Ui/Page";
@@ -10,13 +10,13 @@ import { roleName } from "@web/utils/roles";
 import { useState } from "react";
 
 export function Profile() {
-  const user = useQuery(meQuery);
+  const user = useMe();
   return <Loaded queries={[user]}>{() => user.data && <ProfileForm user={user.data} />}</Loaded>;
 }
 
 function ProfileForm({ user }: { user: UserResponse }) {
   const [name, setName] = useState(user.displayName);
-  const save = useWrite(saveDisplayName, { quiet: true, done: "Name saved" });
+  const save = useFetchWrite(saveDisplayName, { quiet: true, done: "Name saved" });
   const changed = name.trim() !== "" && name.trim() !== user.displayName;
   return (
     <form

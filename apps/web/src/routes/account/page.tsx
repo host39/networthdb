@@ -1,6 +1,6 @@
 import type { AccountListItem } from "@networthdb/contracts";
-import { useQuery } from "@tanstack/react-query";
-import { summaryQuery } from "@web/api/queries";
+import { getSummary } from "@web/api/books";
+import { useRead } from "@web/api/fetch-hooks";
 import { useSync } from "@web/components/Accounts/jobs";
 import { PeriodPicker } from "@web/components/Forms/PeriodPicker";
 import { ApplyDialog } from "@web/components/Rules/ApplyDialog";
@@ -84,7 +84,10 @@ export default function LedgerPage() {
 }
 
 function Summary({ account, range }: { account: AccountListItem; range: Range }) {
-  const { data: summary } = useQuery(summaryQuery(account.id, range));
+  const { data: summary } = useRead({
+    key: `transactions:summary:${JSON.stringify([account.id, range])}`,
+    load: (signal) => getSummary(account.id, range, signal),
+  });
   return (
     <section
       aria-label="Summary"

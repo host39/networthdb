@@ -1,18 +1,19 @@
 import type { SetupStatusResponse } from "@rsauth/contracts";
-import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   beginTotp,
   confirmFirstTotp,
   keysSupported,
   register,
   type SecondStep,
+  setupStatus,
   signIn,
   verifyCode,
   verifyKey,
 } from "@web/api/auth";
 import { describe, hasCode } from "@web/api/client";
 import { disconnect } from "@web/api/device";
-import { deviceQuery, setupQuery } from "@web/api/queries";
+import { useFetchScope, useFetchWrite, useRead } from "@web/api/fetch-hooks";
+import { useDevice } from "@web/api/reads";
 import { TotpSecret } from "@web/components/Forms/TotpSecret";
 import { PageTitle } from "@web/components/Layout/PageTitle";
 import { SignedOut } from "@web/components/Layout/SignedOut";
@@ -44,7 +45,7 @@ function useStep() {
 }
 
 export default function SignInPage() {
-  const setup = useQuery(setupQuery);
+  const setup = useRead({ key: "setup", load: setupStatus, staleTime: Infinity });
   const [step, setStep] = useState<SecondStep | null>(null);
   const [creating, setCreating] = useState(false);
 
@@ -128,11 +129,13 @@ function PasswordForm({
 
 /** The server the app is connected to. */
 function Server() {
-  const { data: device } = useQuery(deviceQuery);
+  const { data: device } = useDevice();
+  const scope = useFetchScope();
   const [confirm, setConfirm] = useState(false);
-  const change = useMutation({
-    meta: { quiet: true },
-    mutationFn: disconnect,
+  const change = useFetchWrite(disconnect, {
+    quiet: true,
+    refresh: false,
+    after: () => scope.reset(),
     onError: (error) => {
       if (hasCode(error, "LOCAL_CHANGES_UNSENT")) setConfirm(true);
     },
@@ -300,9 +303,10 @@ function Confirm({ step: challenge, onBack }: { step: SecondStep; onBack: () => 
 /** The person's role needs a second factor and the account has none yet. */
 function FirstFactor({ step: challenge }: { step: SecondStep }) {
   const [code, setCode] = useState("");
-  const secret = useQuery({
-    queryKey: ["first-factor", challenge.challenge],
-    queryFn: () => beginTotp(challenge.challenge),
+  const secret = useRead({
+    key: `first-factor:${challenge.challenge}`,
+    load: () => beginTotp(challenge.challenge),
+    refreshOnWrite: false,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
   });

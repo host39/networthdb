@@ -1,6 +1,6 @@
-import type { SyncJob } from "@networthdb/contracts";
-import { useQuery } from "@tanstack/react-query";
-import { statementsQuery } from "@web/api/queries";
+import type { StatementOverview, SyncJob } from "@networthdb/contracts";
+import { getStatements } from "@web/api/books";
+import { useRead } from "@web/api/fetch-hooks";
 import { isActive } from "@web/components/Accounts/jobs";
 import { count } from "@web/utils/count";
 import { ago, longMonth, monthYear } from "@web/utils/dates";
@@ -17,9 +17,16 @@ const FILL: Record<MonthStatus, string> = {
   outside: "bg-line",
 };
 
+export function useStatementOverview(accountId: string, enabled = true) {
+  return useRead({
+    key: `statements:${accountId}`,
+    load: (signal) => getStatements(accountId, signal),
+    enabled,
+  });
+}
+
 /** How up to date the statements of an account are. */
-export function StatusPill({ accountId, job }: { accountId: string; job?: SyncJob }) {
-  const { data: overview } = useQuery(statementsQuery(accountId));
+export function StatusPill({ overview, job }: { overview?: StatementOverview; job?: SyncJob }) {
   if (job && isActive(job)) {
     return (
       <span className="pill pill-accent">
@@ -56,8 +63,7 @@ export function StatusPill({ accountId, job }: { accountId: string; job?: SyncJo
 }
 
 /** A bar for each of the last twelve months. */
-export function StatementStrip({ accountId }: { accountId: string }) {
-  const { data: overview } = useQuery(statementsQuery(accountId));
+export function StatementStrip({ overview }: { overview?: StatementOverview }) {
   if (!overview) return null;
   const months = lastMonths(overview);
   const last = months.findLast((state) => state.statement);

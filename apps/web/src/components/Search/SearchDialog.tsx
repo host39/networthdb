@@ -1,5 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
-import { accountsQuery, cardsQuery, rulesQuery, transactionsQuery } from "@web/api/queries";
+import { listTransactions } from "@web/api/books";
+import { useRead } from "@web/api/fetch-hooks";
+import { useAccounts, useCards, useRules } from "@web/api/reads";
 import { useChoices } from "@web/components/Forms/choices";
 import path, { accountPath } from "@web/routes/path";
 import { accountName, bankName, maskedNumber, typeName } from "@web/utils/accounts";
@@ -30,14 +31,18 @@ const SHORTEST = 2;
 const search = (values: Record<string, string>) => `?${new URLSearchParams(values)}`;
 
 function useResults(word: string): { sections: Section[]; searching: boolean } {
-  const wanted = word.trim().toLowerCase();
+  const term = word.trim();
+  const wanted = term.toLowerCase();
   const enabled = wanted.length >= SHORTEST;
   const choices = useChoices();
-  const { data: accounts = [] } = useQuery(accountsQuery);
-  const { data: groups = [] } = useQuery({ ...rulesQuery, enabled });
-  const { data: cards = [] } = useQuery({ ...cardsQuery, enabled });
-  const found = useQuery({
-    ...transactionsQuery(undefined, { word: word.trim() }, { limit: EACH }),
+  const { data: accounts = [] } = useAccounts();
+  const { data: groups = [] } = useRules(enabled);
+  const { data: cards = [] } = useCards(enabled);
+  const query = { word: term };
+  const page = { limit: EACH };
+  const found = useRead({
+    key: `transactions:${JSON.stringify([null, query, page])}`,
+    load: (signal) => listTransactions(undefined, query, page, signal),
     enabled,
   });
   if (!enabled) return { sections: [], searching: false };
@@ -57,7 +62,7 @@ function useResults(word: string): { sections: Section[]; searching: boolean } {
       key: "all",
       label: `Show ${countAll(total, "Match", "Matches")}`,
       note: "Every Account",
-      to: `${path.transactions}${search({ word: word.trim() })}`,
+      to: `${path.transactions}${search({ word: term })}`,
       icon: LuFileText,
     });
   }

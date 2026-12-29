@@ -1,7 +1,7 @@
 import type { Account, CreateAccountRequest } from "@networthdb/contracts";
 import { createAccount } from "@web/api/books";
 import { describe } from "@web/api/client";
-import { useWrite } from "@web/api/queries";
+import { useFetchWrite } from "@web/api/fetch-hooks";
 import { AccountForm, accountRequest, accountValues } from "@web/components/Accounts/AccountForm";
 import { Dialog } from "@web/components/Ui/Dialog";
 import { Failure } from "@web/components/Ui/Failure";
@@ -16,7 +16,7 @@ export function AddAccountDialog({
 }) {
   const [values, setValues] = useState(() => accountValues());
   const [problem, setProblem] = useState<string>();
-  const add = useWrite((input: CreateAccountRequest) => createAccount(input), {
+  const add = useFetchWrite((input: CreateAccountRequest) => createAccount(input), {
     quiet: true,
     done: "Account added",
     after: onAdded,

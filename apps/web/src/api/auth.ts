@@ -108,8 +108,8 @@ function begin(session: SignInResponse): void {
   setSession({ token: session.token, user: session.user });
 }
 
-export async function setupStatus() {
-  return (await request(setupStatusBodySchema, at(authRoutes.setup))).data;
+export async function setupStatus(signal?: AbortSignal) {
+  return (await request(setupStatusBodySchema, at(authRoutes.setup), { signal })).data;
 }
 
 export type SecondStep = MfaChallengeResponse & {
@@ -284,9 +284,10 @@ export async function signOut(discardLocalChanges = false): Promise<void> {
   if (getSession()?.token === token) setSession(null);
 }
 
-export async function me() {
+export async function me(signal?: AbortSignal) {
   const token = getSession()?.token;
-  const { data } = await request(userBodySchema, at(authRoutes.me));
+  const { data } = await request(userBodySchema, at(authRoutes.me), { signal });
+  signal?.throwIfAborted();
   const session = getSession();
   const known = session?.user;
   if (
@@ -304,11 +305,13 @@ export async function saveDisplayName(displayName: string): Promise<void> {
   await request(userBodySchema, at(authRoutes.me), { method: "PATCH", body: { displayName } });
 }
 
-export const listSessions = () => request(sessionListBodySchema, at(authRoutes.sessions));
+export const listSessions = (signal?: AbortSignal) =>
+  request(sessionListBodySchema, at(authRoutes.sessions), { signal });
 export const endSession = (id: string) => command(authRoutes.session(id), "DELETE");
 export const endOtherSessions = () => command(authRoutes.revokeOtherSessions, "POST");
 
-export const listTokens = () => request(accessTokenListBodySchema, at(authRoutes.accessTokens));
+export const listTokens = (signal?: AbortSignal) =>
+  request(accessTokenListBodySchema, at(authRoutes.accessTokens), { signal });
 export const createToken = async (input: {
   name: string;
   scopes: AccessTokenScope[];
@@ -316,8 +319,8 @@ export const createToken = async (input: {
 }) => (await post(createdAccessTokenBodySchema, authRoutes.accessTokens, input)).data;
 export const deleteToken = (id: string) => command(authRoutes.accessToken(id), "DELETE");
 
-export const listUsers = () =>
-  request(userListBodySchema, at(authRoutes.users), { query: { limit: 100 } });
+export const listUsers = (signal?: AbortSignal) =>
+  request(userListBodySchema, at(authRoutes.users), { query: { limit: 100 }, signal });
 export const inviteUser = async (input: {
   username: string;
   displayName: string;
@@ -422,7 +425,8 @@ export const removeTotp = (proof: Proof) => command(authRoutes.totp, "DELETE", p
 export const newRecoveryCodes = async (proof: Proof) =>
   (await post(recoveryCodesBodySchema, authRoutes.recoveryCodes, proof)).data.codes;
 
-export const listKeys = () => request(passkeyListBodySchema, at(authRoutes.passkeys));
+export const listKeys = (signal?: AbortSignal) =>
+  request(passkeyListBodySchema, at(authRoutes.passkeys), { signal });
 export const removeKey = (id: string, proof: Proof) =>
   command(authRoutes.passkey(id), "DELETE", proof);
 

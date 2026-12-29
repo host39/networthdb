@@ -1,5 +1,4 @@
 import type { DeviceEncryption, UnlockWayKind } from "@networthdb/contracts";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { confirmPassword, signOut, stepped, takeExportKeys } from "@web/api/auth";
 import { describe, hasCode } from "@web/api/client";
 import {
@@ -12,7 +11,8 @@ import {
   turnOff,
   unlock,
 } from "@web/api/encryption";
-import { encryptionQuery, meQuery } from "@web/api/queries";
+import { useFetchScope, useFetchWrite } from "@web/api/fetch-hooks";
+import { useEncryption, useMe } from "@web/api/reads";
 import { PageTitle } from "@web/components/Layout/PageTitle";
 import { SignedOut } from "@web/components/Layout/SignedOut";
 import { AppLoading } from "@web/components/Suspense/AppLoading";
@@ -25,7 +25,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 /** Shows the books only while they can be read here. */
 export function EncryptionGate({ children }: { children: ReactNode }) {
-  const encryption = useQuery(encryptionQuery);
+  const encryption = useEncryption();
   const { data } = encryption;
   const [confirmReload, setConfirmReload] = useState(false);
   const isDamaged = isNative() && hasCode(encryption.error, "LOCAL_STORE_DAMAGED");
@@ -70,12 +70,10 @@ export function EncryptionGate({ children }: { children: ReactNode }) {
 }
 
 function SignOut() {
-  const client = useQueryClient();
   const [confirm, setConfirm] = useState(false);
-  const leave = useMutation({
-    meta: { quiet: true },
-    mutationFn: signOut,
-    onSuccess: () => client.clear(),
+  const leave = useFetchWrite(signOut, {
+    quiet: true,
+    refresh: false,
     onError: (error) => {
       if (hasCode(error, "LOCAL_CHANGES_UNSENT")) setConfirm(true);
     },
@@ -110,13 +108,13 @@ function SignOut() {
 }
 
 function useChange<T>(change: (input: T) => Promise<unknown>) {
-  const client = useQueryClient();
-  return useMutation({
-    meta: { quiet: true },
-    mutationFn: change,
-    onSuccess: () => client.resetQueries(),
+  const scope = useFetchScope();
+  return useFetchWrite(change, {
+    quiet: true,
+    refresh: false,
+    after: () => scope.reset(),
     onError: (error) => {
-      if (hasCode(error, "LOCAL_STORE_DAMAGED")) return client.resetQueries();
+      if (hasCode(error, "LOCAL_STORE_DAMAGED")) return scope.reset();
     },
   });
 }
@@ -273,7 +271,7 @@ const MOVING = {
 function Moving({ encryption }: { encryption: DeviceEncryption }) {
   const state = encryption.state as keyof typeof MOVING;
   const [title, text] = MOVING[state];
-  const user = useQuery(meQuery);
+  const user = useMe();
   const { ask, dialog } = useProof(user.data?.mfa?.factors ?? []);
   const change = useChange((run: () => Promise<unknown>) => stepped(ask, run));
   const isStuck = state === "turning_off" && !encryption.isElsewhere && encryption.problem;

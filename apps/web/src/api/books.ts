@@ -62,21 +62,29 @@ async function details<T extends z.ZodType>(
   return (answer as { data: z.output<T> }).data;
 }
 
-function list<T extends z.ZodType>(schema: T, path: string, query?: Query) {
-  return request(listResponseSchema(schema), `${API}${path}`, { query });
+function list<T extends z.ZodType>(schema: T, path: string, query?: Query, signal?: AbortSignal) {
+  return request(listResponseSchema(schema), `${API}${path}`, { query, signal });
 }
 
-async function items<T extends z.ZodType>(schema: T, path: string, query?: Query) {
-  return (await list(schema, path, query)).items;
+async function items<T extends z.ZodType>(
+  schema: T,
+  path: string,
+  query?: Query,
+  signal?: AbortSignal
+) {
+  return (await list(schema, path, query, signal)).items;
 }
 
 const remove = (path: string) => send(`${API}${path}`, { method: "DELETE" });
 
-export const listAccounts = () =>
-  items(accountListItemSchema, "/accounts", { status: "all", today: today() });
-export const listSystemAccounts = () => items(systemAccountSchema, "/accounts/system");
-export const listBanks = () => items(supportedBankSchema, "/accounts/banks");
-export const getAccount = (id: string) => details(accountDetailsSchema, `/accounts/${id}`);
+export const listAccounts = (signal?: AbortSignal) =>
+  items(accountListItemSchema, "/accounts", { status: "all", today: today() }, signal);
+export const listSystemAccounts = (signal?: AbortSignal) =>
+  items(systemAccountSchema, "/accounts/system", undefined, signal);
+export const listBanks = (signal?: AbortSignal) =>
+  items(supportedBankSchema, "/accounts/banks", undefined, signal);
+export const getAccount = (id: string, signal?: AbortSignal) =>
+  details(accountDetailsSchema, `/accounts/${id}`, { signal });
 export const createAccount = (body: CreateAccountRequest) =>
   details(accountSchema, "/accounts", { method: "POST", body });
 export const updateAccount = (id: string, body: UpdateAccountRequest) =>
@@ -101,8 +109,9 @@ const ledger = (accountId?: string) =>
 export const listTransactions = (
   accountId: string | undefined,
   query: TransactionQuery,
-  page: { limit: number; offset?: number }
-) => list(transactionSchema, ledger(accountId), { ...query, ...page });
+  page: { limit: number; offset?: number },
+  signal?: AbortSignal
+) => list(transactionSchema, ledger(accountId), { ...query, ...page }, signal);
 
 export async function allTransactions(accountId: string | undefined, query: TransactionQuery) {
   const rows: Transaction[] = [];
@@ -150,15 +159,16 @@ export async function deleteTransactions(
   return deleted;
 }
 
-export const getSummary = (accountId: string, range: Range) =>
+export const getSummary = (accountId: string, range: Range, signal?: AbortSignal) =>
   details(rangeSummarySchema, `${ledger(accountId)}/summary`, {
     query: { ...range, today: today() },
+    signal,
   });
-export const getBalance = async (accountId: string, on: string) =>
-  (await details(balanceSchema, `${ledger(accountId)}/balance`, { query: { on } })).balance;
+export const getBalance = async (accountId: string, on: string, signal?: AbortSignal) =>
+  (await details(balanceSchema, `${ledger(accountId)}/balance`, { query: { on }, signal })).balance;
 
-export const getStatements = (accountId: string) =>
-  details(statementOverviewSchema, `/accounts/${accountId}/statements`);
+export const getStatements = (accountId: string, signal?: AbortSignal) =>
+  details(statementOverviewSchema, `/accounts/${accountId}/statements`, { signal });
 
 export async function uploadStatement(
   accountId: string,
@@ -214,8 +224,8 @@ export const deleteStatementFile = (
     query: { replaceEmptyMonths: months?.join(",") },
   });
 
-export const pendingStatements = (accountId: string) =>
-  items(mailedStatementSchema, `/accounts/${accountId}/statements/mail`);
+export const pendingStatements = (accountId: string, signal?: AbortSignal) =>
+  items(mailedStatementSchema, `/accounts/${accountId}/statements/mail`, undefined, signal);
 
 export async function approveMailedStatement(accountId: string, id: string, months?: string[]) {
   const answer = await request(
@@ -231,36 +241,38 @@ export const discardMailedStatement = (accountId: string, id: string) =>
 
 export const syncAccount = (accountId: string) =>
   details(syncJobSchema, `/accounts/${accountId}/statements/sync`, { method: "POST" });
-export const listJobs = () => items(syncJobSchema, "/jobs");
+export const listJobs = (signal?: AbortSignal) => items(syncJobSchema, "/jobs", undefined, signal);
 export const cancelJob = (id: string) => send(`${API}/jobs/${id}/cancel`, { method: "POST" });
 
-export const getDashboard = (range: Range) =>
-  details(dashboardSchema, "/dashboard", { query: { ...range, today: today() } });
+export const getDashboard = (range: Range, signal?: AbortSignal) =>
+  details(dashboardSchema, "/dashboard", { query: { ...range, today: today() }, signal });
 
-export const listCategories = () => items(categorySchema, "/categories");
+export const listCategories = (signal?: AbortSignal) =>
+  items(categorySchema, "/categories", undefined, signal);
 export const createCategory = (name: string, parentId?: string) =>
   details(categorySchema, "/categories", { method: "POST", body: { name, parentId } });
 export const renameCategory = (id: string, name: string) =>
   details(categorySchema, `/categories/${id}`, { method: "PATCH", body: { name } });
 export const deleteCategory = (id: string) => remove(`/categories/${id}`);
 
-export const listTags = () => items(tagSchema, "/tags");
+export const listTags = (signal?: AbortSignal) => items(tagSchema, "/tags", undefined, signal);
 export const createTag = (name: string) =>
   details(tagSchema, "/tags", { method: "POST", body: { name } });
 export const renameTag = (id: string, name: string) =>
   details(tagSchema, `/tags/${id}`, { method: "PATCH", body: { name } });
 export const deleteTag = (id: string) => remove(`/tags/${id}`);
 
-export const listRuleGroups = () => items(ruleGroupSchema, "/rule-groups");
+export const listRuleGroups = (signal?: AbortSignal) =>
+  items(ruleGroupSchema, "/rule-groups", undefined, signal);
 export const createRuleGroup = (body: CreateRuleGroupRequest) =>
   details(ruleGroupSchema, "/rule-groups", { method: "POST", body });
 export const updateRuleGroup = (id: string, body: UpdateRuleGroupRequest) =>
   details(ruleGroupSchema, `/rule-groups/${id}`, { method: "PATCH", body });
 export const deleteRuleGroup = (id: string) => remove(`/rule-groups/${id}`);
-export async function listRules() {
-  const groups = await listRuleGroups();
+export async function listRules(signal?: AbortSignal) {
+  const groups = await listRuleGroups(signal);
   const rules = await Promise.all(
-    groups.map((group) => items(ruleSchema, "/rules", { groupId: group.id }))
+    groups.map((group) => items(ruleSchema, "/rules", { groupId: group.id }, signal))
   );
   return groups.map((group, index) => ({ group, rules: rules[index] ?? [] }));
 }
@@ -278,13 +290,16 @@ export const applyRules = (scope: RuleScope, body: ApplyRulesRequest) => {
   return details(applyReportSchema, `/${path}/${scope.id}/apply`, { method: "POST", body });
 };
 
-export const listCards = () => items(cardCatalogSchema, "/credit-cards/catalog/bulk");
+export const listCards = (signal?: AbortSignal) =>
+  items(cardCatalogSchema, "/credit-cards/catalog/bulk", undefined, signal);
 
-export const getSettings = () => details(z.record(z.string(), z.unknown()), "/settings");
+export const getSettings = (signal?: AbortSignal) =>
+  details(z.record(z.string(), z.unknown()), "/settings", { signal });
 export const putSettings = (body: unknown) =>
   details(z.record(z.string(), z.unknown()), "/settings", { method: "PUT", body });
 
-export const listSources = () => items(mailSourceSchema, "/sources");
+export const listSources = (signal?: AbortSignal) =>
+  items(mailSourceSchema, "/sources", undefined, signal);
 export const createSource = (body: SaveMailSourceRequest) =>
   details(mailSourceSchema, "/sources", { method: "POST", body });
 export const updateSource = (id: string, body: SaveMailSourceRequest) =>

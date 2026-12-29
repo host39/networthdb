@@ -23,12 +23,12 @@ const DEVICE = "/device/encryption";
 export const RELEASES = "https://github.com/host39/networthdb/releases";
 
 /** In the web, an account is either not encrypted or `locked` for good. */
-export async function getEncryption(): Promise<DeviceEncryption> {
+export async function getEncryption(signal?: AbortSignal): Promise<DeviceEncryption> {
   if (isNative()) {
-    return (await request(detailsResponseSchema(deviceEncryptionSchema), DEVICE)).data;
+    return (await request(detailsResponseSchema(deviceEncryptionSchema), DEVICE, { signal })).data;
   }
   const schema = detailsResponseSchema(encryptionStatusSchema);
-  const { data } = await request(schema, "/api/v1/encryption");
+  const { data } = await request(schema, "/api/v1/encryption", { signal });
   const state = data.kid ? "locked" : "off";
   return { state, isElsewhere: false, problem: null, unsent: 0, isRemembered: false, ways: [] };
 }
@@ -44,9 +44,9 @@ const post = (path: string, body: unknown = {}) =>
   send(`${DEVICE}${path}`, { method: "POST", body });
 
 /** How a program on this computer uses the books, or `null` while none may. */
-export async function getProgram(): Promise<DeviceProgram | null> {
+export async function getProgram(signal?: AbortSignal): Promise<DeviceProgram | null> {
   const schema = detailsResponseSchema(deviceProgramSchema.nullable());
-  return (await request(schema, `${DEVICE}/program`)).data;
+  return (await request(schema, `${DEVICE}/program`, { signal })).data;
 }
 
 export function setProgram(access: ProgramAccess | null) {

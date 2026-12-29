@@ -1,5 +1,4 @@
 import type { Category, Tag } from "@networthdb/contracts";
-import { useQuery } from "@tanstack/react-query";
 import {
   createCategory,
   createTag,
@@ -8,7 +7,8 @@ import {
   renameCategory,
   renameTag,
 } from "@web/api/books";
-import { categoriesQuery, tagsQuery, useWrite } from "@web/api/queries";
+import { useFetchWrite } from "@web/api/fetch-hooks";
+import { useCategories, useTags } from "@web/api/reads";
 import { categoryTree } from "@web/components/Forms/choices";
 import { ConfirmDialog } from "@web/components/Ui/ConfirmDialog";
 import { NameDialog } from "@web/components/Ui/NameDialog";
@@ -101,7 +101,7 @@ const includes = (name: string, word: string) =>
   name.toLowerCase().includes(word.trim().toLowerCase());
 
 function Categories({ onOpen }: { onOpen: (opened: Opened) => void }) {
-  const categories = useQuery(categoriesQuery);
+  const categories = useCategories();
   const [word, setWord] = useState("");
   const [open, setOpen] = useState<string[]>([]);
   const searching = word.trim() !== "";
@@ -217,7 +217,7 @@ function Nothing({ word }: { word: string }) {
 }
 
 function Tags({ onOpen }: { onOpen: (opened: Opened) => void }) {
-  const tags = useQuery(tagsQuery);
+  const tags = useTags();
   const [word, setWord] = useState("");
   const shown = [...(tags.data ?? [])]
     .filter((tag) => includes(tag.name, word))
@@ -264,7 +264,7 @@ function Tags({ onOpen }: { onOpen: (opened: Opened) => void }) {
 }
 
 function OpenedDialog({ opened, onClose }: { opened: Opened; onClose: () => void }) {
-  const write = useWrite((change: () => Promise<unknown>) => change(), { quiet: true });
+  const write = useFetchWrite((change: () => Promise<unknown>) => change(), { quiet: true });
   const save = (change: (name: string) => Promise<unknown>) => (name: string) =>
     write.mutateAsync(() => change(name));
   switch (opened.kind) {

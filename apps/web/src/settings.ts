@@ -1,11 +1,9 @@
 // What a person chose for the app. The server keeps it for all their devices; the look is also
 // kept in this browser, so the page starts with it.
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { putSettings } from "@web/api/books";
-import { describe } from "@web/api/client";
-import { settingsQuery } from "@web/api/queries";
-import { toast } from "@web/components/Ui/toasts";
+import { useFetchWrite } from "@web/api/fetch-hooks";
+import { useSettingsRead } from "@web/api/reads";
 import { DEFAULT_PERIOD, type Period, periodRange, periodSchema } from "@web/utils/period";
 import { useEffect } from "react";
 import { z } from "zod";
@@ -74,17 +72,14 @@ export function applyLook(look: Look): void {
 }
 
 export function useSettings() {
-  const client = useQueryClient();
-  const { data, isPending } = useQuery(settingsQuery);
+  const { data, isPending, setData, refetch } = useSettingsRead();
+  const save = useFetchWrite(putSettings, { refresh: false, onError: () => refetch() });
   const settings = readSettings(data);
 
   const change = (patch: Partial<Settings>) => {
     const changed = { ...data, ...settings, ...patch };
-    client.setQueryData(settingsQuery.queryKey, changed);
-    putSettings(changed).catch((error) => {
-      toast(describe(error), "bad");
-      return client.invalidateQueries({ queryKey: settingsQuery.queryKey });
-    });
+    setData(changed);
+    save.mutate(changed);
   };
   return { settings, change, isPending };
 }

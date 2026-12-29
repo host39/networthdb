@@ -1,8 +1,7 @@
 import type { Rule, RuleTest } from "@networthdb/contracts";
-import { useMutation } from "@tanstack/react-query";
 import { createRule, type listRules, testRule, updateRule } from "@web/api/books";
 import { describe } from "@web/api/client";
-import { useWrite } from "@web/api/queries";
+import { useFetchWrite } from "@web/api/fetch-hooks";
 import { type Choices, useChoices } from "@web/components/Forms/choices";
 import { GroupEditor, RemoveButton } from "@web/components/Rules/ConditionEditor";
 import { StepFields } from "@web/components/Rules/StepFields";
@@ -77,7 +76,7 @@ export function RuleDialog({
   const [problem, setProblem] = useState<string>();
   const set = (patch: Partial<Form>) => setForm({ ...form, ...patch });
 
-  const save = useWrite(
+  const save = useFetchWrite(
     ({
       apply: _,
       ...body
@@ -212,9 +211,8 @@ function Sample({ form, choices }: { form: Form; choices: Choices }) {
   const [account, setAccount] = useState("");
   const accountId = account || own[0]?.value || "";
   const set = (patch: Partial<typeof sample>) => setSample({ ...sample, ...patch });
-  const run = useMutation({
-    meta: { quiet: true },
-    mutationFn: async () => {
+  const run = useFetchWrite(
+    async () => {
       const amount = parseMoney(sample.amount);
       if (!amount || !sample.description.trim()) {
         throw new Error("Enter a description and an amount.");
@@ -231,7 +229,8 @@ function Sample({ form, choices }: { form: Form; choices: Choices }) {
         },
       });
     },
-  });
+    { quiet: true, refresh: false }
+  );
   if (own.length === 0) return null;
   return (
     <section className="rounded-[2px] border border-line p-3">

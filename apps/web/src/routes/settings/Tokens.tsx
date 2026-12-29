@@ -1,9 +1,9 @@
 import type { AccessTokenScope } from "@rsauth/contracts";
-import { useQuery } from "@tanstack/react-query";
-import { createToken, deleteToken } from "@web/api/auth";
+import { createToken, deleteToken, listTokens } from "@web/api/auth";
 import { ApiError, describe } from "@web/api/client";
-import { setProgram } from "@web/api/encryption";
-import { encryptionQuery, programQuery, tokensQuery, useWrite } from "@web/api/queries";
+import { getProgram, setProgram } from "@web/api/encryption";
+import { useFetchWrite, useRead } from "@web/api/fetch-hooks";
+import { useEncryption } from "@web/api/reads";
 import { ConfirmDialog } from "@web/components/Ui/ConfirmDialog";
 import { Segmented, SelectField, TextField } from "@web/components/Ui/Controls";
 import { CopyField } from "@web/components/Ui/CopyField";
@@ -17,7 +17,7 @@ import { LuPlus } from "react-icons/lu";
 const DAYS = [30, 90, 180, 365];
 
 export function Tokens() {
-  const { data } = useQuery(encryptionQuery);
+  const { data } = useEncryption();
   return data?.state === "on" ? <ProgramToken /> : <ServerTokens />;
 }
 
@@ -46,8 +46,8 @@ function NoPrograms() {
 }
 
 function Programs() {
-  const program = useQuery(programQuery);
-  const change = useWrite(setProgram);
+  const program = useRead({ key: "program", load: getProgram });
+  const change = useFetchWrite(setProgram);
   const failed = program.error instanceof ApiError && program.error.code === "PROGRAMS_UNAVAILABLE";
   return (
     <section className="card card-body">
@@ -82,10 +82,10 @@ function Programs() {
 
 /** Tokens for programs such as the MCP server, which lets an AI client read the books. */
 function ServerTokens() {
-  const tokens = useQuery(tokensQuery);
+  const tokens = useRead({ key: "tokens", load: listTokens });
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
-  const remove = useWrite(deleteToken, { quiet: true, done: "Token deleted" });
+  const remove = useFetchWrite(deleteToken, { quiet: true, done: "Token deleted" });
   // The routes are only there while the server has access tokens on.
   const off = tokens.error instanceof ApiError && tokens.error.status === 404;
   return (
@@ -162,7 +162,7 @@ function TokenDialog({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState("");
   const [access, setAccess] = useState<AccessTokenScope>("read");
   const [days, setDays] = useState("90");
-  const add = useWrite(createToken, { quiet: true });
+  const add = useFetchWrite(createToken, { quiet: true });
   if (add.data) {
     return (
       <Dialog

@@ -1,6 +1,6 @@
-import { useMutation } from "@tanstack/react-query";
 import { describe } from "@web/api/client";
 import { connect } from "@web/api/device";
+import { useFetchScope, useFetchWrite } from "@web/api/fetch-hooks";
 import { PageTitle } from "@web/components/Layout/PageTitle";
 import { SignedOut } from "@web/components/Layout/SignedOut";
 import { SwitchField, TextField } from "@web/components/Ui/Controls";
@@ -12,7 +12,12 @@ import { useState } from "react";
 export default function ConnectPage() {
   const [server, setServer] = useState("");
   const [accepted, setAccepted] = useState(false);
-  const run = useMutation({ meta: { quiet: true }, mutationFn: () => connect(server) });
+  const scope = useFetchScope();
+  const run = useFetchWrite(() => connect(server), {
+    quiet: true,
+    refresh: false,
+    after: () => scope.reset(),
+  });
   const exposed = isExposed(server);
   return (
     <SignedOut title="Connect to Server" onSubmit={() => run.mutate()}>

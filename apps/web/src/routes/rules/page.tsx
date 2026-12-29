@@ -1,5 +1,4 @@
 import type { Rule, RuleGroup } from "@networthdb/contracts";
-import { useQuery } from "@tanstack/react-query";
 import {
   createRuleGroup,
   deleteRule,
@@ -9,7 +8,8 @@ import {
   updateRule,
   updateRuleGroup,
 } from "@web/api/books";
-import { rulesQuery, useWrite } from "@web/api/queries";
+import { useFetchWrite } from "@web/api/fetch-hooks";
+import { useRules } from "@web/api/reads";
 import { type Choices, useChoices } from "@web/components/Forms/choices";
 import { ApplyDialog } from "@web/components/Rules/ApplyDialog";
 import { RuleDialog } from "@web/components/Rules/RuleDialog";
@@ -55,7 +55,7 @@ function visible(entries: Entry[], choices: Choices, word: string, status: Statu
 }
 
 export default function RulesPage() {
-  const rules = useQuery(rulesQuery);
+  const rules = useRules();
   const choices = useChoices();
   const [parameters, setParameters] = useSearchParams();
   const word = parameters.get("word") ?? "";
@@ -67,7 +67,7 @@ export default function RulesPage() {
   const shown = visible(groups, choices, word, status, runs);
   const filtered = !!(word.trim() || status || runs);
 
-  const orderGroups = useWrite(async (ids: string[]) => {
+  const orderGroups = useFetchWrite(async (ids: string[]) => {
     for (const [sortOrder, id] of ids.entries()) {
       if (groups.find(({ group }) => group.id === id)?.group.sortOrder !== sortOrder) {
         await updateRuleGroup(id, { sortOrder });
@@ -170,12 +170,12 @@ function OpenedDialog({
   onOpen: (opened: Opened | null) => void;
 }) {
   const close = () => onOpen(null);
-  const saveGroup = useWrite(
+  const saveGroup = useFetchWrite(
     ({ title, id }: { title: string; id?: string }) =>
       id ? updateRuleGroup(id, { title }) : createRuleGroup({ title, sortOrder: groups.length }),
     { quiet: true, done: "Rule group saved" }
   );
-  const drop = useWrite(
+  const drop = useFetchWrite(
     ({ kind, id }: RuleScope) => (kind === "group" ? deleteRuleGroup(id) : deleteRule(id)),
     {
       quiet: true,
@@ -238,8 +238,8 @@ function GroupCard({
   row: ReturnType<ReturnType<typeof useReorder>["row"]>;
   onOpen: (opened: Opened) => void;
 }) {
-  const toggle = useWrite((active: boolean) => updateRuleGroup(group.id, { active }));
-  const order = useWrite(async (ids: string[]) => {
+  const toggle = useFetchWrite((active: boolean) => updateRuleGroup(group.id, { active }));
+  const order = useFetchWrite(async (ids: string[]) => {
     for (const [sortOrder, id] of ids.entries()) {
       if (rules.find((rule) => rule.id === id)?.sortOrder !== sortOrder) {
         await updateRule(id, { sortOrder });
@@ -332,7 +332,7 @@ function RuleRow({
   row: ReturnType<ReturnType<typeof useReorder>["row"]>;
   onOpen: (opened: Opened) => void;
 }) {
-  const toggle = useWrite((active: boolean) => updateRule(rule.id, { active }), {
+  const toggle = useFetchWrite((active: boolean) => updateRule(rule.id, { active }), {
     done: (saved) => (saved.active ? "Rule turned on" : "Rule turned off"),
   });
   const edit = () => onOpen({ kind: "rule", groupId: rule.groupId, rule });
