@@ -6,8 +6,10 @@ import {
   accessTokenListBodySchema,
   authRoutes,
   bindToServer,
+  codeForServer,
   createdAccessTokenBodySchema,
   enrollmentBodySchema,
+  enrollPassword,
   isMfaChallenge,
   type MfaChallengeResponse,
   mfaChallengeBodySchema,
@@ -18,10 +20,12 @@ import {
   opaqueRegisterStartBodySchema,
   passkeyListBodySchema,
   recoveryCodesBodySchema,
+  redeemPasswordRecovery,
   type SignInResponse,
   sessionListBodySchema,
   setupStatusBodySchema,
   signInBodySchema,
+  startPasswordRecovery,
   totpSetupBodySchema,
   type UpdateUserRequest,
   type UserRole,
@@ -55,8 +59,8 @@ async function passwordClient() {
   return opaque.client;
 }
 
-function checkPassword(password: string): void {
-  const checked = newPasswordSchema.safeParse(password);
+function checkPassword(password: string, minimum: number): void {
+  const checked = newPasswordSchema(minimum).safeParse(password);
   if (!checked.success) throw new Error(checked.error.issues[0]?.message);
 }
 
@@ -194,7 +198,7 @@ export async function register(input: {
   setupToken?: string;
 }): Promise<void> {
   const { password, displayName, setupToken } = input;
-  checkPassword(password);
+  checkPassword(password, (await setupStatus()).passwordMinLength);
   const client = await passwordClient();
   const { clientRegistrationState, registrationRequest } = client.startRegistration({
     password,
@@ -217,32 +221,44 @@ export async function register(input: {
   begin(session.data);
 }
 
-/** Sets the password of the account an administrator's link is for. Answers its username. */
-export async function enroll(enrollment: string, password: string): Promise<string> {
-  checkPassword(password);
+async function recoveryPost(route: string, body: unknown): Promise<unknown> {
+  const response = await send(at(route), { method: "POST", body, token: "" });
+  return response.json();
+}
+
+export const requestRecovery = (email: string) => startPasswordRecovery(recoveryPost, email);
+
+export async function redeemRecovery(proof: { token: string } | { email: string; code: string }) {
+  if ("token" in proof) return redeemPasswordRecovery(recoveryPost, proof);
+  const code = await codeForServer(await serverAddress(), proof.code);
+  if (!code) throw new Error("Enter the full code from your recovery email.");
+  return redeemPasswordRecovery(recoveryPost, { email: proof.email, code });
+}
+
+/** Completes an administrator or email enrollment with RSAuth's local password client. */
+export async function enroll(enrollment: string, password: string) {
+  const setup = await setupStatus();
   const client = await passwordClient();
-  const { clientRegistrationState, registrationRequest } = client.startRegistration({
-    password,
-  });
-  const started = await post(opaqueEnrollStartBodySchema, authRoutes.opaqueEnrollStart, {
+  let username = "";
+  const result = await enrollPassword(
+    async (route, body) => {
+      const json = await recoveryPost(route, body);
+      if (route === authRoutes.opaqueEnrollStart) {
+        username = opaqueEnrollStartBodySchema.parse(json).data.username;
+      }
+      return json;
+    },
+    client,
     enrollment,
-    registrationRequest,
-  });
-  const { registrationRecord } = client.finishRegistration({
-    clientRegistrationState,
-    registrationResponse: started.data.registrationResponse,
     password,
-  });
-  await command(authRoutes.opaqueEnrollFinish, "POST", {
-    registration: started.data.registration,
-    registrationRecord,
-  });
-  return started.data.username;
+    setup.passwordMinLength
+  );
+  return { username, ...result };
 }
 
 /** Other sessions end; this one stays. Answers the export key of the new password. */
 export async function changePassword(current: string, next: string): Promise<string> {
-  checkPassword(next);
+  checkPassword(next, (await setupStatus()).passwordMinLength);
   const server = await serverAddress();
   const client = await passwordClient();
   const login = client.startLogin({ password: current });

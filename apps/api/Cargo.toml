@@ -27,7 +27,7 @@ networthdb-mail = { workspace = true }
 networthdb-middleware = { workspace = true }
 networthdb-routes = { workspace = true }
 networthdb-security = { workspace = true }
-rsauth = { workspace = true, features = ["axum", "password", "postgres", "webauthn"] }
+rsauth = { workspace = true, features = ["axum", "email", "password", "postgres", "smtp", "webauthn"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }

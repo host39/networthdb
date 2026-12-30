@@ -53,7 +53,7 @@ pub fn config() -> AppConfig {
 
 fn auth_vars(opaque_setup: &str) -> HashMap<String, String> {
     [
-        ("AUTH_OPAQUE_SETUP", opaque_setup),
+        ("AUTH_OPAQUE_KEY", opaque_setup),
         (
             "AUTH_ENCRYPTION_KEY",
             "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
@@ -62,7 +62,6 @@ fn auth_vars(opaque_setup: &str) -> HashMap<String, String> {
         ("AUTH_SETUP_TOKEN", SETUP_TOKEN),
         ("AUTH_REGISTRATION", "open"),
         ("AUTH_ACCESS_TOKENS", "true"),
-        ("AUTH_VAULT", "true"),
     ]
     .map(|(name, value)| (name.to_owned(), value.to_owned()))
     .into()
@@ -80,7 +79,7 @@ pub async fn app_with(config: AppConfig) -> Router {
     create_app(AppDependencies {
         config,
         db,
-        vault: Arc::clone(auth.vault().expect("a vault")),
+        vault: Arc::clone(auth.vault()),
         auth,
         cards: networthdb_cards::load().expect("valid catalogs"),
     })
@@ -114,7 +113,7 @@ impl Server {
         let dependencies = AppDependencies {
             config,
             db: database.pool.clone(),
-            vault: Arc::clone(auth.vault().expect("a vault")),
+            vault: Arc::clone(auth.vault()),
             auth,
             cards: networthdb_cards::load().expect("valid catalogs"),
         };
