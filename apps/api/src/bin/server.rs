@@ -1,5 +1,5 @@
 //! HTTP server and one-shot commands: `migrate`, and `opaque-setup`, which prints a new value for
-//! `AUTH_OPAQUE_SETUP`.
+//! `AUTH_OPAQUE_KEY`.
 
 use std::io::Write;
 use std::process::ExitCode;

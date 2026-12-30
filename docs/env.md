@@ -57,9 +57,14 @@ Sign-in is [rsauth](https://github.com/atb00ker/rsauth) ([ADR-005](./adr/005-aut
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `AUTH_PUBLIC_URL` | Yes | none | Address of the API as clients reach it, in lowercase and without a path: `https://money.example.com`. It is the one in `PUBLIC_API_URL` and the one people enter in the apps. A sign-in made for another address is refused, so everybody has to use the same one. `http://` works for `localhost` only |
-| `AUTH_OPAQUE_SETUP` | Yes | none | Server setup of password sign-in. `server opaque-setup` prints a new one. Every password depends on it, so keep it for good and back it up |
+| `AUTH_OPAQUE_KEY` | Yes | none | Server setup of password sign-in. `server opaque-setup` prints a new one. Every password depends on it, so keep it for good and back it up |
 | `AUTH_ENCRYPTION_KEY` | Yes | none | Seals display names: 32 bytes as base64url (`openssl rand -base64 32 \| tr '+/' '-_' \| tr -d '='`) |
 | `AUTH_SETUP_TOKEN` | No | random, logged once at startup | Makes the first account the administrator. The sample's value is refused outside `local` |
+| `AUTH_METHODS` | No | `password` | Add `email` to enable RSAuth email sign-in and make email password recovery available |
+| `AUTH_PASSWORD_MIN_LENGTH` | No | `15` | The minimum length for new passwords. The web client reads the server's value |
+| `AUTH_PASSWORD_RECOVERY_URL` | With email password recovery | none | The public web URL ending in `/recover-password`. Use HTTPS, and leave the fragment empty |
+| `AUTH_EMAIL_SECRET` | With email sign-in | none | RSAuth email challenge secret. Keep the same random secret on every API instance |
+| `AUTH_SMTP_URL` and `AUTH_SMTP_FROM` | With email delivery | none | The RSAuth SMTP connection URL and sender address. Use TLS or required STARTTLS |
 | `AUTH_REGISTRATION` | No | `off` | Sign-ups after the first account: `off`, `pending` (an administrator approves) or `open` |
 | `AUTH_OPAQUE_ENROLL_HOURS` | No | `72` | How long an enrollment token is valid |
 | `AUTH_ACCESS_TOKENS` | No | `false` | `true` lets people make access tokens, which the [MCP server](./mcp.md) needs |

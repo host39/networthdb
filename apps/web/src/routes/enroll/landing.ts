@@ -17,21 +17,39 @@ export function takeEnrollmentFragment({ location, history }: Landing): string {
   }
 }
 
-let enrollment = "";
+export function takeRecoveryFragment({ location, history }: Landing): string {
+  const { pathname, search, hash } = location;
+  if (pathname.replace(/\/+$/, "").toLowerCase() !== path.recovery || !hash) return "";
+  history.replaceState(history.state, "", pathname + search);
+  const tokens = new URLSearchParams(hash.slice(1)).getAll("token");
+  return tokens.length === 1 ? tokens[0] : "";
+}
+
+type LandingProof = { kind: "administrator" | "recovery"; token: string };
+
+let proof: LandingProof | undefined;
 const listeners = new Set<() => void>();
 
-function setEnrollment(value: string) {
-  if (enrollment === value) return;
-  enrollment = value;
+function setProof(value?: LandingProof) {
+  if (proof?.kind === value?.kind && proof?.token === value?.token) return;
+  proof = value;
   for (const listener of listeners) listener();
 }
 
 export function forgetEnrollment() {
-  setEnrollment("");
+  setProof();
 }
 
 export function startEnrollmentLanding() {
-  const capture = () => setEnrollment(takeEnrollmentFragment(window));
+  const capture = () => {
+    const enrollment = takeEnrollmentFragment(window);
+    if (enrollment) {
+      setProof({ kind: "administrator", token: enrollment });
+      return;
+    }
+    const recovery = takeRecoveryFragment(window);
+    setProof(recovery ? { kind: "recovery", token: recovery } : undefined);
+  };
   capture();
   window.addEventListener("hashchange", capture);
   window.addEventListener("popstate", () => {
@@ -51,5 +69,11 @@ function subscribe(listener: () => void) {
 }
 
 export function useEnrollment() {
-  return useSyncExternalStore(subscribe, () => enrollment);
+  return useSyncExternalStore(subscribe, () =>
+    proof?.kind === "administrator" ? proof.token : ""
+  );
+}
+
+export function useRecoveryToken() {
+  return useSyncExternalStore(subscribe, () => (proof?.kind === "recovery" ? proof.token : ""));
 }

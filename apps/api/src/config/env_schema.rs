@@ -8,6 +8,7 @@ use networthdb_database::{DbConfig, Env, EnvError, EnvParser};
 use networthdb_middleware::origin;
 use networthdb_security::AesSecretBox;
 use rsauth::AuthConfig;
+use rsauth::smtp::SmtpConfig;
 
 /// The key of `.env.sample`, which everyone can read.
 const SAMPLE_SECRET_KEY: &str = "bmV0d29ydGhkYi1sb2NhbC1kZXZlbG9wbWVudC1rZXk=";
@@ -19,8 +20,8 @@ const SAMPLE_AUTH: [(&str, &str); 5] = [
         "AUTH_ENCRYPTION_KEY",
         "bmV0d29ydGhkYi1sb2NhbC1kZXZlbG9wbWVudC1rZXk",
     ),
-    ("AUTH_OPAQUE_SETUP", SAMPLE_OPAQUE_SETUP),
-    ("AUTH_OPAQUE_SETUP_PREVIOUS", SAMPLE_OPAQUE_SETUP),
+    ("AUTH_OPAQUE_KEY", SAMPLE_OPAQUE_SETUP),
+    ("AUTH_OPAQUE_KEY_PREVIOUS", SAMPLE_OPAQUE_SETUP),
     (
         "AUTH_MFA_KEY",
         "bmV0d29ydGhkYi1sb2NhbC1zZWNvbmQtZmFjdG9ycyE",
@@ -37,6 +38,7 @@ pub struct AppConfig {
     pub program_time_zone: TimeZone,
     /// rsauth's `AUTH_*` variables.
     pub auth: AuthConfig,
+    pub smtp: Option<SmtpConfig>,
     /// Seals account numbers, passwords and statement files (`SECRET_KEY`).
     pub secrets: AesSecretBox,
     /// The folder with the Thunderbird profiles that people here may read (`THUNDERBIRD_DIR`).
@@ -98,11 +100,14 @@ impl AppConfig {
                     .or_insert_with(|| "NetworthDB".to_owned());
             }
         }
-        // Each person decides for their own account. Without the vault, the server could not tell
-        // who is encrypted and would take their plaintext.
-        let vault = auth_vars.insert("AUTH_VAULT".to_owned(), "true".to_owned());
-        if vault.is_some_and(|value| value != "true") {
-            parser.reject("AUTH_VAULT");
+        auth_vars
+            .entry("AUTH_METHODS".to_owned())
+            .or_insert_with(|| "password".to_owned());
+        let smtp = SmtpConfig::parse(&auth_vars);
+        if let Err(error) = &smtp {
+            for field in &error.fields {
+                parser.reject(*field);
+            }
         }
         let auth = AuthConfig::parse(&auth_vars);
         if let Err(error) = &auth {
@@ -132,7 +137,7 @@ impl AppConfig {
             }
         }
         parser.finish("api.config.env.invalid")?;
-        let (Ok(secrets), Ok(auth)) = (secrets, auth) else {
+        let (Ok(secrets), Ok(auth), Ok(smtp)) = (secrets, auth, smtp) else {
             unreachable!("finish fails when a field was rejected");
         };
 
@@ -143,6 +148,7 @@ impl AppConfig {
             log_level,
             program_time_zone,
             auth,
+            smtp,
             secrets,
             thunderbird,
             auto_migrate,
@@ -174,7 +180,7 @@ mod tests {
         ("DB_USER", "postgres"),
         ("DB_PASSWORD", "postgres"),
         ("SECRET_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
-        ("AUTH_OPAQUE_SETUP", Fakes::SETUP),
+        ("AUTH_OPAQUE_KEY", Fakes::SETUP),
         ("AUTH_PUBLIC_URL", "https://money.example.com"),
     ];
 
@@ -278,15 +284,6 @@ mod tests {
     fn the_sample_key_is_the_one_in_the_sample() {
         let sample = include_str!("../../.env.sample");
         assert!(sample.contains(&format!("SECRET_KEY={SAMPLE_SECRET_KEY}\n")));
-    }
-
-    #[test]
-    fn encryption_cannot_be_turned_off() {
-        let env = env(&[("ENVIRONMENT", "local"), ("AUTH_VAULT", "false")]);
-        assert_eq!(
-            AppConfig::parse(&env).expect_err("invalid").fields,
-            ["AUTH_VAULT"]
-        );
     }
 
     #[test]

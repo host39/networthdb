@@ -13,6 +13,7 @@ const path = {
   settings: "/settings",
   settingsSection: "/settings/:section",
   enroll: "/enroll",
+  recovery: "/recover-password",
   notFound: "*",
 };
 

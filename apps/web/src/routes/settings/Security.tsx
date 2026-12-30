@@ -121,7 +121,6 @@ function PasswordDialog({ onClose }: { onClose: () => void }) {
         />
         <TextField
           label="New Password"
-          hint="At least 12 characters"
           type="password"
           autoComplete="new-password"
           value={form.next}

@@ -21,8 +21,10 @@ import { ConfirmDialog } from "@web/components/Ui/ConfirmDialog";
 import { TextField } from "@web/components/Ui/Controls";
 import { Failure } from "@web/components/Ui/Failure";
 import { isNative } from "@web/native";
+import path from "@web/routes/path";
 import { useState } from "react";
 import { LuKeyRound } from "react-icons/lu";
+import { Link } from "react-router-dom";
 
 /** Runs one step of a sign-in at a time and keeps what went wrong. */
 function useStep() {
@@ -58,7 +60,11 @@ export default function SignInPage() {
     <PasswordForm
       problem={setup.error ? describe(setup.error) : undefined}
       onStep={setStep}
-      onCreate={setup.data?.registration !== "off" ? () => setCreating(true) : undefined}
+      canRecover={setup.data?.passwordRecovery === true}
+      canAskAdmin={setup.data?.administratorPasswordEnrollment === true}
+      onCreate={
+        setup.data && setup.data.registration !== "off" ? () => setCreating(true) : undefined
+      }
     />
   );
 }
@@ -67,10 +73,14 @@ function PasswordForm({
   problem,
   onStep,
   onCreate,
+  canRecover,
+  canAskAdmin,
 }: {
   problem?: string;
   onStep: (step: SecondStep | null) => void;
   onCreate?: () => void;
+  canRecover: boolean;
+  canAskAdmin: boolean;
 }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -108,9 +118,15 @@ function PasswordForm({
       </button>
       <Failure text={step.problem ?? problem} />
       <div className="flex justify-between gap-3">
-        <button type="button" className="text-accent underline" onClick={() => setHelping(true)}>
-          Forgot Password
-        </button>
+        {canRecover ? (
+          <Link className="text-accent underline" to={path.recovery}>
+            Forgot Password?
+          </Link>
+        ) : canAskAdmin ? (
+          <button type="button" className="text-accent underline" onClick={() => setHelping(true)}>
+            Password Help
+          </button>
+        ) : null}
         {onCreate && (
           <button type="button" className="text-accent underline" onClick={onCreate}>
             Create Account
@@ -201,7 +217,7 @@ function CreateAccount({ setup, onBack }: { setup?: SetupStatusResponse; onBack:
       />
       <TextField
         label="Password"
-        hint="At least 12 characters"
+        hint={setup ? `At least ${setup.passwordMinLength} characters` : undefined}
         type="password"
         value={form.password}
         onChange={set("password")}

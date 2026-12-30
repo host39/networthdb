@@ -26,6 +26,7 @@ const RulesPage = lazy(() => import("@web/routes/rules/page"));
 const TaxonomyPage = lazy(() => import("@web/routes/taxonomy/page"));
 const JobsPage = lazy(() => import("@web/routes/jobs/page"));
 const SettingsPage = lazy(() => import("@web/routes/settings/page"));
+const RecoveryPage = lazy(() => import("@web/routes/recovery/page"));
 const EnrollPage = lazy(() => import("@web/routes/enroll/page"));
 
 export function AppRouter() {
@@ -39,6 +40,7 @@ export function AppRouter() {
   return (
     <Suspense fallback={<AppLoading />}>
       <Routes>
+        <Route path={path.recovery} element={<RecoveryPage />} />
         <Route path={path.enroll} element={<EnrollPage />} />
         <Route path="*" element={session ? <SignedIn key={session.user.id} /> : <SignInPage />} />
       </Routes>

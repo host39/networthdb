@@ -27,7 +27,7 @@ export default function EnrollPage() {
     setBusy(true);
     setProblem(undefined);
     try {
-      const username = await enroll(token, password);
+      const { username } = await enroll(token, password);
       // Whoever was signed in here is not the person of this link.
       setSession(null);
       // An account with a second step asks for it on the sign-in page.
@@ -54,7 +54,6 @@ export default function EnrollPage() {
       <PageTitle page="Set Password" />
       <TextField
         label="New Password"
-        hint="At least 12 characters"
         type="password"
         autoComplete="new-password"
         autoFocus

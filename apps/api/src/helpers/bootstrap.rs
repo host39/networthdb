@@ -10,6 +10,7 @@ use networthdb_database::{DbPool, Env};
 use networthdb_logger::LoggerOptions;
 use networthdb_routes::JobRunner;
 use rsauth::RsAuth;
+use rsauth::smtp::SmtpMailer;
 
 use crate::config::AppConfig;
 use crate::{AppDependencies, create_app};
@@ -35,12 +36,14 @@ impl ApiContext {
         let db = networthdb_database::create_pool(&config.db);
         migrate::prepare(&db, config.auto_migrate).await?;
         // Fails when the `auth` schema is not the one this version of rsauth expects.
-        let auth = RsAuth::builder()
+        let mut builder = RsAuth::builder()
             .pool(db.clone())
-            .config(config.auth.clone())
-            .build()
-            .await?;
-        let vault = auth.vault().ok_or("api.config.vault.missing")?;
+            .config(config.auth.clone());
+        if let Some(smtp) = &config.smtp {
+            builder = builder.mailer(Arc::new(SmtpMailer::start(smtp).await?));
+        }
+        let auth = builder.build().await?;
+        let vault = auth.vault();
         let (app, jobs) = create_app(AppDependencies {
             config: config.clone(),
             db: db.clone(),
