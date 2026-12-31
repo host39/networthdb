@@ -1,20 +1,46 @@
-# Development Guide Source
+# Local Development Skills
 
-Copied on 2026-12-29 from the public Habits reference verified against DotMCP commit `d7aae17738a85e35b455fc9698ccc5363b2be291a08d927bb002e62424b38262`.
+A copy of release 7 of the development guidance in DotMCP (`atb00ker/dotmcp`), from commit `03984648b995c05911e7277c67b5897df23cf31d48a21effec255e0125ff6eb0` of 2026-12-31.
 
-The reviewed public copy landed in Habits PR 148 as commit `b4127574b89e3d4320e11e90fb3f13630df76ea4`. NetworthDB reused those files and redirected its local links.
+Do not edit the files listed here. Change them in DotMCP, which refreshes this copy. Skills that are not listed belong to this repository.
 
-## Scope
+## Left Out
 
-The copy includes the development guide, development skills, both model routing skills and the shared references listed below. Links and example prompts use local paths. Markdown formatting follows this repository’s checks.
+This repository is public, so the copy leaves out the security audit skill, every row and sentence that points to it, and the list of decoded words in the Voice Input section of `shared/WRITING.md`.
 
-The security audit skill and references to it were omitted, along with the decoded words and their introduction in Voice Input. The copy excludes private project and service names, unrelated commit identifiers, external issue links and links to pages outside the copy that would require private access. Other projects in the performance tables use sample numbers.
+## Versions
 
-## Proposed Maintenance
-
-The owner has yet to confirm this proposal. Edit the shared skills only in DotMCP and refresh this copy from an approved commit. Repeat the exclusions and link checks before committing a refresh.
+| Item | Version |
+| --- | --- |
+| `development/CLAUDE.md` | 3 |
+| `development/hooks/README.md` | 1 |
+| `development/performance/BASELINE.md` | 1 |
+| `development/projects/host39/LOGOS.md` | 1 |
+| `development/skills/bootstrap-project` | 1 |
+| `development/skills/brand-kit-workflow` | 1 |
+| `development/skills/build-tickets` | 3 |
+| `development/skills/code-quality` | 2 |
+| `development/skills/create-tickets` | 1 |
+| `development/skills/dependency-updates` | 1 |
+| `development/skills/homelab-deploy` | 1 |
+| `development/skills/product-ui` | 1 |
+| `development/skills/read-github` | 2 |
+| `development/skills/review-accessibility` | 1 |
+| `development/skills/review-project` | 5 |
+| `development/skills/run-checks` | 1 |
+| `development/skills/security-check` | 1 |
+| `development/skills/shape-idea` | 1 |
+| `development/skills/ship-change` | 2 |
+| `development/skills/test-desktop-web` | 1 |
+| `development/skills/test-mobile-screens` | 1 |
+| `shared/MODELS.md` | 1 |
+| `shared/WRITING.md` | 1 |
+| `shared/skills/claude-model-routing` | 1 |
+| `shared/skills/codex-model-routing` | 1 |
 
 ## Copied Files
+
+Paths are relative to this directory.
 
 - [`DEVELOPMENT.md`](DEVELOPMENT.md)
 - [`shared/BASELINE.md`](shared/BASELINE.md)
@@ -51,6 +77,7 @@ The owner has yet to confirm this proposal. Edit the shared skills only in DotMC
 - [`skills/dependency-updates/SKILL.md`](skills/dependency-updates/SKILL.md)
 - [`skills/homelab-deploy/SKILL.md`](skills/homelab-deploy/SKILL.md)
 - [`skills/product-ui/SKILL.md`](skills/product-ui/SKILL.md)
+- [`skills/read-github/SKILL.md`](skills/read-github/SKILL.md)
 - [`skills/review-accessibility/SKILL.md`](skills/review-accessibility/SKILL.md)
 - [`skills/review-project/CHECKLIST.md`](skills/review-project/CHECKLIST.md)
 - [`skills/review-project/SKILL.md`](skills/review-project/SKILL.md)

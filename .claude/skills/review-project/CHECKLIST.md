@@ -40,7 +40,7 @@ In a full review, the naming and size rules are searched and not read. The comma
 
 ## Security
 
-A review is one bounded pass.
+A review is one bounded pass. A full review leaves the attacks out.
 
 | Item | How to check | Fails when |
 | --- | --- | --- |
