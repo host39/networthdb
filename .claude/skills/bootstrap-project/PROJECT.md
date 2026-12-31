@@ -1,6 +1,6 @@
 # Shared Development Instructions
 
-Read [the shared working agreement](../../DEVELOPMENT.md) and the linked topics that apply to this task. Use this project's own commands, product decisions, release policy and stricter safeguards. Record the local guide revision in the checkpoint.
+Read [the shared working agreement](../../DEVELOPMENT.md) and the linked topics that apply to this task. Use this project's own commands, product decisions, release policy and stricter safeguards. Record the rulebook revision in the existing checkpoint. If offline, use the last reviewed copy.
 
 - Roadmap and acceptance source: `<link>`
 - Product name and UI reference: `<name and link>`
